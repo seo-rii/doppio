@@ -5,7 +5,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
 import java.util.function.Consumer;
@@ -15,8 +14,8 @@ public class SubmissionPublisher<T> implements Flow.Publisher<T>, AutoCloseable 
   private final int maxBufferCapacity;
   private final BiConsumer<? super Flow.Subscriber<? super T>, ? super Throwable> exceptionHandler;
   private final ArrayList<BufferedSubscription> subscriptions = new ArrayList<BufferedSubscription>();
-  private boolean closed;
-  private Throwable closedException;
+  private volatile boolean closed;
+  private volatile Throwable closedException;
 
   public SubmissionPublisher() {
     this(ForkJoinPool.commonPool(), Flow.defaultBufferSize(), null);
@@ -45,56 +44,31 @@ public class SubmissionPublisher<T> implements Flow.Publisher<T>, AutoCloseable 
   public void subscribe(Flow.Subscriber<? super T> subscriber) {
     Objects.requireNonNull(subscriber);
     BufferedSubscription subscription = new BufferedSubscription(subscriber);
-    if (!closed) {
-      subscriptions.add(subscription);
+    BufferedSubscription duplicate = null;
+    synchronized (this) {
+      if (closed) {
+        subscription.finishing = true;
+        subscription.failure = closedException;
+      } else {
+        for (BufferedSubscription current : subscriptions) {
+          if (subscriber.equals(current.subscriber) && !current.canceled) {
+            duplicate = current;
+            break;
+          }
+        }
+        if (duplicate == null) subscriptions.add(subscription);
+      }
     }
-    try {
-      subscriber.onSubscribe(subscription);
-    } catch (Throwable throwable) {
-      subscription.canceled = true;
-      removeSubscription(subscription);
-      handleSubscriberException(subscriber, throwable);
-      return;
-    }
-    if (closed) {
-      subscription.signalTerminal(closedException);
-    }
+    if (duplicate != null) duplicate.finish(new IllegalStateException("Duplicate subscription"));
+    else subscription.schedule();
   }
 
   public int submit(T item) {
-    Objects.requireNonNull(item);
-    if (closed) {
-      throw new IllegalStateException("closed");
-    }
-    int maxLag = 0;
-    for (BufferedSubscription subscription : snapshotSubscriptions()) {
-      if (!subscription.canceled) {
-        subscription.queue.addLast(item);
-        subscription.drain();
-        maxLag = Math.max(maxLag, subscription.queue.size());
-      }
-    }
-    return maxLag;
+    return publish(item, -1L, null);
   }
 
   public int offer(T item, BiPredicate<Flow.Subscriber<? super T>, ? super T> onDrop) {
-    Objects.requireNonNull(item);
-    if (closed) {
-      throw new IllegalStateException("closed");
-    }
-    int maxLag = 0;
-    int drops = 0;
-    for (BufferedSubscription subscription : snapshotSubscriptions()) {
-      if (!subscription.canceled) {
-        int lag = subscription.offer(item, onDrop);
-        if (lag < 0) {
-          drops++;
-        } else {
-          maxLag = Math.max(maxLag, lag);
-        }
-      }
-    }
-    return drops == 0 ? maxLag : -drops;
+    return publish(item, 0L, onDrop);
   }
 
   public int offer(
@@ -102,32 +76,48 @@ public class SubmissionPublisher<T> implements Flow.Publisher<T>, AutoCloseable 
       long timeout,
       TimeUnit unit,
       BiPredicate<Flow.Subscriber<? super T>, ? super T> onDrop) {
-    Objects.requireNonNull(unit);
-    return offer(item, onDrop);
+    return publish(item, Math.max(0L, unit.toNanos(timeout)), onDrop);
+  }
+
+  private int publish(T item, long timeoutNanos,
+      BiPredicate<Flow.Subscriber<? super T>, ? super T> onDrop) {
+    Objects.requireNonNull(item);
+    ArrayList<BufferedSubscription> targets;
+    synchronized (this) {
+      if (closed) throw new IllegalStateException("closed");
+      targets = new ArrayList<BufferedSubscription>(subscriptions);
+    }
+    int maxLag = 0;
+    int drops = 0;
+    for (BufferedSubscription subscription : targets) {
+      int lag = subscription.enqueue(item, timeoutNanos);
+      if (lag < 0 && onDrop != null && onDrop.test(subscription.subscriber, item)) {
+        lag = subscription.enqueue(item, 0L);
+      }
+      if (lag < 0) drops++;
+      else maxLag = Math.max(maxLag, lag);
+    }
+    return drops == 0 ? maxLag : -drops;
   }
 
   public void close() {
-    if (closed) {
-      return;
-    }
-    closed = true;
-    for (BufferedSubscription subscription : snapshotSubscriptions()) {
-      subscription.signalTerminal(null);
-    }
-    subscriptions.clear();
+    finish(null);
   }
 
   public void closeExceptionally(Throwable error) {
-    Objects.requireNonNull(error);
-    if (closed) {
-      return;
+    finish(Objects.requireNonNull(error));
+  }
+
+  private void finish(Throwable error) {
+    ArrayList<BufferedSubscription> targets;
+    synchronized (this) {
+      if (closed) return;
+      closedException = error;
+      closed = true;
+      targets = new ArrayList<BufferedSubscription>(subscriptions);
+      subscriptions.clear();
     }
-    closed = true;
-    closedException = error;
-    for (BufferedSubscription subscription : snapshotSubscriptions()) {
-      subscription.signalTerminal(error);
-    }
-    subscriptions.clear();
+    for (BufferedSubscription subscription : targets) subscription.finish(error);
   }
 
   public boolean isClosed() {
@@ -142,30 +132,30 @@ public class SubmissionPublisher<T> implements Flow.Publisher<T>, AutoCloseable 
     return getNumberOfSubscribers() > 0;
   }
 
-  public int getNumberOfSubscribers() {
+  public synchronized int getNumberOfSubscribers() {
     int count = 0;
     for (BufferedSubscription subscription : subscriptions) {
-      if (!subscription.isCanceled()) {
+      if (!subscription.canceled) {
         count++;
       }
     }
     return count;
   }
 
-  public List<Flow.Subscriber<? super T>> getSubscribers() {
+  public synchronized List<Flow.Subscriber<? super T>> getSubscribers() {
     ArrayList<Flow.Subscriber<? super T>> subscribers = new ArrayList<Flow.Subscriber<? super T>>();
     for (BufferedSubscription subscription : subscriptions) {
-      if (!subscription.isCanceled()) {
+      if (!subscription.canceled) {
         subscribers.add(subscription.subscriber);
       }
     }
     return Collections.unmodifiableList(subscribers);
   }
 
-  public boolean isSubscribed(Flow.Subscriber<? super T> subscriber) {
+  public synchronized boolean isSubscribed(Flow.Subscriber<? super T> subscriber) {
     Objects.requireNonNull(subscriber);
     for (BufferedSubscription subscription : subscriptions) {
-      if (!subscription.isCanceled() && subscription.subscriber == subscriber) {
+      if (!subscription.canceled && subscriber.equals(subscription.subscriber)) {
         return true;
       }
     }
@@ -180,25 +170,24 @@ public class SubmissionPublisher<T> implements Flow.Publisher<T>, AutoCloseable 
     return maxBufferCapacity;
   }
 
-  public int estimateMaximumLag() {
+  public synchronized int estimateMaximumLag() {
     int maxLag = 0;
     for (BufferedSubscription subscription : subscriptions) {
-      maxLag = Math.max(maxLag, subscription.queue.size());
+      if (!subscription.canceled) maxLag = Math.max(maxLag, subscription.lag());
     }
     return maxLag;
   }
 
-  public long estimateMinimumDemand() {
-    if (subscriptions.isEmpty()) {
-      return 0L;
-    }
+  public synchronized long estimateMinimumDemand() {
     long minDemand = Long.MAX_VALUE;
+    boolean found = false;
     for (BufferedSubscription subscription : subscriptions) {
-      if (!subscription.isCanceled()) {
-        minDemand = Math.min(minDemand, subscription.demand - subscription.queue.size());
+      if (!subscription.canceled) {
+        found = true;
+        minDemand = Math.min(minDemand, subscription.available());
       }
     }
-    return minDemand == Long.MAX_VALUE ? 0L : minDemand;
+    return found ? minDemand : 0L;
   }
 
   public CompletableFuture<Void> consume(final Consumer<? super T> consumer) {
@@ -206,18 +195,17 @@ public class SubmissionPublisher<T> implements Flow.Publisher<T>, AutoCloseable 
     final CompletableFuture<Void> future = new CompletableFuture<Void>();
     subscribe(new Flow.Subscriber<T>() {
       public void onSubscribe(Flow.Subscription subscription) {
+        future.whenComplete((value, failure) -> subscription.cancel());
         subscription.request(Long.MAX_VALUE);
       }
 
       public void onNext(T item) {
         try {
-          consumer.accept(item);
+          if (!future.isDone()) consumer.accept(item);
         } catch (RuntimeException exception) {
           future.completeExceptionally(exception);
-          throw exception;
         } catch (Error error) {
           future.completeExceptionally(error);
-          throw error;
         }
       }
 
@@ -232,134 +220,152 @@ public class SubmissionPublisher<T> implements Flow.Publisher<T>, AutoCloseable 
     return future;
   }
 
-  private ArrayList<BufferedSubscription> snapshotSubscriptions() {
-    return new ArrayList<BufferedSubscription>(subscriptions);
-  }
-
-  private void removeSubscription(BufferedSubscription subscription) {
+  private synchronized void removeSubscription(BufferedSubscription subscription) {
     subscriptions.remove(subscription);
   }
 
-  private void handleSubscriberException(Flow.Subscriber<? super T> subscriber, Throwable throwable) {
-    if (exceptionHandler != null) {
-      exceptionHandler.accept(subscriber, throwable);
-    }
-  }
-
-  private final class BufferedSubscription implements Flow.Subscription {
+  // Exactly one executor task owns a subscriber's callbacks, even when its
+  // Executor runs commands inline and the subscriber requests more in onNext.
+  private final class BufferedSubscription implements Flow.Subscription, Runnable {
     private final Flow.Subscriber<? super T> subscriber;
     private final ArrayDeque<T> queue = new ArrayDeque<T>();
     private long demand;
-    private boolean canceled;
-    private final AtomicBoolean draining = new AtomicBoolean();
+    private volatile boolean canceled;
+    private boolean started, draining, finishing;
+    private Throwable failure;
 
     BufferedSubscription(Flow.Subscriber<? super T> subscriber) {
       this.subscriber = subscriber;
     }
 
-    boolean isCanceled() {
-      return canceled;
-    }
+    synchronized int lag() { return queue.size(); }
+    synchronized long available() { return demand - queue.size(); }
 
     public void request(long n) {
-      if (canceled) {
-        return;
-      }
       if (n <= 0L) {
-        final Throwable throwable = new IllegalArgumentException("non-positive subscription request");
-        canceled = true;
-        queue.clear();
-        removeSubscription(this);
-        executor.execute(new Runnable() {
-          public void run() {
-            try {
-              subscriber.onError(throwable);
-            } catch (Throwable callbackError) {
-              handleSubscriberException(subscriber, callbackError);
-            }
-          }
-        });
+        finish(new IllegalArgumentException("non-positive subscription request"));
         return;
       }
-      long newDemand = demand + n;
-      demand = newDemand < 0L ? Long.MAX_VALUE : newDemand;
-      drain();
+      synchronized (this) {
+        if (canceled) return;
+        long newDemand = demand + n;
+        demand = newDemand < 0L ? Long.MAX_VALUE : newDemand;
+      }
+      schedule();
     }
 
     public void cancel() {
-      if (!canceled) {
+      synchronized (this) {
+        if (canceled) return;
         canceled = true;
         queue.clear();
-        removeSubscription(this);
+        notifyAll();
       }
+      removeSubscription(this);
     }
 
-    int offer(T item, BiPredicate<Flow.Subscriber<? super T>, ? super T> onDrop) {
-      if (canceled) {
-        return 0;
-      }
-      if (queue.size() >= maxBufferCapacity) {
-        if (!Objects.requireNonNull(onDrop).test(subscriber, item)) {
-          return -1;
+    // A negative timeout denotes uninterruptible submit. Timed offer can
+    // drop on interrupt, preserving the caller's interrupt status either way.
+    int enqueue(T item, long timeoutNanos) {
+      boolean interrupted = false;
+      int lag;
+      try {
+        synchronized (this) {
+          long start = timeoutNanos > 0 ? System.nanoTime() : 0L;
+          while (!canceled && !finishing && queue.size() >= maxBufferCapacity) {
+            try {
+              if (timeoutNanos < 0) wait();
+              else {
+                long left = timeoutNanos - (System.nanoTime() - start);
+                if (timeoutNanos == 0 || left <= 0) return -1;
+                TimeUnit.NANOSECONDS.timedWait(this, left);
+              }
+            } catch (InterruptedException e) {
+              interrupted = true;
+              if (timeoutNanos >= 0) return -1;
+            }
+          }
+          if (canceled || finishing) return 0;
+          queue.addLast(item);
+          lag = queue.size();
         }
-        drain();
-        if (queue.size() >= maxBufferCapacity) {
-          return -1;
-        }
+      } finally {
+        if (interrupted) Thread.currentThread().interrupt();
       }
-      queue.addLast(item);
-      int lag = queue.size();
-      drain();
+      schedule();
       return lag;
     }
 
-    void signalTerminal(final Throwable throwable) {
-      if (canceled) {
-        return;
+    void finish(Throwable error) {
+      synchronized (this) {
+        if (canceled || failure != null) return;
+        finishing = true;
+        failure = error;
+        // Ordinary close retains queued elements until the subscriber requests
+        // them. Exceptional close and invalid demand discard pending elements.
+        if (error != null) queue.clear();
+        notifyAll();
       }
-      canceled = true;
-      queue.clear();
-      executor.execute(new Runnable() {
-        public void run() {
-          try {
-            if (throwable == null) {
-              subscriber.onComplete();
-            } else {
-              subscriber.onError(throwable);
-            }
-          } catch (Throwable callbackError) {
-            handleSubscriberException(subscriber, callbackError);
-          }
-        }
-      });
+      schedule();
     }
 
-    private void drain() {
-      if (!draining.compareAndSet(false, true)) {
-        return;
+    void schedule() {
+      synchronized (this) {
+        if (draining || canceled) return;
+        if (started && (queue.isEmpty() ? !finishing : demand == 0)) return;
+        draining = true;
       }
       try {
-        while (!canceled && demand > 0L && !queue.isEmpty()) {
-          final T item = queue.removeFirst();
-          if (demand != Long.MAX_VALUE) {
-            demand--;
+        executor.execute(this);
+      } catch (RuntimeException | Error error) {
+        cancel();
+        throw error;
+      }
+    }
+
+    public void run() {
+      for (;;) {
+        T item = null;
+        boolean opening;
+        Throwable error = null;
+        synchronized (this) {
+          if (canceled) return;
+          opening = !started;
+          if (opening) {
+            started = true;
+          } else if (!queue.isEmpty() && demand > 0) {
+            item = queue.removeFirst();
+            if (demand != Long.MAX_VALUE) demand--;
+            notifyAll();
+          } else if (finishing && queue.isEmpty()) {
+            canceled = true;
+            error = failure;
+          } else {
+            draining = false;
+            return;
           }
-          executor.execute(new Runnable() {
-            public void run() {
-              if (canceled) {
-                return;
-              }
-              try {
-                subscriber.onNext(item);
-              } catch (Throwable throwable) {
-                cancel();
-                handleSubscriberException(subscriber, throwable);
-              }
-            }
-          });
         }
-      } finally {
-        draining.set(false);
+        // No publisher or subscription monitor is held while calling user code.
+        if (!opening && item == null) {
+          removeSubscription(this);
+          try {
+            if (error == null) subscriber.onComplete();
+            else subscriber.onError(error);
+          } catch (Throwable ignored) {
+            // A terminal callback cannot be followed by another signal.
+          }
+          return;
+        }
+        try {
+          if (opening) subscriber.onSubscribe(this);
+          else subscriber.onNext(item);
+        } catch (Throwable problem) {
+          if (!opening && exceptionHandler != null) {
+            try { exceptionHandler.accept(subscriber, problem); }
+            catch (Throwable ignored) { /* Preserve the original failure. */ }
+          }
+          finish(problem);
+        }
       }
     }
   }
