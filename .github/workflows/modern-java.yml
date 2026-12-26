@@ -836,6 +836,25 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Check phase D reference lifecycle contracts
+        timeout-minutes: 5
+        run: node --test --test-concurrency=1 ci/java_reference_lifecycle_contract_test.mjs
+
+      # D4 tests explicit cleanup and queue behavior without assuming a collection deadline.
+      - name: Run Java reference lifecycle compatibility
+        id: java_reference_lifecycle
+        timeout-minutes: 40
+        run: node ci/java_reference_lifecycle_test.mjs --browser
+
+      - name: Upload Java reference lifecycle ledger
+        if: always() && steps.java_reference_lifecycle.outcome != 'skipped'
+        uses: actions/upload-artifact@v7
+        with:
+          path: build/java-reference-lifecycle-results.json
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Check evolved switch ledger contract
         timeout-minutes: 1
         run: node --test ci/java_pattern_evolution_contract_test.mjs

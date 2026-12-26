@@ -62,6 +62,8 @@ const threadLifecycleUnitCommand = 'node --test --test-concurrency=1 ci/java_thr
 const threadLifecycleRunnerCommand = 'node ci/java_thread_lifecycle_test.mjs --browser';
 const concurrentLibrariesUnitCommand = 'node --test --test-concurrency=1 ci/java_concurrent_libraries_contract_test.mjs';
 const concurrentLibrariesRunnerCommand = 'node ci/java_concurrent_libraries_test.mjs --browser';
+const referenceLifecycleUnitCommand = 'node --test --test-concurrency=1 ci/java_reference_lifecycle_contract_test.mjs';
+const referenceLifecycleRunnerCommand = 'node ci/java_reference_lifecycle_test.mjs --browser';
 const partialMultianewarrayUnitCommand = 'node --test ci/partial_multianewarray_regression_test.cjs';
 
 function stripUnquotedComments(text) {
@@ -1274,6 +1276,24 @@ for (const [name, fields] of [
     '  if-no-files-found: error',
     '  retention-days: 7',
   ]],
+  ['Check phase D reference lifecycle contracts', [
+    'timeout-minutes: 5',
+    `run: ${referenceLifecycleUnitCommand}`,
+  ]],
+  ['Run Java reference lifecycle compatibility', [
+    'id: java_reference_lifecycle',
+    'timeout-minutes: 40',
+    `run: ${referenceLifecycleRunnerCommand}`,
+  ]],
+  ['Upload Java reference lifecycle ledger', [
+    "if: always() && steps.java_reference_lifecycle.outcome != 'skipped'",
+    'uses: actions/upload-artifact@v7',
+    'with:',
+    '  path: build/java-reference-lifecycle-results.json',
+    '  archive: false',
+    '  if-no-files-found: error',
+    '  retention-days: 7',
+  ]],
   ['Check evolved switch ledger contract', [
     'timeout-minutes: 1',
     'run: node --test ci/java_pattern_evolution_contract_test.mjs',
@@ -1500,6 +1520,9 @@ const runtimeOrder = [
   'Check phase D concurrent libraries contracts',
   'Run Java concurrent libraries compatibility',
   'Upload Java concurrent libraries ledger',
+  'Check phase D reference lifecycle contracts',
+  'Run Java reference lifecycle compatibility',
+  'Upload Java reference lifecycle ledger',
   'Check evolved switch ledger contract',
   'Run evolved enum and sealed switch compatibility',
   'Upload evolved switch compatibility ledger',
@@ -1554,6 +1577,7 @@ for (const [name, commands] of [['user bootstrap', [bootstrapUnitCommand, bootst
   ['execution and memory', [executionMemoryUnitCommand, executionMemoryRunnerCommand]],
   ['thread lifecycle', [threadLifecycleUnitCommand, threadLifecycleRunnerCommand]],
   ['concurrent libraries', [concurrentLibrariesUnitCommand, concurrentLibrariesRunnerCommand]],
+  ['reference lifecycle', [referenceLifecycleUnitCommand, referenceLifecycleRunnerCommand]],
   ['partial multidimensional allocation', [partialMultianewarrayUnitCommand]]]) {
   for (const command of commands) if (countLiteral(runtimeJob, `        run: ${command}\n`) !== 1) {
     fail(`Modern Java workflow must execute ${name} command exactly once: ${command}`);

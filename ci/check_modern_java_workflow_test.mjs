@@ -160,6 +160,9 @@ const threadLifecycleRunnerCommand = 'node ci/java_thread_lifecycle_test.mjs --b
 const concurrentLibrariesUnits = ['ci/java_concurrent_libraries_contract_test.mjs'];
 const concurrentLibrariesUnitCommand = `node --test --test-concurrency=1 ${concurrentLibrariesUnits.join(' ')}`;
 const concurrentLibrariesRunnerCommand = 'node ci/java_concurrent_libraries_test.mjs --browser';
+const referenceLifecycleUnits = ['ci/java_reference_lifecycle_contract_test.mjs'];
+const referenceLifecycleUnitCommand = `node --test --test-concurrency=1 ${referenceLifecycleUnits.join(' ')}`;
+const referenceLifecycleRunnerCommand = 'node ci/java_reference_lifecycle_test.mjs --browser';
 const partialMultianewarrayUnitCommand = 'node --test ci/partial_multianewarray_regression_test.cjs';
 const memberGates = [
   {name: 'member resolution', units: memberResolutionUnits, unitCommand: memberResolutionUnitCommand,
@@ -245,6 +248,9 @@ const memberGates = [
   {name: 'concurrent libraries', units: concurrentLibrariesUnits, unitCommand: concurrentLibrariesUnitCommand,
     runnerCommand: concurrentLibrariesRunnerCommand, stepId: 'java_concurrent_libraries',
     ledger: 'build/java-concurrent-libraries-results.json', timeout: 40},
+  {name: 'reference lifecycle', units: referenceLifecycleUnits, unitCommand: referenceLifecycleUnitCommand,
+    runnerCommand: referenceLifecycleRunnerCommand, stepId: 'java_reference_lifecycle',
+    ledger: 'build/java-reference-lifecycle-results.json', timeout: 40},
 ];
 const packageScripts = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8')).scripts;
 for (const [name, command] of [['ci:classfile-api:test', classFileApiUnitCommand], ['ci:classfile-api', classFileApiRunnerCommand]]) {
@@ -290,6 +296,9 @@ for (const [name, command] of [['ci:thread-lifecycle:test', threadLifecycleUnitC
 }
 for (const [name, command] of [['ci:concurrent-libraries:test', concurrentLibrariesUnitCommand], ['ci:concurrent-libraries', concurrentLibrariesRunnerCommand]]) {
   if (packageScripts[name] !== command) throw new Error(`Package script ${name} must retain the exact D3 concurrent libraries gate command.`);
+}
+for (const [name, command] of [['ci:reference-lifecycle:test', referenceLifecycleUnitCommand], ['ci:reference-lifecycle', referenceLifecycleRunnerCommand]]) {
+  if (packageScripts[name] !== command) throw new Error(`Package script ${name} must retain the exact D4 reference lifecycle gate command.`);
 }
 for (const [name, command] of [
   ['ci:java-initialization:test', initializationUnitCommand],
@@ -559,6 +568,9 @@ for (const name of [
   'Check phase D concurrent libraries contracts',
   'Run Java concurrent libraries compatibility',
   'Upload Java concurrent libraries ledger',
+  'Check phase D reference lifecycle contracts',
+  'Run Java reference lifecycle compatibility',
+  'Upload Java reference lifecycle ledger',
   'Check evolved switch ledger contract',
   'Run evolved enum and sealed switch compatibility',
   'Upload evolved switch compatibility ledger',
@@ -1098,6 +1110,9 @@ for (const gate of [
   {name: 'concurrent libraries', contractName: 'Check phase D concurrent libraries contracts', runName: 'Run Java concurrent libraries compatibility',
     uploadName: 'Upload Java concurrent libraries ledger', unitCommand: concurrentLibrariesUnitCommand, runnerCommand: concurrentLibrariesRunnerCommand,
     stepId: 'java_concurrent_libraries', ledgerBase: 'java-concurrent-libraries', unitTimeout: 5},
+  {name: 'reference lifecycle', contractName: 'Check phase D reference lifecycle contracts', runName: 'Run Java reference lifecycle compatibility',
+    uploadName: 'Upload Java reference lifecycle ledger', unitCommand: referenceLifecycleUnitCommand, runnerCommand: referenceLifecycleRunnerCommand,
+    stepId: 'java_reference_lifecycle', ledgerBase: 'java-reference-lifecycle', unitTimeout: 5},
 ]) {
   for (const replacement of ['echo selected contracts checked', gate.runnerCommand.replace(' --browser', ' --diagnostic'),
     ...['--case selected', '--group selected', '--fixture selected', '--host node', '--guest node', '--skip-native',
@@ -1141,7 +1156,7 @@ for (const gate of [
   const condition = `if: always() && steps.${gate.stepId}.outcome != 'skipped'`, ledger = `path: build/${gate.ledgerBase}-results.json`;
   for (const other of ['java-methodhandle-core', 'java-methodhandle-collection', 'java-methodhandle-varhandle',
     'java-methodhandle-bootstrap', 'java-methodhandle-hidden-class', 'java-methodhandle-nominal-constant', 'java-classfile-api', 'java-classfile-controlflow', 'java-classfile-extended', 'java-classfile-hierarchy', 'java-classfile-instructions',
-    'java-classfile-debug', 'java-classfile-declarations', 'java-classfile-structural', 'java-classfile-verifier', 'java-classfile-parser', 'java-classfile-sealing', 'java-execution-memory', 'java-thread-lifecycle', 'java-concurrent-libraries']) if (other !== gate.ledgerBase) {
+    'java-classfile-debug', 'java-classfile-declarations', 'java-classfile-structural', 'java-classfile-verifier', 'java-classfile-parser', 'java-classfile-sealing', 'java-execution-memory', 'java-thread-lifecycle', 'java-concurrent-libraries', 'java-reference-lifecycle']) if (other !== gate.ledgerBase) {
     expectCheckerFailure(`cross-wired ${gate.name} ledger to ${other}`,
       {workflow: replaceRequired(realWorkflow, ledger, `path: build/${other}-results.json`)},
       'exact bounded, fail-closed baseline command or artifact contract');
@@ -1381,7 +1396,10 @@ for (const [firstName, secondName] of [
   ['Upload Java thread lifecycle ledger', 'Check phase D concurrent libraries contracts'],
   ['Check phase D concurrent libraries contracts', 'Run Java concurrent libraries compatibility'],
   ['Run Java concurrent libraries compatibility', 'Upload Java concurrent libraries ledger'],
-  ['Upload Java concurrent libraries ledger', 'Check evolved switch ledger contract'],
+  ['Upload Java concurrent libraries ledger', 'Check phase D reference lifecycle contracts'],
+  ['Check phase D reference lifecycle contracts', 'Run Java reference lifecycle compatibility'],
+  ['Run Java reference lifecycle compatibility', 'Upload Java reference lifecycle ledger'],
+  ['Upload Java reference lifecycle ledger', 'Check evolved switch ledger contract'],
 ]) {
   expectCheckerFailure(
     `member resolution/access dependency reversed: ${firstName} before ${secondName}`,
