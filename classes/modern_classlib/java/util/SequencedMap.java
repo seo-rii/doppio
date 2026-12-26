@@ -5,12 +5,12 @@ public interface SequencedMap<K, V> extends Map<K, V> {
 
   default Map.Entry<K, V> firstEntry() {
     Iterator<Map.Entry<K, V>> iterator = entrySet().iterator();
-    return iterator.hasNext() ? Map.Entry.copyOf(iterator.next()) : null;
+    return iterator.hasNext() ? new AbstractMap.SimpleImmutableEntry<>(iterator.next()) : null;
   }
 
   default Map.Entry<K, V> lastEntry() {
     Iterator<Map.Entry<K, V>> iterator = reversed().entrySet().iterator();
-    return iterator.hasNext() ? Map.Entry.copyOf(iterator.next()) : null;
+    return iterator.hasNext() ? new AbstractMap.SimpleImmutableEntry<>(iterator.next()) : null;
   }
 
   default Map.Entry<K, V> pollFirstEntry() {
@@ -18,7 +18,7 @@ public interface SequencedMap<K, V> extends Map<K, V> {
     if (!iterator.hasNext()) {
       return null;
     }
-    Map.Entry<K, V> entry = Map.Entry.copyOf(iterator.next());
+    Map.Entry<K, V> entry = new AbstractMap.SimpleImmutableEntry<>(iterator.next());
     iterator.remove();
     return entry;
   }
@@ -28,7 +28,7 @@ public interface SequencedMap<K, V> extends Map<K, V> {
     if (!iterator.hasNext()) {
       return null;
     }
-    Map.Entry<K, V> entry = Map.Entry.copyOf(iterator.next());
+    Map.Entry<K, V> entry = new AbstractMap.SimpleImmutableEntry<>(iterator.next());
     iterator.remove();
     return entry;
   }

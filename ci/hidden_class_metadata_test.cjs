@@ -60,10 +60,11 @@ before(async () => {
   ({decodeCoreCode} = await import('./java_core_bytecode.mjs'));
   const {applyModernBootstrapOverlays} = require(path.join(runtime, 'src/ClassLoader'));
   const entries = execFileSync('unzip', ['-Z1', artifact], {encoding: 'utf8', timeout: 10000}).trim().split('\n');
-  assert.equal(entries.length, 46, 'Exact complete compiler-facing class-only inventory');
+  assert.equal(entries.length, 50, 'Exact complete compiler-facing class-only inventory');
   assert.ok(entries.every(entry => /^[A-Za-z0-9_$/]+\.class$/.test(entry)));
-  assert.equal(new Set(entries).size, 46, 'No duplicate compiler-facing entries');
-  for (const item of ['java/lang/Thread', 'java/util/concurrent/ExecutorService', 'java/util/concurrent/Executors'])
+  assert.equal(new Set(entries).size, 50, 'No duplicate compiler-facing entries');
+  for (const item of ['java/util/Collections', 'java/util/LinkedList', 'java/util/LinkedHashMap', 'java/util/LinkedHashSet',
+    'java/lang/Thread', 'java/util/concurrent/ExecutorService', 'java/util/concurrent/Executors'])
     assert.ok(entries.includes(item + '.class'), item);
   assert.ok(entries.includes('java/lang/invoke/MethodType.class'), 'C6 compiler-facing nominal MethodType is present');
   for (const name of ['java/lang/invoke/MethodHandles', 'java/lang/invoke/MethodHandles$Lookup',

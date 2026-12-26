@@ -4076,7 +4076,7 @@ class ClassLocks {
 /** Expose ordinary Java declarations for lookup, reflection, the interpreter
  * and compiled traces. Only bootstrap definitions receive these additions.
  * The retained guest methods keep their original constant-pool indices. */
-function addThreadLifecycleOverlays(data: Buffer, typeStr: string): Buffer {
+function addLibraryOverlays(data: Buffer, typeStr: string): Buffer {
   const names: {[index: number]: string} = {}, pool = constantPoolEnd(data, names);
   const constants: Buffer[] = [], methods: Buffer[] = [];
   function add(bytes: Buffer): number {
@@ -4093,8 +4093,12 @@ function addThreadLifecycleOverlays(data: Buffer, typeStr: string): Buffer {
   }
   const table = methodsInfo(data, pool.offset), codeName = utf8('Code');
   const owner = data.readUInt16BE(pool.offset + 2), thread = typeStr === 'Ljava/lang/Thread;';
-  const helper = cls(thread ? 'java/lang/Thread$DoppioBuilders' : 'java/util/concurrent/DoppioPerTaskExecutor');
-  let autoCloseable = 0, daemonBody: Buffer = null, daemonFrame: Buffer = null;
+  const helper = cls(thread ? 'java/lang/Thread$DoppioBuilders' :
+    typeStr === 'Ljava/util/Collections;' ? 'java/util/DoppioSequencedCollections' :
+    typeStr === 'Ljava/util/LinkedList;' ? 'java/util/DoppioLinkedList' :
+    typeStr === 'Ljava/util/LinkedHashSet;' || typeStr === 'Ljava/util/LinkedHashMap;' ?
+      'java/util/DoppioLinkedHash' : 'java/util/concurrent/DoppioPerTaskExecutor');
+  let extraInterface = 0, daemonBody: Buffer = null, daemonFrame: Buffer = null;
   function declare(flags: number, name: string, descriptor: string, locals: number,
       body: Buffer, attributes: Buffer[] = []): void {
     methods.push(Buffer.concat([u2(flags), u2(utf8(name)), u2(utf8(descriptor)), u2(1 + attributes.length),
@@ -4105,6 +4109,16 @@ function addThreadLifecycleOverlays(data: Buffer, typeStr: string): Buffer {
     const target = ref(helper, name, descriptor);
     declare(0x0009, name, descriptor, takesArgument ? 1 : 0, Buffer.concat([
       Buffer.from(takesArgument ? [0x2a, 0xb8] : [0xb8]), u2(target), Buffer.from([0xb0])]));
+  }
+  function delegate(name: string, args: string, result: string, loads: number[], isStatic = false): void {
+    const descriptor = '(' + args + ')' + result;
+    const target = ref(helper, name, '(' + (isStatic ? '' : typeStr) + args + ')' + result);
+    declare(isStatic ? 9 : 1, name, descriptor, loads.length, Buffer.concat([
+      Buffer.from(loads.concat([0xb8])), u2(target), Buffer.from([result === 'V' ? 0xb1 : 0xb0])]));
+  }
+  function reverseBridge(target: string, result: string): void {
+    declare(0x1041, 'reversed', '()Ljava/util/' + result + ';', 1, Buffer.concat([
+      Buffer.from([0x2a, 0xb6]), u2(ref(owner, 'reversed', '()Ljava/util/' + target + ';')), Buffer.from([0xb0])]));
   }
   if (thread) {
     factory('ofVirtual', '()Ljava/lang/Thread$Builder$OfVirtual;', false);
@@ -4140,16 +4154,37 @@ function addThreadLifecycleOverlays(data: Buffer, typeStr: string): Buffer {
   } else if (typeStr === 'Ljava/util/concurrent/Executors;') {
     factory('newVirtualThreadPerTaskExecutor', '()Ljava/util/concurrent/ExecutorService;', false);
     factory('newThreadPerTaskExecutor', '(Ljava/util/concurrent/ThreadFactory;)Ljava/util/concurrent/ExecutorService;', true);
+  } else if (typeStr === 'Ljava/util/LinkedList;') {
+    delegate('reversed', '', typeStr, [0x2a]);
+    for (const view of ['List', 'Deque', 'SequencedCollection']) reverseBridge('LinkedList', view);
+  } else if (typeStr === 'Ljava/util/LinkedHashSet;') {
+    extraInterface = cls('java/util/SequencedSet');
+    delegate('newLinkedHashSet', 'I', typeStr, [0x1a], true);
+    delegate('reversed', '', 'Ljava/util/SequencedSet;', [0x2a]);
+    reverseBridge('SequencedSet', 'SequencedCollection');
+    for (const name of ['addFirst', 'addLast']) delegate(name, 'Ljava/lang/Object;', 'V', [0x2a, 0x2b]);
+  } else if (typeStr === 'Ljava/util/LinkedHashMap;') {
+    extraInterface = cls('java/util/SequencedMap');
+    delegate('newLinkedHashMap', 'I', typeStr, [0x1a], true);
+    delegate('reversed', '', 'Ljava/util/SequencedMap;', [0x2a]);
+    for (const name of ['putFirst', 'putLast']) {
+      delegate(name, 'Ljava/lang/Object;Ljava/lang/Object;', 'Ljava/lang/Object;', [0x2a, 0x2b, 0x2c]);
+    }
+  } else if (typeStr === 'Ljava/util/Collections;') {
+    for (const view of ['SequencedCollection', 'SequencedSet', 'SequencedMap']) {
+      const descriptor = 'Ljava/util/' + view + ';';
+      delegate('unmodifiable' + view, descriptor, descriptor, [0x2a], true);
+    }
   } else {
-    autoCloseable = cls('java/lang/AutoCloseable');
+    extraInterface = cls('java/lang/AutoCloseable');
     declare(0x0001, 'close', '()V', 1, Buffer.concat([Buffer.from([0x2a, 0xb8]),
       u2(ref(helper, 'close', '(Ljava/util/concurrent/ExecutorService;)V')), Buffer.from([0xb1])]));
   }
   const body = Buffer.concat(constants), interfaceCount = data.readUInt16BE(pool.offset + 6);
   const end = pool.offset + 8 + 2 * interfaceCount;
   const updated = Buffer.concat([data.slice(0, 8), u2(pool.count + constants.length), data.slice(10, pool.offset),
-    body, data.slice(pool.offset, pool.offset + 6), u2(interfaceCount + (autoCloseable ? 1 : 0)),
-    data.slice(pool.offset + 8, end), autoCloseable ? u2(autoCloseable) : Buffer.alloc(0),
+    body, data.slice(pool.offset, pool.offset + 6), u2(interfaceCount + (extraInterface ? 1 : 0)),
+    data.slice(pool.offset + 8, end), extraInterface ? u2(extraInterface) : Buffer.alloc(0),
     data.slice(end, table.countOffset), u2(table.count + methods.length),
     data.slice(table.countOffset + 2, table.endOffset), ...methods, data.slice(table.endOffset)]);
   return thread ? replaceMethodCode(updated, pool.offset + body.length, 'setDaemon', '(Z)V',
@@ -4209,8 +4244,10 @@ export function applyModernBootstrapOverlays(typeStr: string, data: Buffer): Buf
       'Ljdk/internal/vm/annotation/IntrinsicCandidate;');
   }
   if (typeStr === 'Ljava/lang/Thread;' || typeStr === 'Ljava/util/concurrent/Executors;' ||
+      typeStr === 'Ljava/util/Collections;' || typeStr === 'Ljava/util/LinkedList;' ||
+      typeStr === 'Ljava/util/LinkedHashMap;' || typeStr === 'Ljava/util/LinkedHashSet;' ||
       typeStr === 'Ljava/util/concurrent/ExecutorService;') {
-    data = addThreadLifecycleOverlays(data, typeStr);
+    data = addLibraryOverlays(data, typeStr);
   }
   if (typeStr === 'Ljava/lang/ref/Reference;') {
     data = addStaticNoopModernOverlay(data, 'reachabilityFence', '(Ljava/lang/Object;)V', 1,

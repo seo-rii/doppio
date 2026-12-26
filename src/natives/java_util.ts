@@ -793,7 +793,15 @@ export default function (): any {
 
   }
 
+  class java_util_DoppioLinkedHash {
+    public static 'backing(Ljava/util/LinkedHashSet;)Ljava/util/LinkedHashMap;'(
+        thread: JVMThread, set: JVMTypes.java_lang_Object): JVMTypes.java_lang_Object {
+      return (<any> set)['java/util/HashSet/map'];
+    }
+  }
+
   return {
+    'java/util/DoppioLinkedHash': java_util_DoppioLinkedHash,
     'java/util/concurrent/atomic/AtomicLong': java_util_concurrent_atomic_AtomicLong,
     'java/util/jar/JarFile': java_util_jar_JarFile,
     'java/util/logging/FileHandler': java_util_logging_FileHandler,

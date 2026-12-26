@@ -8,6 +8,8 @@ const path = require('node:path');
 const special = new Set(['java/lang/System$Logger.java', 'java/lang/System$DoppioLogger.java',
   'sun/invoke/util/VerifyAccess.java']);
 const supportEntries = ['java/lang/Thread.class', 'java/lang/ThreadLocal.class',
+  'java/util/HashMap.class', 'java/util/HashMap$Node.class', 'java/util/HashMap$TreeNode.class',
+  'java/util/LinkedHashMap.class', 'java/util/LinkedHashMap$Entry.class',
   'java/lang/ThreadLocal$ThreadLocalMap.class', 'java/nio/file/FileTreeIterator.class', 'java/nio/file/FileTreeWalker.class',
   'java/nio/file/FileTreeWalker$1.class', 'java/nio/file/FileTreeWalker$DirectoryNode.class',
   'java/nio/file/FileTreeWalker$Event.class', 'java/nio/file/FileTreeWalker$EventType.class'];

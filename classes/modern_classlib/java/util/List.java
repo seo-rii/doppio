@@ -93,32 +93,8 @@ public interface List<E> extends SequencedCollection<E> {
   }
 
   default List<E> reversed() {
-    List<E> forward = this;
-    return new AbstractList<E>() {
-      public E get(int index) {
-        return forward.get(forward.size() - 1 - index);
-      }
-
-      public int size() {
-        return forward.size();
-      }
-
-      public E set(int index, E element) {
-        return forward.set(forward.size() - 1 - index, element);
-      }
-
-      public void add(int index, E element) {
-        forward.add(forward.size() - index, element);
-      }
-
-      public E remove(int index) {
-        return forward.remove(forward.size() - 1 - index);
-      }
-
-      public List<E> reversed() {
-        return forward;
-      }
-    };
+    return this instanceof RandomAccess
+        ? new DoppioReverseList.Indexed<E>(this) : new DoppioReverseList<E>(this);
   }
 
   E set(int index, E element);
@@ -213,6 +189,99 @@ public interface List<E> extends SequencedCollection<E> {
       return ImmutableList.empty();
     }
     return new ImmutableList<E>(elements);
+  }
+}
+
+/** Reuse the backing cursor so sequential lists keep linear traversal and
+ * structural changes are checked by the list that owns the elements. */
+class DoppioReverseList<E> extends AbstractList<E> {
+  static final class Indexed<E> extends DoppioReverseList<E> implements RandomAccess {
+    Indexed(List<E> forward) { super(forward); }
+  }
+
+  private final List<E> forward;
+
+  DoppioReverseList(List<E> forward) { this.forward = forward; }
+
+  private int elementIndex(int index) {
+    int n = size();
+    return n - 1 - Objects.checkIndex(index, n);
+  }
+
+  private int position(int index) {
+    int n = size();
+    if (index < 0 || index > n) throw new IndexOutOfBoundsException();
+    return n - index;
+  }
+
+  public int size() { return forward.size(); }
+  public List<E> reversed() { return forward; }
+  public E get(int index) { return forward.get(elementIndex(index)); }
+  public E set(int index, E value) { return forward.set(elementIndex(index), value); }
+  public E remove(int index) { return forward.remove(elementIndex(index)); }
+  public void add(int index, E value) { forward.add(position(index), value); }
+  public boolean contains(Object value) { return forward.contains(value); }
+  public void clear() { forward.clear(); }
+
+  public boolean addAll(Collection<? extends E> values) { return addAll(size(), values); }
+  public boolean addAll(int index, Collection<? extends E> values) {
+    int at = position(index);
+    List<E> copy = new ArrayList<E>(values);
+    if (copy.isEmpty()) return false;
+    Collections.reverse(copy);
+    return forward.addAll(at, copy);
+  }
+
+  public List<E> subList(int from, int to) {
+    int n = size();
+    Objects.checkFromToIndex(from, to, n);
+    return new DoppioReverseList<E>(forward.subList(n - to, n - from));
+  }
+
+  public void sort(Comparator<? super E> comparator) {
+    forward.sort(Collections.reverseOrder(comparator));
+  }
+
+  public Iterator<E> iterator() { return listIterator(0); }
+  public ListIterator<E> listIterator(int index) {
+    ListIterator<E> cursor = forward.listIterator(position(index));
+    return new ListIterator<E>() {
+      private boolean current;
+      public boolean hasNext() { return cursor.hasPrevious(); }
+      public boolean hasPrevious() { return cursor.hasNext(); }
+      public int nextIndex() { return forward.size() - cursor.nextIndex(); }
+      public int previousIndex() { return nextIndex() - 1; }
+
+      public E next() {
+        E value = cursor.previous();
+        current = true;
+        return value;
+      }
+
+      public E previous() {
+        E value = cursor.next();
+        current = true;
+        return value;
+      }
+
+      public void add(E value) {
+        cursor.add(value);
+        // The new element precedes the reverse cursor, not the forward one.
+        cursor.previous();
+        current = false;
+      }
+
+      public void remove() {
+        if (!current) throw new IllegalStateException();
+        cursor.remove();
+        current = false;
+      }
+
+      public void set(E value) {
+        if (!current) throw new IllegalStateException();
+        cursor.set(value);
+      }
+    };
   }
 }
 
