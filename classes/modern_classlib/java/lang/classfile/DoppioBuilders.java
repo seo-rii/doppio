@@ -663,11 +663,13 @@ final class DoppioBuilders {
     final List<CodeElement> elements = new ArrayList<CodeElement>();
     final IdentityHashMap<Label, Label> originalLabels = new IdentityHashMap<Label, Label>();
     CodeModel source;
+    final int initialLocals;
     int nextLocal;
     CodeSink(ClassContext owner, Utf8Entry name, Utf8Entry type, int flags) {
       this.owner = owner; this.pool = owner.pool(); this.stackMaps = owner.stackMaps();
       this.name = name; this.type = type; this.flags = flags;
-      this.nextLocal = argumentSlots(type.stringValue()) + ((flags & ClassFile.ACC_STATIC) == 0 ? 1 : 0);
+      this.initialLocals = argumentSlots(type.stringValue()) + ((flags & ClassFile.ACC_STATIC) == 0 ? 1 : 0);
+      this.nextLocal = initialLocals;
     }
     public ConstantPoolBuilder constantPool() { return pool; }
     public CodeBuilder with(CodeElement element) {
@@ -803,24 +805,24 @@ final class DoppioBuilders {
       return result;
     }
     final List<Attribute<?>> attributes = new ArrayList<Attribute<?>>();
-    CodeValue value() { return new CodeValue(owner, name, type, flags, elements, attributes, nextLocal, start, end); }
+    CodeValue value() { return new CodeValue(owner, name, type, flags, elements, attributes, initialLocals, start, end); }
   }
 
   private static final class CodeValue implements CodeAttribute {
     final DoppioConstantPool pool;
     final ClassContext owner;
     final Utf8Entry name, type;
-    final int flags, allocatedLocals;
+    final int flags, initialLocals;
     final List<CodeElement> elements;
     final List<Attribute<?>> attributes;
     final Label start, end;
     CodeValue(ClassContext owner, Utf8Entry name, Utf8Entry type, int flags, List<CodeElement> elements,
-        List<Attribute<?>> attributes, int allocatedLocals,
+        List<Attribute<?>> attributes, int initialLocals,
         Label start, Label end) {
       this.owner = owner; this.pool = owner.pool(); this.name = name; this.type = type;
       this.flags = flags; this.elements = immutable(elements);
       this.attributes = immutable(attributes);
-      this.allocatedLocals = allocatedLocals; this.start = start; this.end = end;
+      this.initialLocals = initialLocals; this.start = start; this.end = end;
     }
     public Utf8Entry attributeName() { return pool.utf8Entry("Code"); }
     public AttributeMapper<CodeAttribute> attributeMapper() { return Attributes.code(); }
@@ -1102,9 +1104,14 @@ final class DoppioBuilders {
   }
 
   private static EncodedCode encodeCode(CodeValue code) {
-    DoppioCodeAssembler.Result result = DoppioCodeAssembler.assemble(code.pool, code.elements,
-      code.allocatedLocals, code.start, code.end, code.owner.deadLabels(), code.owner.shortJumps());
     ClassFile.StackMapsOption option = code.owner.stackMaps();
+    boolean countOnly = option == ClassFile.StackMapsOption.DROP_STACK_MAPS ||
+      option == ClassFile.StackMapsOption.STACK_MAPS_WHEN_REQUIRED && code.owner.majorVersion() < 50;
+    StackMapTableAttribute frames = null;
+    for (Attribute<?> attribute : code.attributes) if (attribute instanceof StackMapTableAttribute)
+      frames = (StackMapTableAttribute) attribute;
+    DoppioCodeAssembler.Result result = DoppioCodeAssembler.assemble(code.pool, code.elements,
+      code.initialLocals, code.start, code.end, code.owner.deadLabels(), code.owner.shortJumps(), countOnly, frames);
     boolean generate = option == ClassFile.StackMapsOption.GENERATE_STACK_MAPS ||
       option == ClassFile.StackMapsOption.STACK_MAPS_WHEN_REQUIRED && code.owner.majorVersion() >= 50 && result.controlFlow;
     if (result.legacySubroutines) {
@@ -1115,9 +1122,9 @@ final class DoppioBuilders {
     }
     if (!generate) {
       byte[] supplied = null;
-      for (Attribute<?> attribute : code.attributes) if (attribute instanceof StackMapTableAttribute) {
+      if (frames != null) {
         DoppioBufWriter writer = new DoppioBufWriter(code.pool, result.labels, result.bytes.length, initialFrameLocals(code));
-        supplied = suppliedStackMap(writer, ((StackMapTableAttribute) attribute).entries());
+        supplied = suppliedStackMap(writer, frames.entries());
       }
       return new EncodedCode(result, result.bytes, result.maxStack, result.handlers, supplied);
     }

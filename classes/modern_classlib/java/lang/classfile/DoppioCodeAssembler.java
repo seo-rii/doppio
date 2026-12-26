@@ -3,6 +3,10 @@ package java.lang.classfile;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.lang.classfile.attribute.StackMapFrameInfo;
+import java.lang.classfile.attribute.StackMapFrameInfo.SimpleVerificationTypeInfo;
+import java.lang.classfile.attribute.StackMapFrameInfo.VerificationTypeInfo;
+import java.lang.classfile.attribute.StackMapTableAttribute;
 import java.lang.classfile.constantpool.DoppioConstantPool;
 import java.lang.classfile.constantpool.LoadableConstantEntry;
 import java.lang.classfile.constantpool.ClassEntry;
@@ -76,24 +80,25 @@ final class DoppioCodeAssembler {
 
   private static final class Entry {
     final Instruction instruction;
+    final int localEnd;
     int bci, size;
     boolean widened;
     final byte[] bytes;
-    Entry(Instruction instruction, byte[] bytes) {
-      this.instruction = instruction; this.bytes = bytes;
+    Entry(Instruction instruction, byte[] bytes, int localEnd) {
+      this.instruction = instruction; this.bytes = bytes; this.localEnd = localEnd;
     }
   }
 
   static Result assemble(DoppioConstantPool pool, List<CodeElement> elements,
-      int allocatedLocals, Label start, Label end, ClassFile.DeadLabelsOption deadLabels,
-      ClassFile.ShortJumpsOption shortJumps) {
+      int initialLocals, Label start, Label end, ClassFile.DeadLabelsOption deadLabels,
+      ClassFile.ShortJumpsOption shortJumps, boolean countOnly, StackMapTableAttribute frames) {
     try {
       IdentityHashMap<Label, Integer> positions = new IdentityHashMap<Label, Integer>();
       positions.put(start, Integer.valueOf(0));
       List<Entry> entries = new ArrayList<Entry>();
       List<ExceptionCatch> catches = new ArrayList<ExceptionCatch>();
       List<int[]> lines = new ArrayList<int[]>();
-      int locals = allocatedLocals, stack = 0, maximum = 0;
+      int locals = initialLocals, stack = 0, maximum = 0;
       boolean controlFlow = false, legacySubroutines = false;
       for (CodeElement element : elements) {
         if (element instanceof LabelTarget) {
@@ -108,6 +113,7 @@ final class DoppioCodeAssembler {
           // Zero-width debug ranges are resolved against the final labels.
         } else if (element instanceof Instruction) {
           Instruction instruction = (Instruction) element;
+          int localEnd = 0;
           byte[] bytes = null;
           if (instruction instanceof BranchInstruction) {
             int opcode = instruction.opcode().bytecode();
@@ -130,22 +136,23 @@ final class DoppioCodeAssembler {
             bytes = encode(pool, instruction);
             if (instruction instanceof LoadInstruction) {
               LoadInstruction load = (LoadInstruction) instruction;
-              locals = Math.max(locals, localLimit(load.slot(), load.typeKind().slotSize()));
+              localEnd = load.slot() + load.typeKind().slotSize();
             } else if (instruction instanceof StoreInstruction) {
               StoreInstruction store = (StoreInstruction) instruction;
-              locals = Math.max(locals, localLimit(store.slot(), store.typeKind().slotSize()));
+              localEnd = store.slot() + store.typeKind().slotSize();
             } else if (instruction instanceof IncrementInstruction) {
-              locals = Math.max(locals, localLimit(((IncrementInstruction) instruction).slot(), 1));
+              localEnd = ((IncrementInstruction) instruction).slot() + 1;
             } else if (instruction instanceof RetInstruction) {
               legacySubroutines = true; controlFlow = true;
-              locals = Math.max(locals, localLimit(((RetInstruction) instruction).slot(), 1));
+              localEnd = ((RetInstruction) instruction).slot() + 1;
             }
           }
           if (!entries.isEmpty()) {
             Instruction previous = entries.get(entries.size() - 1).instruction;
             if (previous instanceof ReturnInstruction || previous instanceof ThrowInstruction) controlFlow = true;
           }
-          entries.add(new Entry(instruction, bytes));
+          entries.add(new Entry(instruction, bytes, localEnd));
+          locals = Math.max(locals, localEnd);
           stack += delta(instruction);
           maximum = Math.max(maximum, stack);
         } else throw new UnsupportedOperationException("Unselected Code element");
@@ -171,7 +178,6 @@ final class DoppioCodeAssembler {
           }
         }
       } while (changed);
-      if (locals > 65535) throw new IllegalArgumentException("Code local-variable limit exceeded");
       ByteArrayOutputStream bytes = new ByteArrayOutputStream(bci);
       DataOutputStream output = new DataOutputStream(bytes);
       for (Entry entry : entries) {
@@ -238,9 +244,19 @@ final class DoppioCodeAssembler {
       output.flush();
       byte[] result = bytes.toByteArray();
       if (result.length != bci) throw new IllegalArgumentException("Inconsistent Code layout");
-      if (legacySubroutines) maximum = legacyMaximum(entries, labels, handlers, bci);
-      else if (controlFlow) maximum = flowMaximum(entries, labels, handlers, bci);
-      if (maximum > 65535) throw new IllegalArgumentException("Code operand-stack limit exceeded");
+      if (countOnly || legacySubroutines) {
+        if (controlFlow || frames != null) {
+          int[] counters = legacyCounters(entries, labels, handlers, bci, initialLocals, frames);
+          maximum = counters[0]; locals = counters[1];
+        }
+        // The native counter writer serializes the low u2 after taking the full
+        // maxima. This can produce invalid Code; it does not verify the result.
+        maximum &= 0xffff; locals &= 0xffff;
+      } else {
+        if (locals > 65535) throw new IllegalArgumentException("Code local-variable limit exceeded");
+        if (controlFlow) maximum = flowMaximum(entries, labels, handlers, bci);
+        if (maximum > 65535) throw new IllegalArgumentException("Code operand-stack limit exceeded");
+      }
       List<int[]> finalLines = new ArrayList<int[]>();
       int lineBci = -1, currentLine = 0, writtenLine = -1;
       for (int[] line : lines) {
@@ -295,15 +311,22 @@ final class DoppioCodeAssembler {
   }
 
   /** Native old-major conservative slot counter, not return-address type inference. */
-  private static int legacyMaximum(List<Entry> entries, IdentityHashMap<Label, Integer> labels,
-      List<int[]> handlers, int length) {
+  private static int[] legacyCounters(List<Entry> entries, IdentityHashMap<Label, Integer> labels,
+      List<int[]> handlers, int length, int initialLocals, StackMapTableAttribute frames) {
     HashMap<Integer, Integer> indexes = new HashMap<Integer, Integer>();
     HashSet<Integer> visited = new HashSet<Integer>();
     List<int[]> queue = new ArrayList<int[]>();
     for (int index = 0; index < entries.size(); index++) indexes.put(entries.get(index).bci, index);
     for (int[] handler : handlers) queue.add(new int[] {handler[2], 1});
+    int maximum = handlers.isEmpty() ? 0 : 1, returns = 0, locals = initialLocals;
+    if (frames != null) for (StackMapFrameInfo frame : frames.entries()) {
+      int slots = 0;
+      for (VerificationTypeInfo type : frame.stack())
+        slots += type == SimpleVerificationTypeInfo.LONG || type == SimpleVerificationTypeInfo.DOUBLE ? 2 : 1;
+      maximum = Math.max(maximum, slots);
+      queue.add(new int[] {target(labels, frame.target(), length, false), slots});
+    }
     queue.add(new int[] {0, 0});
-    int maximum = handlers.isEmpty() ? 0 : 1, returns = 0;
     for (int cursor = 0; cursor < queue.size(); cursor++) {
       int[] destination = queue.get(cursor);
       if (visited.contains(destination[0])) continue;
@@ -313,6 +336,7 @@ final class DoppioCodeAssembler {
       for (int index = first; index < entries.size(); index++) {
         Entry entry = entries.get(index); Instruction instruction = entry.instruction;
         visited.add(entry.bci);
+        locals = Math.max(locals, entry.localEnd);
         height += delta(instruction); maximum = Math.max(maximum, height);
         if (instruction instanceof JsrInstruction) {
           queue.add(new int[] {target(labels, ((JsrInstruction) instruction).target(), length, false), height});
@@ -335,12 +359,10 @@ final class DoppioCodeAssembler {
         } else if (instruction instanceof ReturnInstruction || instruction instanceof ThrowInstruction) break;
       }
     }
-    long corrected = (long) maximum * (returns + 1L);
-    if (corrected > 65535) throw new IllegalArgumentException("Code operand-stack limit exceeded");
-    return (int) corrected;
+    return new int[] {maximum * (returns + 1), locals};
   }
 
-  /** Slot heights only: DROP_STACK_MAPS must not become implicit typed verification. */
+  /** Check stack heights before generating typed frames. */
   private static int flowMaximum(List<Entry> entries, IdentityHashMap<Label, Integer> labels,
       List<int[]> handlers, int length) {
     HashMap<Integer, Entry> instructions = new HashMap<Integer, Entry>();
@@ -409,16 +431,15 @@ final class DoppioCodeAssembler {
         throw new IllegalArgumentException("Duplicate switch case value");
     return sorted;
   }
-  private static int localLimit(int slot, int size) {
-    if (slot < 0 || slot > 65535 - size) throw new IllegalArgumentException("Local-variable limit exceeded");
-    return slot + size;
+  private static void checkSlot(int slot) {
+    if (slot < 0 || slot > 65535) throw new IllegalArgumentException("Local-variable index exceeds u2");
   }
   private static void u2(DataOutputStream output, int value) throws IOException {
     if (value < 0 || value > 65535) throw new IllegalArgumentException("Unsigned-short class-file limit exceeded");
     output.writeShort(value);
   }
   private static void local(DataOutputStream output, TypeKind kind, int slot, boolean load) throws IOException {
-    localLimit(slot, kind.slotSize());
+    checkSlot(slot);
     TypeKind type = kind.asLoadable();
     int family = type == TypeKind.INT ? 0 : type == TypeKind.LONG ? 1 : type == TypeKind.FLOAT ? 2 :
       type == TypeKind.DOUBLE ? 3 : type == TypeKind.REFERENCE ? 4 : -1;
@@ -462,13 +483,13 @@ final class DoppioCodeAssembler {
       StoreInstruction store = (StoreInstruction) instruction; local(output, store.typeKind(), store.slot(), false);
     } else if (instruction instanceof RetInstruction) {
       RetInstruction ret = (RetInstruction) instruction;
-      localLimit(ret.slot(), 1);
+      checkSlot(ret.slot());
       if (ret.opcode() == Opcode.RET) {output.writeByte(169); output.writeByte(ret.slot());}
       else if (ret.opcode() == Opcode.RET_W) {output.writeByte(196); output.writeByte(169); u2(output, ret.slot());}
       else throw new IllegalArgumentException("Invalid subroutine return opcode");
     } else if (instruction instanceof IncrementInstruction) {
       IncrementInstruction increment = (IncrementInstruction) instruction;
-      localLimit(increment.slot(), 1);
+      checkSlot(increment.slot());
       int amount = increment.constant();
       if (amount < Short.MIN_VALUE || amount > Short.MAX_VALUE) throw new IllegalArgumentException("iinc constant exceeds signed short");
       if (increment.slot() <= 255 && amount >= -128 && amount <= 127) {
