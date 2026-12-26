@@ -3542,12 +3542,15 @@ export default function (): any {
     'java/lang/ProcessHandle$CurrentProcessInfo': java_lang_ProcessHandle_CurrentProcessInfo,
     'java/lang/ProcessEnvironment': java_lang_ProcessEnvironment,
     'java/lang/ref/Cleaner$Worker': {
-      'initialize(Ljava/lang/ref/Cleaner;)V': (thread: JVMThread, worker: any, cleaner: object) => {
+      'initialize(Ljava/lang/ref/Cleaner;Ljava/lang/Thread;)V':
+          (thread: JVMThread, worker: any, cleaner: object, daemon: JVMTypes.java_lang_Thread) => {
         if (typeof hostGlobal.FinalizationRegistry !== 'function') {
           thread.throwNewException('Ljava/lang/UnsupportedOperationException;', 'Host cannot register cleanup actions');
           return;
         }
-        worker.$cleanup = new CleanerQueue<object>(cleaner, hostGlobal.FinalizationRegistry);
+        // Halt may precede the daemon's first take(), including with a custom factory.
+        worker.$cleanup = new CleanerQueue<JVMTypes.java_lang_Object>(cleaner, hostGlobal.FinalizationRegistry);
+        daemon.$thread.cleanerQueue = worker.$cleanup;
       },
       'track(Ljava/lang/Object;Ljava/lang/ref/Cleaner$Cleanable;)V':
           (thread: JVMThread, worker: any, owner: object, ticket: object) => {
@@ -3558,7 +3561,6 @@ export default function (): any {
       },
       'take()Ljava/lang/ref/Cleaner$Cleanable;': (thread: JVMThread, worker: any) => {
         const queue: CleanerQueue<JVMTypes.java_lang_Object> = worker.$cleanup;
-        thread.cleanerQueue = queue;
         const ticket = queue.poll();
         if (ticket !== undefined) return ticket;
         thread.setStatus(ThreadStatus.ASYNC_WAITING);

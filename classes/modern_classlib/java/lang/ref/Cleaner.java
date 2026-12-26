@@ -9,7 +9,7 @@ public final class Cleaner {
   private Cleaner(ThreadFactory factory) {
     Thread thread = Objects.requireNonNull(factory.newThread(worker));
     thread.setDaemon(true);
-    worker.initialize(this);
+    worker.initialize(this, thread);
     thread.start();
   }
 
@@ -39,7 +39,7 @@ public final class Cleaner {
 
   // Keep the daemon independent of the Cleaner and of all registered owners.
   private static final class Worker implements Runnable {
-    native void initialize(Cleaner cleaner);
+    native void initialize(Cleaner cleaner, Thread thread);
     native void track(Object owner, Cleanable ticket);
     native void retire(Cleanable ticket);
     native Cleanable take();

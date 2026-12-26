@@ -39,11 +39,11 @@ class Clock {
   }
 }
 
-function sourceWorld() {
+function sourceWorld({registry = FinalizationRegistry} = {}) {
   const runtime = path.resolve(process.env.DOPPIO_RELEASE_CLI_ROOT || path.join(__dirname, '../build/release-cli'));
   const sourceRoot = path.resolve(__dirname, '../src');
   const clock = new Clock();
-  const globals = {performance: {now: () => clock.now}};
+  const globals = {FinalizationRegistry: registry, performance: {now: () => clock.now}};
   const cache = new Map();
   const sourceModules = new Set(['jvm', 'threading', 'threadpool', 'Monitor', 'parker',
     'ThreadTimer', 'gLong', 'natives/java_lang']);

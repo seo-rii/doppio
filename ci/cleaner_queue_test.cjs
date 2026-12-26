@@ -89,3 +89,43 @@ test('actual host accepts registrations and explicit cancellation without a GC r
   queue.stop();
   assert.equal(queue.poll(), null);
 });
+
+function daemonFixture() {
+  const tokens = new Set();
+  let fire;
+  class Registry {
+    constructor(callback) { fire = callback; }
+    register(owner, value, token) { tokens.add(token); }
+    unregister(token) { return tokens.delete(token); }
+  }
+  const world = sourceWorld({registry: Registry}), creator = world.thread(), daemon = world.thread(true);
+  const methods = world.natives['java/lang/ref/Cleaner$Worker'], worker = {}, ticket = {};
+  methods['initialize(Ljava/lang/ref/Cleaner;Ljava/lang/Thread;)V'](creator, worker, {}, {$thread:daemon});
+  methods['track(Ljava/lang/Object;Ljava/lang/ref/Cleaner$Cleanable;)V'](creator, worker, {}, ticket);
+  assert.equal(tokens.size, 2);
+  assert.equal(daemon.cleanerQueue, worker.$cleanup);
+  return {world, daemon, worker, ticket, fire, tokens, methods};
+}
+
+test('halt before the first take releases the owner and all registered tickets', () => {
+  const {daemon, worker, ticket, fire, tokens} = daemonFixture();
+  daemon.halt();
+  assert.equal(tokens.size, 0);
+  fire(ticket);
+  assert.equal(worker.$cleanup.poll(), null);
+  assert.equal(daemon.resumptions, 0);
+});
+
+test('a delivered ticket resumes the owning guest daemon exactly once', () => {
+  const {daemon, worker, ticket, fire, methods, world} = daemonFixture();
+  const returns = [];
+  daemon.asyncReturn = value => { returns.push(value); daemon.setStatus(world.ThreadStatus.RUNNABLE); };
+  methods['take()Ljava/lang/ref/Cleaner$Cleanable;'](daemon, worker);
+  assert.equal(daemon.getStatus(), world.ThreadStatus.ASYNC_WAITING);
+  fire(ticket);
+  fire(ticket);
+  assert.equal(returns.length, 1);
+  assert.equal(returns[0], ticket);
+  assert.equal(daemon.getStatus(), world.ThreadStatus.RUNNABLE);
+  daemon.halt();
+});
