@@ -7,7 +7,8 @@ const path = require('node:path');
 
 const special = new Set(['java/lang/System$Logger.java', 'java/lang/System$DoppioLogger.java',
   'sun/invoke/util/VerifyAccess.java']);
-const supportEntries = ['java/nio/file/FileTreeIterator.class', 'java/nio/file/FileTreeWalker.class',
+const supportEntries = ['java/lang/Thread.class', 'java/lang/ThreadLocal.class',
+  'java/lang/ThreadLocal$ThreadLocalMap.class', 'java/nio/file/FileTreeIterator.class', 'java/nio/file/FileTreeWalker.class',
   'java/nio/file/FileTreeWalker$1.class', 'java/nio/file/FileTreeWalker$DirectoryNode.class',
   'java/nio/file/FileTreeWalker$Event.class', 'java/nio/file/FileTreeWalker$EventType.class'];
 const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
