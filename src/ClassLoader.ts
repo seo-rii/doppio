@@ -4073,10 +4073,97 @@ class ClassLocks {
   }
 }
 
+/** Expose ordinary Java declarations for lookup, reflection, the interpreter
+ * and compiled traces. Only bootstrap definitions receive these additions.
+ * The retained guest methods keep their original constant-pool indices. */
+function addThreadLifecycleOverlays(data: Buffer, typeStr: string): Buffer {
+  const names: {[index: number]: string} = {}, pool = constantPoolEnd(data, names);
+  const constants: Buffer[] = [], methods: Buffer[] = [];
+  function add(bytes: Buffer): number {
+    constants.push(bytes);
+    return pool.count + constants.length - 1;
+  }
+  function utf8(value: string): number { return add(utf8Constant(value)); }
+  function cls(name: string): number {
+    return add(Buffer.concat([Buffer.from([7]), u2(utf8(name))]));
+  }
+  function ref(owner: number, name: string, descriptor: string): number {
+    const pair = add(Buffer.concat([Buffer.from([12]), u2(utf8(name)), u2(utf8(descriptor))]));
+    return add(Buffer.concat([Buffer.from([10]), u2(owner), u2(pair)]));
+  }
+  const table = methodsInfo(data, pool.offset), codeName = utf8('Code');
+  const owner = data.readUInt16BE(pool.offset + 2), thread = typeStr === 'Ljava/lang/Thread;';
+  const helper = cls(thread ? 'java/lang/Thread$DoppioBuilders' : 'java/util/concurrent/DoppioPerTaskExecutor');
+  let autoCloseable = 0, daemonBody: Buffer = null, daemonFrame: Buffer = null;
+  function declare(flags: number, name: string, descriptor: string, locals: number,
+      body: Buffer, attributes: Buffer[] = []): void {
+    methods.push(Buffer.concat([u2(flags), u2(utf8(name)), u2(utf8(descriptor)), u2(1 + attributes.length),
+      u2(codeName), u4(body.length + 12), u2(Math.max(1, locals)), u2(locals), u4(body.length),
+      body, u2(0), u2(0), ...attributes]));
+  }
+  function factory(name: string, descriptor: string, takesArgument: boolean): void {
+    const target = ref(helper, name, descriptor);
+    declare(0x0009, name, descriptor, takesArgument ? 1 : 0, Buffer.concat([
+      Buffer.from(takesArgument ? [0x2a, 0xb8] : [0xb8]), u2(target), Buffer.from([0xb0])]));
+  }
+  if (thread) {
+    factory('ofVirtual', '()Ljava/lang/Thread$Builder$OfVirtual;', false);
+    factory('ofPlatform', '()Ljava/lang/Thread$Builder$OfPlatform;', false);
+    factory('startVirtualThread', '(Ljava/lang/Runnable;)Ljava/lang/Thread;', true);
+    const virtual = cls('java/lang/Thread$DoppioVirtual');
+    declare(0x0011, 'isVirtual', '()Z', 1, Buffer.concat([
+      Buffer.from([0x2a, 0xc1]), u2(virtual), Buffer.from([0xac])]));
+    declare(0x0011, 'join', '(Ljava/time/Duration;)Z', 2, Buffer.concat([
+      Buffer.from([0x2a, 0x2b, 0xb8]), u2(ref(helper, 'join', '(Ljava/lang/Thread;Ljava/time/Duration;)Z')),
+      Buffer.from([0xac])]), [Buffer.concat([u2(utf8('Exceptions')), u4(4), u2(1),
+        u2(cls('java/lang/InterruptedException'))])]);
+
+    // Reject false on a virtual thread before the stock isAlive check.
+    // Keep access checks, live-thread rejection and ordinary daemon writes.
+    const alias = 'doppioSetDaemonBase', illegal = cls('java/lang/IllegalArgumentException');
+    for (let i = 0, offset = table.countOffset + 2; i < table.count; i++) {
+      const end = skipMember(data, offset);
+      if (names[data.readUInt16BE(offset + 2)] === 'setDaemon' && names[data.readUInt16BE(offset + 4)] === '(Z)V') {
+        methods.push(Buffer.concat([u2(0x1012), u2(utf8(alias)), data.slice(offset + 4, end)]));
+        break;
+      }
+      offset = end;
+    }
+    daemonBody = Buffer.concat([
+      Buffer.from([0x1b, 0x9a, 0, 18, 0x2a, 0xc1]), u2(virtual), Buffer.from([0x99, 0, 11, 0xbb]),
+      u2(illegal), Buffer.from([0x59, 0xb7]), u2(ref(illegal, '<init>', '()V')), Buffer.from([0xbf]),
+      Buffer.from([0x2a, 0x1b, 0xb7]), u2(ref(owner, alias, '(Z)V')), Buffer.from([0xb1])
+    ]);
+    daemonFrame = fullFrameStackMapTable(utf8('StackMapTable'), [
+      {pc: 19, locals: [stackMapObject(owner), Buffer.from([1])]}
+    ]);
+  } else if (typeStr === 'Ljava/util/concurrent/Executors;') {
+    factory('newVirtualThreadPerTaskExecutor', '()Ljava/util/concurrent/ExecutorService;', false);
+    factory('newThreadPerTaskExecutor', '(Ljava/util/concurrent/ThreadFactory;)Ljava/util/concurrent/ExecutorService;', true);
+  } else {
+    autoCloseable = cls('java/lang/AutoCloseable');
+    declare(0x0001, 'close', '()V', 1, Buffer.concat([Buffer.from([0x2a, 0xb8]),
+      u2(ref(helper, 'close', '(Ljava/util/concurrent/ExecutorService;)V')), Buffer.from([0xb1])]));
+  }
+  const body = Buffer.concat(constants), interfaceCount = data.readUInt16BE(pool.offset + 6);
+  const end = pool.offset + 8 + 2 * interfaceCount;
+  const updated = Buffer.concat([data.slice(0, 8), u2(pool.count + constants.length), data.slice(10, pool.offset),
+    body, data.slice(pool.offset, pool.offset + 6), u2(interfaceCount + (autoCloseable ? 1 : 0)),
+    data.slice(pool.offset + 8, end), autoCloseable ? u2(autoCloseable) : Buffer.alloc(0),
+    data.slice(end, table.countOffset), u2(table.count + methods.length),
+    data.slice(table.countOffset + 2, table.endOffset), ...methods, data.slice(table.endOffset)]);
+  return thread ? replaceMethodCode(updated, pool.offset + body.length, 'setDaemon', '(Z)V',
+    codeName, 2, 2, daemonBody, undefined, undefined, [daemonFrame]) : updated;
+}
+
 export function applyModernBootstrapOverlays(typeStr: string, data: Buffer): Buffer {
   if (typeStr === 'Ljava/lang/Thread;') {
     data = addStaticNoopModernOverlay(data, 'onSpinWait', '()V', 0,
       'Ljdk/internal/vm/annotation/IntrinsicCandidate;');
+  }
+  if (typeStr === 'Ljava/lang/Thread;' || typeStr === 'Ljava/util/concurrent/Executors;' ||
+      typeStr === 'Ljava/util/concurrent/ExecutorService;') {
+    data = addThreadLifecycleOverlays(data, typeStr);
   }
   if (typeStr === 'Ljava/lang/ref/Reference;') {
     data = addStaticNoopModernOverlay(data, 'reachabilityFence', '(Ljava/lang/Object;)V', 1,

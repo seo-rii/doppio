@@ -2169,7 +2169,12 @@ export default function (): any {
     }
 
     public static 'setPriority0(I)V'(thread: JVMThread, javaThis: JVMTypes.java_lang_Thread, arg0: number): void {
-      thread.signalPriorityChange();
+      // Thread.setPriority has already range-checked the request and stored
+      // the tentative value. A virtual thread always uses NORM_PRIORITY.
+      if (javaThis.getClass() === thread.getBsCl().getLoadedClass('Ljava/lang/Thread$DoppioVirtual;')) {
+        javaThis['java/lang/Thread/priority'] = 5;
+      }
+      javaThis.$thread.signalPriorityChange();
     }
 
     public static 'stop0(Ljava/lang/Object;)V'(thread: JVMThread, javaThis: JVMTypes.java_lang_Thread, arg0: JVMTypes.java_lang_Object): void {
