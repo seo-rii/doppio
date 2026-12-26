@@ -1,0 +1,144 @@
+package classes.modern_test;
+
+import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
+import java.lang.classfile.*;
+import java.lang.classfile.attribute.*;
+import java.lang.classfile.constantpool.*;
+import java.lang.classfile.instruction.*;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.MethodTypeDesc;
+import java.util.Arrays;
+import java.util.Collections;
+import static java.lang.constant.ConstantDescs.*;
+
+/** Same original javac 25 driver for the reference runtime and both guests.
+ * Only the public names are supplied. Permit sets are observed on the actual host.
+ */
+public final class ClassFileSealingRegression {
+  private static final String[] TYPES = {
+    // PUBLIC_NAMES
+  };
+  private static int blocked, allowed, sealed, edges, products;
+
+  private static final class Loader extends ClassLoader {
+    Class<?> derive(Class<?> parent, int index) throws Exception {
+      String name = "sealedprobe/Child" + index;
+      ByteArrayOutputStream sink = new ByteArrayOutputStream();
+      DataOutputStream out = new DataOutputStream(sink);
+      out.writeInt(0xcafebabe); out.writeShort(0); out.writeShort(69); out.writeShort(7);
+      int cp = 1;
+      for (String type : new String[]{name, "java/lang/Object", parent.getName().replace('.', '/')}) {
+        out.writeByte(1); out.writeUTF(type); out.writeByte(7); out.writeShort(cp); cp += 2;
+      }
+      boolean itf = parent.isInterface();
+      out.writeShort(itf ? 0x0601 : 0x0421);
+      out.writeShort(2); out.writeShort(itf ? 4 : 6);
+      out.writeShort(itf ? 1 : 0);
+      if (itf) out.writeShort(6);
+      out.writeShort(0); out.writeShort(0); out.writeShort(0);
+      byte[] bytes = sink.toByteArray();
+      Class<?> result = defineClass(name.replace('/', '.'), bytes, 0, bytes.length);
+      resolveClass(result);
+      return result;
+    }
+  }
+
+  private static void require(boolean ok, String detail) {
+    if (!ok) throw new AssertionError(detail);
+  }
+  private static boolean direct(Class<?> parent, Class<?> child) {
+    return child.getSuperclass() == parent || Arrays.asList(child.getInterfaces()).contains(parent);
+  }
+  private static void inspect(int index) throws Exception {
+    String name = TYPES[index];
+    Class<?> type = Class.forName(name, false, null);
+    require(type.getClassLoader() == null, name + " bootstrap definition");
+    boolean closed = type.isSealed();
+    Class<?>[] permitted = type.getPermittedSubclasses();
+    require((permitted != null) == closed, name + " permitted nullness");
+    String children = "";
+    if (closed) {
+      require(permitted.length > 0, name + " empty permits");
+      Class<?>[] saved = permitted.clone();
+      permitted[0] = null;
+      Class<?>[] next = type.getPermittedSubclasses();
+      require(next != permitted && next.length == saved.length, name + " fresh array");
+      String[] directNames = new String[next.length];
+      for (int i=0; i<next.length; i++) {
+        Class<?> child = next[i];
+        require(child != null && Arrays.asList(saved).contains(child), name + " detached permit array");
+        require(type.isAssignableFrom(child) && direct(type, child), name + " direct ancestry");
+        require(child.getClassLoader() == type.getClassLoader() &&
+            Class.forName(child.getName(), false, null) == child, name + " child loader identity");
+        directNames[i] = child.getName();
+        edges++;
+      }
+      Arrays.sort(directNames);
+      children = String.join(",", directNames);
+      sealed++;
+    }
+    String derived = "skip";
+    if (type.isInterface() || type == CustomAttribute.class || type == ConstantPoolException.class) {
+      Loader loader = new Loader();
+      try {
+        Class<?> child = loader.derive(type, index);
+        require(!closed && direct(type, child) && child.getClassLoader() == loader &&
+            type.isAssignableFrom(child), name + " permitted open extension");
+        derived = "allowed"; allowed++;
+      } catch (IncompatibleClassChangeError error) {
+        require(closed && error.getClass() == IncompatibleClassChangeError.class, name + " wrong failure");
+        derived = "blocked"; blocked++;
+      }
+    }
+    System.out.println("SEAL|" + name + "|" + closed + "|" + derived + "|" + children);
+  }
+  private static void product(Class<?> type, Object value) {
+    require(type.isInstance(value), type.getName() + " product type");
+    for (Class<?> child : type.getPermittedSubclasses()) {
+      if (child.isInstance(value)) {
+        System.out.println("PRODUCT|" + type.getName() + "|" + value.getClass().getName());
+        products++;
+        return;
+      }
+    }
+    throw new AssertionError(type.getName() + " unlisted product");
+  }
+  private static void factories() {
+    ClassFile cf = ClassFile.of();
+    product(ClassFile.class, cf);
+    product(ClassFile.AttributeMapperOption.class, ClassFile.AttributeMapperOption.of(name -> null));
+    product(ClassFile.ClassHierarchyResolverOption.class,
+        ClassFile.ClassHierarchyResolverOption.of(ClassHierarchyResolver.defaultResolver()));
+    ConstantPoolBuilder pool = ConstantPoolBuilder.of();
+    product(ConstantPoolBuilder.class, pool);
+    product(Utf8Entry.class, pool.utf8Entry("owner"));
+    product(ClassEntry.class, pool.classEntry(CD_Object));
+    product(StringEntry.class, pool.stringEntry("value"));
+    product(IntegerEntry.class, pool.intEntry(7));
+    product(Interfaces.class, Interfaces.ofSymbols(ClassDesc.of("java.io.Serializable")));
+    product(Superclass.class, Superclass.of(pool.classEntry(CD_Object)));
+    product(NopInstruction.class, NopInstruction.of());
+    BootstrapMethodEntry bsm = pool.bsmEntry(pool.methodHandleEntry(BSM_NULL_CONSTANT), Collections.emptyList());
+    InvokeDynamicEntry site = pool.invokeDynamicEntry(bsm, pool.nameAndTypeEntry("site", MethodTypeDesc.of(CD_void)));
+    product(InvokeDynamicInstruction.class, InvokeDynamicInstruction.of(site));
+    product(SourceFileAttribute.class, SourceFileAttribute.of("Example.java"));
+    byte[] data = cf.build(ClassDesc.of("sealedprobe.Generated"), cb -> cb
+        .withField("f", CD_int, ClassFile.ACC_PUBLIC)
+        .withMethodBody("m", MethodTypeDesc.of(CD_void), ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC, code -> code.return_()));
+    ClassModel model = cf.parse(data);
+    product(ClassModel.class, model);
+    product(AccessFlags.class, model.flags());
+    product(FieldModel.class, model.fields().get(0));
+    MethodModel method = model.methods().get(0);
+    product(MethodModel.class, method);
+    product(CodeModel.class, method.code().get());
+    require(cf.verify(model).isEmpty(), "factory model verification");
+  }
+  public static void main(String[] args) throws Exception {
+    for (int i=0; i<TYPES.length; i++) inspect(i);
+    factories();
+    System.out.println("SEALING_OK|types="+TYPES.length+"|sealed="+sealed+"|edges="+edges+
+        "|blocked="+blocked+"|allowed="+allowed+"|factories="+products);
+  }
+}

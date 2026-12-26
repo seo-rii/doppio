@@ -148,6 +148,9 @@ const classFileParserUnits = ['ci/java_classfile_parser_contract_test.mjs',
   'ci/classfile_parser_contract_test.mjs','ci/classfile_counter_contract_test.mjs'];
 const classFileParserUnitCommand = `node --test --test-concurrency=1 ${classFileParserUnits.join(' ')}`;
 const classFileParserRunnerCommand = 'node ci/java_classfile_parser_test.mjs --browser';
+const classFileSealingUnits = ['ci/java_classfile_sealing_contract_test.mjs'];
+const classFileSealingUnitCommand = `node --test --test-concurrency=1 ${classFileSealingUnits.join(' ')}`;
+const classFileSealingRunnerCommand = 'node ci/java_classfile_sealing_test.mjs --browser';
 const partialMultianewarrayUnitCommand = 'node --test ci/partial_multianewarray_regression_test.cjs';
 const memberGates = [
   {name: 'member resolution', units: memberResolutionUnits, unitCommand: memberResolutionUnitCommand,
@@ -221,6 +224,9 @@ const memberGates = [
   {name: 'public class-file parser', units: classFileParserUnits, unitCommand: classFileParserUnitCommand,
     runnerCommand: classFileParserRunnerCommand, stepId: 'java_classfile_parser',
     ledger: 'build/java-classfile-parser-results.json', timeout: 40},
+  {name: 'public class-file sealing', units: classFileSealingUnits, unitCommand: classFileSealingUnitCommand,
+    runnerCommand: classFileSealingRunnerCommand, stepId: 'java_classfile_sealing',
+    ledger: 'build/java-classfile-sealing-results.json', timeout: 40},
 ];
 const packageScripts = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8')).scripts;
 for (const [name, command] of [['ci:classfile-api:test', classFileApiUnitCommand], ['ci:classfile-api', classFileApiRunnerCommand]]) {
@@ -254,6 +260,9 @@ for (const [name, command] of [['ci:classfile-verifier:test', classFileVerifierU
 }
 for (const [name, command] of [['ci:classfile-parser:test', classFileParserUnitCommand], ['ci:classfile-parser', classFileParserRunnerCommand]]) {
   if (packageScripts[name] !== command) throw new Error(`Package script ${name} must retain the exact C7e2 public-library gate command.`);
+}
+for (const [name, command] of [['ci:classfile-sealing:test', classFileSealingUnitCommand], ['ci:classfile-sealing', classFileSealingRunnerCommand]]) {
+  if (packageScripts[name] !== command) throw new Error(`Package script ${name} must retain the exact C7e3 public-library gate command.`);
 }
 for (const [name, command] of [
   ['ci:java-initialization:test', initializationUnitCommand],
@@ -511,6 +520,9 @@ for (const name of [
   'Check phase C public class-file parser contracts',
   'Run Java public class-file parser compatibility',
   'Upload Java public class-file parser ledger',
+  'Check phase C public class-file sealing contracts',
+  'Run Java public class-file sealing compatibility',
+  'Upload Java public class-file sealing ledger',
   'Check evolved switch ledger contract',
   'Run evolved enum and sealed switch compatibility',
   'Upload evolved switch compatibility ledger',
@@ -1038,6 +1050,9 @@ for (const gate of [
   {name: 'public class-file parser', contractName: 'Check phase C public class-file parser contracts', runName: 'Run Java public class-file parser compatibility',
     uploadName: 'Upload Java public class-file parser ledger', unitCommand: classFileParserUnitCommand, runnerCommand: classFileParserRunnerCommand,
     stepId: 'java_classfile_parser', ledgerBase: 'java-classfile-parser', unitTimeout: 5},
+  {name: 'public class-file sealing', contractName: 'Check phase C public class-file sealing contracts', runName: 'Run Java public class-file sealing compatibility',
+    uploadName: 'Upload Java public class-file sealing ledger', unitCommand: classFileSealingUnitCommand, runnerCommand: classFileSealingRunnerCommand,
+    stepId: 'java_classfile_sealing', ledgerBase: 'java-classfile-sealing', unitTimeout: 5},
 ]) {
   for (const replacement of ['echo selected contracts checked', gate.runnerCommand.replace(' --browser', ' --diagnostic'),
     ...['--case selected', '--group selected', '--fixture selected', '--host node', '--guest node', '--skip-native',
@@ -1081,7 +1096,7 @@ for (const gate of [
   const condition = `if: always() && steps.${gate.stepId}.outcome != 'skipped'`, ledger = `path: build/${gate.ledgerBase}-results.json`;
   for (const other of ['java-methodhandle-core', 'java-methodhandle-collection', 'java-methodhandle-varhandle',
     'java-methodhandle-bootstrap', 'java-methodhandle-hidden-class', 'java-methodhandle-nominal-constant', 'java-classfile-api', 'java-classfile-controlflow', 'java-classfile-extended', 'java-classfile-hierarchy', 'java-classfile-instructions',
-    'java-classfile-debug', 'java-classfile-declarations', 'java-classfile-structural', 'java-classfile-verifier', 'java-classfile-parser']) if (other !== gate.ledgerBase) {
+    'java-classfile-debug', 'java-classfile-declarations', 'java-classfile-structural', 'java-classfile-verifier', 'java-classfile-parser', 'java-classfile-sealing']) if (other !== gate.ledgerBase) {
     expectCheckerFailure(`cross-wired ${gate.name} ledger to ${other}`,
       {workflow: replaceRequired(realWorkflow, ledger, `path: build/${other}-results.json`)},
       'exact bounded, fail-closed baseline command or artifact contract');
@@ -1309,7 +1324,10 @@ for (const [firstName, secondName] of [
   ['Upload Java public class-file verifier ledger', 'Check phase C public class-file parser contracts'],
   ['Check phase C public class-file parser contracts', 'Run Java public class-file parser compatibility'],
   ['Run Java public class-file parser compatibility', 'Upload Java public class-file parser ledger'],
-  ['Upload Java public class-file parser ledger', 'Check evolved switch ledger contract'],
+  ['Upload Java public class-file parser ledger', 'Check phase C public class-file sealing contracts'],
+  ['Check phase C public class-file sealing contracts', 'Run Java public class-file sealing compatibility'],
+  ['Run Java public class-file sealing compatibility', 'Upload Java public class-file sealing ledger'],
+  ['Upload Java public class-file sealing ledger', 'Check evolved switch ledger contract'],
 ]) {
   expectCheckerFailure(
     `member resolution/access dependency reversed: ${firstName} before ${secondName}`,
