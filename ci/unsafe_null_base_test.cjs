@@ -117,3 +117,33 @@ test('primitive plain and volatile access preserves instance fields, static base
   }
   assert.deepEqual(errors, []);
 });
+
+test('CAS compares both long words, while reference CAS still compares identity', () => {
+  const {thread, receiver, errors} = world();
+  const offset = Long.fromInt(24);
+  const base = {getClass: () => ({getInternalName: () => 'Ltest/Holder;',
+    getObjectFieldFromVMIndex(index) {
+      assert.equal(index, 24);
+      return {fullName: 'value'};
+    }})};
+  const cas = unsafe['compareAndSwapLong(Ljava/lang/Object;JJJ)Z'];
+  const ref = unsafe['compareAndSwapObject(Ljava/lang/Object;JLjava/lang/Object;Ljava/lang/Object;)Z'];
+  const stored = Long.fromBits(1, 0x200000);
+  const same = Long.fromBits(1, 0x200000);
+  const update = Long.MIN_VALUE;
+  assert.notEqual(stored, same);
+  base.value = stored;
+  for (const other of [Long.fromBits(0, 0x200000), Long.fromBits(1, 0x200001)]) {
+    assert.equal(cas(thread, receiver, base, offset, other, update), false);
+    assert.equal(base.value, stored);
+  }
+  assert.equal(cas(thread, receiver, base, offset, same, update), true);
+  assert.equal(base.value, update);
+  const reference = {field: 1};
+  base.value = reference;
+  assert.equal(ref(thread, receiver, base, offset, {field: 1}, null), false);
+  assert.equal(base.value, reference);
+  assert.equal(ref(thread, receiver, base, offset, reference, null), true);
+  assert.equal(base.value, null);
+  assert.deepEqual(errors, []);
+});
