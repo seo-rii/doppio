@@ -798,6 +798,25 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Check phase D thread lifecycle contracts
+        timeout-minutes: 5
+        run: node --test --test-concurrency=1 ci/java_thread_lifecycle_contract_test.mjs
+
+      # D2 exercises platform and virtual builders, parking, sleep, monitors and per-task executors.
+      - name: Run Java thread lifecycle compatibility
+        id: java_thread_lifecycle
+        timeout-minutes: 40
+        run: node ci/java_thread_lifecycle_test.mjs --browser
+
+      - name: Upload Java thread lifecycle ledger
+        if: always() && steps.java_thread_lifecycle.outcome != 'skipped'
+        uses: actions/upload-artifact@v7
+        with:
+          path: build/java-thread-lifecycle-results.json
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Check evolved switch ledger contract
         timeout-minutes: 1
         run: node --test ci/java_pattern_evolution_contract_test.mjs

@@ -3,19 +3,14 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {fileURLToPath,pathToFileURL} from 'node:url';
+import {fileURLToPath} from 'node:url';
 
 const here = fileURLToPath(import.meta.url);
-// Run from the clean checkout root. An external diagnostic can sit next
-// to the source while the checked-out runtime remains frozen.
-const root = process.cwd();
+const root = path.dirname(path.dirname(here));
 const main = 'classes.modern_test.ThreadLifecycle';
-const source = path.dirname(here) === path.join(root, 'ci')
-  ? path.join(root, 'classes/modern_fixture/ThreadLifecycle.java')
-  : path.join(path.dirname(here), 'ThreadLifecycle.java');
-const local = file => pathToFileURL(path.join(root, 'ci', file)).href;
+const source = path.join(root, 'classes/modern_fixture/ThreadLifecycle.java');
 const runner = path.join(root, 'build/release-cli/console/runner.js');
-const filename = path.join(root, 'build/java-thread-lifecycle-diagnostic.json');
+const filename = path.join(root, 'build/java-thread-lifecycle-results.json');
 const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const fileHash = file => sha(fs.readFileSync(file));
 const sourceHash = 'cbc57911818a112350781402f93bd64a72be593b28225a9a51c61f61feb1d065';
@@ -63,8 +58,8 @@ export function validateMode(args) {
 }
 
 export function createLedger() {
-  return {schemaVersion: 1, phaseId: 'D2', officialGate: false, status: 'running',
-    scope: 'Diagnostic for builder, virtual lifecycle, parking, monitor and executor behavior',
+  return {schemaVersion: 1, phaseId: 'D2', officialGate: true, status: 'running',
+    scope: 'Selected builder, virtual lifecycle, parking, monitor and executor behavior',
     broaderClaims: {...flags}, fixtureSha256: sourceHash, compilations: [],
     executions: inventory.map(cell => ({...cell, status: 'not-run'}))};
 }
@@ -107,20 +102,30 @@ function compilerArgs(record) {
     '-sourcepath', record.empty, '-classpath', record.empty, '-d', record.output, source];
 }
 
-function checkCompilation(record) {
+// The clean output tree has exactly two directories and seven non-executable class files.
+export function driverInventory(release) {
+  assert.ok(releases.includes(release));
+  const files = Object.entries(driverHashes[release]).map(([name, sha256]) =>
+    ({path:'classes/modern_test/' + name, sha256}));
+  const treeSha256 = sha(JSON.stringify([['classes','directory'],['classes/modern_test','directory'],
+    ...files.map(f => [f.path,'file',false,f.sha256])]));
+  return {files, treeSha256};
+}
+
+export function checkCompilation(record) {
+  const {files, treeSha256} = driverInventory(record.release);
   assertSuccess(record.result, limits.javac);
   assert.equal(record.result.stdout, '');
   assert.deepEqual(record.result.command, [path.join(record.home, 'bin/javac'), ...compilerArgs(record)]);
   assert.equal(record.result.cwd, path.dirname(record.output));
-  assert.deepEqual(record.files.map(f => f.path).sort(),
-    Object.keys(driverHashes[record.release]).map(name => 'classes/modern_test/' + name).sort());
+  assert.deepEqual(record.files.map(f => f.path).sort(), files.map(f => f.path));
   for (const file of record.files) {
     assert.equal(file.major, record.release + 44);
     assert.equal(file.minor, 0);
     assert.ok(Number.isSafeInteger(file.size) && file.size > 8);
     assert.equal(file.sha256, driverHashes[record.release][path.basename(file.path)], 'Unmodified locked compiler output');
   }
-  assert.match(record.treeSha256, /^[0-9a-f]{64}$/);
+  assert.equal(record.treeSha256, treeSha256);
 }
 
 export function checkLedger(ledger, initial = false) {
@@ -136,6 +141,9 @@ export function checkLedger(ledger, initial = false) {
   assert.match(ledger.gitStart, /^[a-f0-9]{40}$/);
   assert.deepEqual(ledger.inputDigests, inputDigests());
   assert.equal(ledger.integrityVerified, true);
+  const lock = JSON.parse(fs.readFileSync(path.join(root,'ci/java_compatibility_toolchains.lock.json')));
+  assert.deepEqual(ledger.toolchains.map(t => [t.id,t.feature,t.treeSha256]),
+    lock.toolchains.map(t => [t.id,t.feature,t.treeSha256]));
   assert.equal(ledger.runtime.entrypoint, runner);
   assert.equal(ledger.runtime.snapshotSha256, sha(JSON.stringify(ledger.runtime.files)));
   assert.equal(ledger.browserIntegrity.status, 'verified');
@@ -150,6 +158,7 @@ export function checkLedger(ledger, initial = false) {
   let outcomes = 0;
   for (const cell of ledger.executions) {
     assert.equal(cell.status, 'passed');
+    assert.equal(cell.error, undefined);
     const compiled = ledger.compilations.find(c => c.release === cell.release);
     assert.deepEqual(cell.outcomes, checkExecution(cell, compiled));
     assert.equal(cell.treeSha256, compiled.treeSha256);
@@ -161,10 +170,11 @@ export function checkLedger(ledger, initial = false) {
 
 function inputDigests() {
   assert.equal(fileHash(source), sourceHash, 'Unexpected thread lifecycle fixture source');
-  const relative = ['ci/java_compatibility_toolchains.lock.json', 'ci/run_java_compatibility.mjs',
-    'ci/java_compatibility_browser.mjs', 'ci/prepare_java_compatibility_toolchains.mjs'];
-  return {source:fileHash(source), diagnostic:fileHash(here),
-    ...Object.fromEntries(relative.map(f => [f,fileHash(path.join(root,f))]))};
+  const relative = ['classes/modern_fixture/ThreadLifecycle.java', 'ci/java_thread_lifecycle_test.mjs',
+    'ci/java_thread_lifecycle_contract_test.mjs', 'ci/java_compatibility_toolchains.lock.json',
+    'ci/run_java_compatibility.mjs', 'ci/java_compatibility_browser.mjs', 'ci/prepare_java_compatibility_toolchains.mjs',
+    'tasks/modern_java.ts', 'package.json', 'yarn.lock', '.github/workflows/modern-java.yml'];
+  return Object.fromEntries(relative.map(f => [f,fileHash(path.join(root,f))]));
 }
 
 function writeLedger(ledger) {
@@ -187,9 +197,9 @@ function writeLedger(ledger) {
 async function execute(ledger) {
   checkLedger(ledger, true);
   writeLedger(ledger);
-  const {runCommand, runtimeSnapshot, inspectClassFiles, validateToolchains} = await import(local('run_java_compatibility.mjs'));
-  const {treeDigest} = await import(local('prepare_java_compatibility_toolchains.mjs'));
-  const {createBrowserSession} = await import(local('java_compatibility_browser.mjs'));
+  const {runCommand, runtimeSnapshot, inspectClassFiles, validateToolchains} = await import('./run_java_compatibility.mjs');
+  const {treeDigest} = await import('./prepare_java_compatibility_toolchains.mjs');
+  const {createBrowserSession} = await import('./java_compatibility_browser.mjs');
   const git = async args => {
     const r = await runCommand('git', args, {cwd:root, timeoutMs:10000});
     assertSuccess(r, 10000);
@@ -197,7 +207,7 @@ async function execute(ledger) {
   };
   const head = async () => {
     assert.equal(await git(['status','--porcelain=v1','--untracked-files=no']), '', 'Tracked inputs changed');
-    const files = Object.keys(ledger.inputDigests).filter(f => f.startsWith('ci/'));
+    const files = Object.keys(ledger.inputDigests);
     await git(['ls-files','--error-unmatch','--',...files]);
     return git(['rev-parse','--verify','HEAD']);
   };
@@ -292,7 +302,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === here) {
   const ledger = createLedger();
   try {
     await execute(ledger);
-    console.log('D2 diagnostic passed all 30 host cells');
+    console.log('PASS D2 selected thread lifecycle, 30 cells and 30 outcomes');
   } catch (error) {
     ledger.status = 'failed';
     ledger.error = error.stack;
