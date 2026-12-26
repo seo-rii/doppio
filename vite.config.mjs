@@ -38,6 +38,8 @@ export default defineConfig({
     sourcemap: true,
     target: 'es2015',
     commonjsOptions: {
+      // Preserve CommonJS initialization order across cyclic VM imports.
+      strictRequires: true,
       include: [/[\\/]build[\\/]release-cli[\\/]/, /[\\/]build-shims[\\/]/, /node_modules/],
       transformMixedEsModules: true
     },
