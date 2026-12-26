@@ -592,7 +592,9 @@ class Trace {
         console.log(`Emitted trace of ${this.infos.length} ops: ` + emitted);
       }
       // f = frame, t = thread, u = util
-      return new Function("invokeExactMethod", "invokeVirtualMethod", "invokeSpecialMethod", "return function(f,t,u){" + emitted + "};")(invokeExactMethod, invokeVirtualMethod, invokeSpecialMethod);
+      const compiled = new Function("invokeExactMethod", "invokeVirtualMethod", "invokeSpecialMethod", "return function(f,t,u){" + emitted + "};")(invokeExactMethod, invokeVirtualMethod, invokeSpecialMethod);
+      compiled.dispatchCost = this.infos.length;
+      return compiled;
     } else {
       if (!RELEASE && thread.getJVM().shouldPrintJITCompilation()) {
         console.log(`Trace was cancelled`);

@@ -164,6 +164,10 @@ export default class ThreadPool<T extends Thread> {
     return this.halted;
   }
 
+  public isRunning(thread: T): boolean {
+    return this.scheduler.getRunningThread() === thread;
+  }
+
   /** Stop every thread before delivering the VM's final completion callback. */
   public halt(): void {
     if (this.halted) return;

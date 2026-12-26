@@ -1,76 +1,69 @@
 import {ThreadStatus} from './enums';
 import {JVMThread} from './threading';
 import assert from './assert';
+import gLong from './gLong';
+import scheduleThreadTimeout from './ThreadTimer';
 
-/**
- * Manages parked threads and their callbacks.
- */
+interface ParkWait {
+  resume: () => void;
+  onCancel?: () => void;
+  cancelTimer?: () => void;
+}
+
+/** A permit is a single bit. A suspended frame has a distinct, revocable registration. */
 export default class Parker {
-  private _parkCounts: { [threadRef: number]: number } = {};
-  private _parkCallbacks: { [threadRef: number]: () => void } = {};
-  private _parkCancellations: { [threadRef: number]: () => void } = {};
+  private permits: { [ref: number]: boolean } = {};
+  private waits: { [ref: number]: ParkWait } = {};
 
-  public park(thread: JVMThread, cb: () => void, onCancel?: () => void) {
-    var ref = thread.getRef();
-    assert(!this._parkCallbacks[ref] && thread.getStatus() !== ThreadStatus.PARKED, `Thread ${ref} is doubly parked? Should be impossible.`);
-    this._parkCallbacks[ref] = cb;
-    if (onCancel) this._parkCancellations[ref] = onCancel;
-    this._mutateParkCount(thread, 1);
-    // It's possible the thread was instantly unparked due to a previously
-    // unbalancing park.
-    if (this.isParked(thread)) {
-      thread.setStatus(ThreadStatus.PARKED);
+  public park(thread: JVMThread, cb: () => void, onCancel?: () => void, delay?: gLong): void {
+    const ref = thread.getRef();
+    assert(!this.waits[ref] && thread.getStatus() !== ThreadStatus.PARKED, 'Thread is already parked');
+    if (this.permits[ref] || thread.isInterrupted() || (delay && !delay.greaterThan(gLong.ZERO))) {
+      // The normal native return path will complete this frame synchronously.
+      delete this.permits[ref];
+      if (onCancel) onCancel();
+      return;
     }
+    const wait: ParkWait = {resume: cb, onCancel};
+    this.waits[ref] = wait;
+    if (delay) {
+      wait.cancelTimer = scheduleThreadTimeout(() => {
+        if (this.waits[ref] === wait) this.completelyUnpark(thread);
+      }, delay);
+    }
+    thread.setStatus(ThreadStatus.PARKED);
   }
 
   public unpark(thread: JVMThread): void {
-    this._mutateParkCount(thread, -1);
+    if (thread.getStatus() === ThreadStatus.NEW || thread.getStatus() === ThreadStatus.TERMINATED) return;
+    if (this.isParked(thread)) this.completelyUnpark(thread);
+    else this.permits[thread.getRef()] = true;
   }
 
+  /** Timeout and interruption wake only a current wait, never grant a future permit. */
   public completelyUnpark(thread: JVMThread): void {
-    var ref = thread.getRef(), count = this._parkCounts[ref];
-    if (count) {
-      this._mutateParkCount(thread, -count);
-    }
+    const ref = thread.getRef(), wait = this.waits[ref];
+    if (!wait) return;
+    delete this.waits[ref];
+    if (wait.cancelTimer) wait.cancelTimer();
+    if (thread.getStatus() === ThreadStatus.PARKED) {
+      thread.setStatus(ThreadStatus.ASYNC_WAITING);
+      wait.resume();
+    } else if (wait.onCancel) wait.onCancel();
   }
 
-  /** Discard a halted thread's permit/callback and release its timer, without resuming it. */
+  /** Halt and thread exit drop the permit and registration without scheduling a return. */
   public cancel(thread: JVMThread): void {
-    var ref = thread.getRef(), cancel = this._parkCancellations[ref];
-    delete this._parkCounts[ref];
-    delete this._parkCallbacks[ref];
-    delete this._parkCancellations[ref];
-    if (cancel) cancel();
-  }
-
-  private _mutateParkCount(thread: JVMThread, delta: number): void {
-    var ref = thread.getRef(), cb: () => void, cancel: () => void;
-    // Initialize park count.
-    if (!this._parkCounts[ref]) {
-      this._parkCounts[ref] = 0;
-    }
-    if (0 === (this._parkCounts[ref] += delta)) {
-      assert(!!this._parkCallbacks[ref], `Balancing unpark for thread ${ref} with no callback? Should be impossible.`);
-      cb = this._parkCallbacks[ref];
-      cancel = this._parkCancellations[ref];
-
-      // Cleanup.
-      delete this._parkCounts[ref];
-      delete this._parkCallbacks[ref];
-      delete this._parkCancellations[ref];
-
-      // Avoid situations where a terminated thread's timeout wakes up
-      // and tries to revive its thread.
-      if (thread.getStatus() === ThreadStatus.PARKED) {
-        thread.setStatus(ThreadStatus.ASYNC_WAITING);
-        cb();
-      } else if (cancel) {
-        cancel();
-      }
+    const ref = thread.getRef(), wait = this.waits[ref];
+    delete this.permits[ref];
+    delete this.waits[ref];
+    if (wait) {
+      if (wait.cancelTimer) wait.cancelTimer();
+      if (wait.onCancel) wait.onCancel();
     }
   }
 
   public isParked(thread: JVMThread): boolean {
-    return !!this._parkCounts[thread.getRef()];
+    return !!this.waits[thread.getRef()];
   }
 }

@@ -2231,50 +2231,35 @@ export default function (): any {
             case ThreadStatus.TERMINATED:
               // Thread is not alive. NOP.
               return thread.asyncReturn();
-            case ThreadStatus.BLOCKED:
             case ThreadStatus.WAITING:
             case ThreadStatus.TIMED_WAITING:
-              // Thread is waiting or blocked on a monitor. Clear interrupted
-              // status, and throw an interrupted exception.
+              // Object.wait (including Thread.join) restores the complete
+              // recursive monitor count before delivering the exception.
               nativeThreadObj.setInterrupted(false);
-              // Exit the monitor.
-              var monitor = nativeThreadObj.getMonitorBlock();
-              if (status === ThreadStatus.BLOCKED) {
-                monitor.unblock(nativeThreadObj, true);
+              nativeThreadObj.getMonitorBlock().unwait(nativeThreadObj, false, true, throwInterruptedException);
+              break;
+            case ThreadStatus.PARKED:
+              // Publish the flag before resuming the parked native frame.
+              nativeThreadObj.setInterrupted(true);
+              thread.getJVM().getParker().completelyUnpark(nativeThreadObj);
+              break;
+            case ThreadStatus.ASYNC_WAITING:
+              // A live timer, not a method name on an unrelated suspended
+              // frame, identifies an interruptible sleep.
+              if (nativeThreadObj.cancelSleep()) {
+                nativeThreadObj.setInterrupted(false);
                 throwInterruptedException();
               } else {
-                monitor.unwait(nativeThreadObj, false, true, throwInterruptedException);
-              }
-              return thread.asyncReturn();
-            case ThreadStatus.PARKED:
-              // Parked threads become unparked when interrupted.
-              thread.getJVM().getParker().completelyUnpark(nativeThreadObj);
-              // FALL-THROUGH
-            default:
-              var threadCls = <ReferenceClassData<JVMTypes.java_lang_Thread>> thread.getBsCl().getInitializedClass(thread, 'Ljava/lang/Thread;'),
-                // If we are in the following methods, we throw an InterruptedException:
-                interruptMethods: Method[] = [
-                  threadCls.methodLookup('join()V'),   // * Thread.join()
-                  threadCls.methodLookup('join(J)V'),  // * Thread.join(long)
-                  threadCls.methodLookup('join(JI)V'), // * Thread.join(long, int)
-                  threadCls.methodLookup('sleep(J)V'), // * Thread.sleep(long)
-                  threadCls.methodLookup('sleep(JI)V') // * Thread.sleep(long, int)
-                ],
-                stackTrace = nativeThreadObj.getStackTrace(),
-                currentMethod = stackTrace[stackTrace.length - 1].method,
-                currentFullSignature = currentMethod.fullSignature;
-              if (interruptMethods.indexOf(currentMethod) !== -1 ||
-                  currentFullSignature === 'java/lang/Thread/sleep(Ljava/time/Duration;)V') {
-                // Clear interrupt state before throwing the exception.
-                nativeThreadObj.setInterrupted(false);
-                nativeThreadObj.cancelSleep();
-                nativeThreadObj.throwNewException('Ljava/lang/InterruptedException;', 'interrupt0 called');
-              } else {
-                // Set the interrupted status.
                 nativeThreadObj.setInterrupted(true);
               }
-              return thread.asyncReturn();
+              break;
+            default:
+              // Ordinary monitor entry and reentry after notification remain
+              // queued. Neither may advance without owning the lock.
+              nativeThreadObj.setInterrupted(true);
+              break;
           }
+          thread.asyncReturn();
         }
       });
     }

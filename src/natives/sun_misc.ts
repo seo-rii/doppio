@@ -1,3 +1,4 @@
+import {nanosToMillis} from '../ThreadTimer';
 import * as JVMTypes from '../../includes/JVMTypes';
 import * as Doppio from '../doppiojvm';
 import JVMThread = Doppio.VM.Threading.JVMThread;
@@ -931,7 +932,7 @@ export default function (): any {
      * the subsequent call to park not to block.
      */
     public static 'unpark(Ljava/lang/Object;)V'(thread: JVMThread, javaThis: JVMTypes.sun_misc_Unsafe, theThread: JVMTypes.java_lang_Thread): void {
-      thread.getJVM().getParker().unpark(theThread.$thread);
+      if (theThread && theThread.$thread) thread.getJVM().getParker().unpark(theThread.$thread);
     }
 
     /**
@@ -942,35 +943,16 @@ export default function (): any {
      * has passed, or spuriously (i.e., returning for no "reason").
      */
     public static 'park(ZJ)V'(thread: JVMThread, javaThis: JVMTypes.sun_misc_Unsafe, absolute: number, time: Long): void {
-      var timeout = Infinity, parker = thread.getJVM().getParker();
+      let delay: Long;
       if (absolute) {
-        // Time is an absolute time (milliseconds since Epoch).
-        // Calculate the timeout from the current time.
-        timeout = time.toNumber() - (new Date()).getTime();
-        if (timeout < 0) {
-          // Forbid negative timeouts.
-          timeout = 0;
-        }
-      } else {
-        // time is in nanoseconds, but we don't have that
-        // type of precision
-        if (time.toNumber() > 0) {
-          timeout = time.toNumber() / 1000000;
-        }
+        const now = Long.fromNumber(Date.now());
+        delay = time.lessThanOrEqual(now) ? Long.ZERO : time.subtract(now);
+      } else if (!time.isZero()) {
+        delay = nanosToMillis(time);
       }
-
-      // Typed as any due to type discrepency between browser and node.
-      var timer: any;
-      if (timeout !== Infinity) {
-        timer = setTimeout(() => {
-          parker.completelyUnpark(thread);
-        }, timeout);
-      }
-
-      parker.park(thread, () => {
-        clearTimeout(timer);
-        thread.asyncReturn();
-      }, () => clearTimeout(timer));
+      // A relative zero is indefinite. Expired deadlines and negative
+      // relative delays return synchronously, without arming a host timer.
+      thread.getJVM().getParker().park(thread, () => thread.asyncReturn(), undefined, delay);
     }
 
     public static 'getLoadAverage([DI)I'(thread: JVMThread, javaThis: JVMTypes.sun_misc_Unsafe, arg0: JVMTypes.JVMArray<number>, arg1: number): number {

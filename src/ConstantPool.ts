@@ -1,3 +1,4 @@
+import {durationSleepMillis} from './ThreadTimer';
 import gLong from './gLong';
 import ByteStream from './ByteStream';
 import * as fs from 'fs';
@@ -1190,25 +1191,10 @@ export class MethodReference implements IConstantPoolItem {
                   thread.throwNewException('Ljava/lang/NullPointerException;', 'duration');
                   return;
                 }
-                var seconds = <gLong> (<any> duration)['java/time/Duration/seconds'],
-                  nanos = <number> (<any> duration)['java/time/Duration/nanos'],
-                  beforeMethod: Method,
-                  millis: number;
-                if (seconds.isNegative() || (seconds.isZero() && nanos === 0)) {
-                  return;
-                }
-                millis = (seconds.toNumber() * 1000) + Math.floor(nanos / 1000000);
-                if (nanos % 1000000 !== 0) {
-                  millis++;
-                }
-                beforeMethod = thread.currentMethod();
-                thread.setStatus(ThreadStatus.ASYNC_WAITING);
-                setTimeout(() => {
-                  if (beforeMethod === thread.currentMethod()) {
-                    thread.setStatus(ThreadStatus.RUNNABLE);
-                    thread.asyncReturn();
-                  }
-                }, millis);
+                const seconds = <gLong> (<any> duration)['java/time/Duration/seconds'],
+                  nanos = <number> (<any> duration)['java/time/Duration/nanos'];
+                // Negative durations do nothing. Zero still checks interruption.
+                if (!seconds.isNegative()) thread.sleep(durationSleepMillis(seconds, nanos));
               };
             },
             isSignaturePolymorphic: function(): boolean {

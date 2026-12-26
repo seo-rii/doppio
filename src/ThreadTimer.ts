@@ -6,6 +6,19 @@ import global from './global';
 const maximumDelay = 0x7fffffff;
 const maximumDelayLong = gLong.fromNumber(maximumDelay);
 
+/** Host timers operate in milliseconds. Round up only the fractional part. */
+export function nanosToMillis(nanos: gLong): gLong {
+  if (!nanos.greaterThan(gLong.ZERO)) return gLong.ZERO;
+  return nanos.subtract(gLong.ONE).div(gLong.fromInt(1000000)).add(gLong.ONE);
+}
+
+/** Thread.sleep(Duration) converts to saturated nanoseconds before sleeping. */
+export function durationSleepMillis(seconds: gLong, nanos: number): gLong {
+  const unit = gLong.fromInt(1000000000), fraction = gLong.fromInt(nanos);
+  if (seconds.greaterThan(gLong.MAX_VALUE.subtract(fraction).div(unit))) return nanosToMillis(gLong.MAX_VALUE);
+  return nanosToMillis(seconds.multiply(unit).add(fraction));
+}
+
 export default function scheduleThreadTimeout(callback: () => void, delay: gLong | number): () => void {
   var remaining = typeof delay === 'number' ? gLong.fromNumber(delay) : delay;
   if (remaining.isNegative()) remaining = gLong.ZERO;

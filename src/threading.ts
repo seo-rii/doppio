@@ -24,14 +24,8 @@ const trace = logging.trace;
 
 declare var RELEASE: boolean;
 
-// The number of method resumes we should allow before yielding for
-// responsiveness. Updated using a cumulative moving average to ensure
-// Doppio is responsive.
-let maxMethodResumes: number = 10000,
-  // The number of method resumes until Doppio should yield again.
-  methodResumesLeft: number = maxMethodResumes,
-  // Used for the CMA.
-  numSamples: number = 1;
+// Bound even a single call-free loop, independently of host clock precision.
+const maximumDispatches = 65536;
 const emptyStackTraceData: any[] = [];
 
 /**
@@ -39,9 +33,10 @@ const emptyStackTraceData: any[] = [];
  */
 export interface IStackFrame {
   /**
-   * Runs or resumes the method, as configured.
+   * Bytecode frames return the unused budget. Native and internal frames
+   * consume one dispatch each.
    */
-  run: (thread: JVMThread) => void;
+  run: (thread: JVMThread, budget?: number) => number | void;
   /**
    * Configures the method to resume after a method call.
    * @rv The return value from the method call, if applicable.
@@ -285,8 +280,8 @@ export class BytecodeStackFrame implements IStackFrame {
     this.opStack = new PreAllocatedStack(method.maxStack);
   }
 
-  public run(thread: JVMThread): void {
-    if (!linkedMethodClass(thread, this.method)) return;
+  public run(thread: JVMThread, budget: number = maximumDispatches): number {
+    if (!linkedMethodClass(thread, this.method)) return budget - 1;
     var method = this.method, code = this.code,
       opcodeTable = LookupTable,
       traceOpcodes = !RELEASE && logLevel === LogLevel.VTRACE,
@@ -311,7 +306,7 @@ export class BytecodeStackFrame implements IStackFrame {
       if (!this.lockedMethodLock) {
         // Failed. Thread is automatically blocked. Return.
         assert(thread.getStatus() === ThreadStatus.BLOCKED, "Failed to enter a monitor. Thread must be BLOCKED.");
-        return;
+        return budget - 1;
       }
     }
 
@@ -321,7 +316,8 @@ export class BytecodeStackFrame implements IStackFrame {
 
     if (thread.jitDisabled || method.numBBEntries > 0) {
       // Interpret until we get the signal to return to the thread loop.
-      while (!this.returnToThreadLoop) {
+      while (!this.returnToThreadLoop && budget > 0) {
+        budget--;
         var opCode = code[this.pc];
         if (traceOpcodes) {
           vtrace(`  ${this.pc} ${annotateOpcode(opCode, method, code, this.pc)}`);
@@ -333,14 +329,18 @@ export class BytecodeStackFrame implements IStackFrame {
       }
     } else {
       // Run until we get the signal to return to the thread loop.
-      while (!this.returnToThreadLoop) {
+      while (!this.returnToThreadLoop && budget > 0) {
         var op = method.getOp(this.pc, code, thread);
         if (typeof op === 'function') {
+          // A trace commits its PC and operand stack as a unit. Charge the
+          // whole trace even if a conditional branch takes an early exit.
+          budget -= op.dispatchCost || 1;
           if (traceOpcodes) {
             vtrace(`  ${this.pc} running JIT compiled function:\n${op.toString()}`);
           }
           op(this, thread, jitUtil);
         } else {
+          budget--;
           if (traceOpcodes) {
             vtrace(`  ${this.pc} ${annotateOpcode(op, method, code, this.pc)}`);
           }
@@ -351,6 +351,7 @@ export class BytecodeStackFrame implements IStackFrame {
         }
       }
     }
+    return budget;
   }
 
   public scheduleResume(thread: JVMThread, rv?: any, rv2?: any): void {
@@ -719,6 +720,8 @@ export class JVMThread implements Thread {
   private jvm: JVM;
   private sleepCancellation: () => void = null;
   private halted: boolean = false;
+  private dispatchLimit = maximumDispatches;
+  private dispatchSamples = 1;
   public jitDisabled: boolean;
 
   /**
@@ -808,6 +811,15 @@ export class JVMThread implements Thread {
   /** Sleep belongs to its exact native frame, including across interruptions. */
   public sleep(millis: gLong): void {
     if (this.isHalted()) return;
+    if (millis.isNegative()) {
+      this.throwNewException('Ljava/lang/IllegalArgumentException;', 'timeout value is negative');
+      return;
+    }
+    if (this.isInterrupted()) {
+      this.setInterrupted(false);
+      this.throwNewException('Ljava/lang/InterruptedException;', 'sleep interrupted');
+      return;
+    }
     var frame = this.stack[this.stack.length - 1];
     this.cancelSleep();
     this.setStatus(ThreadStatus.ASYNC_WAITING);
@@ -817,11 +829,11 @@ export class JVMThread implements Thread {
     }, millis);
   }
 
-  public cancelSleep(): void {
-    if (this.sleepCancellation) {
-      this.sleepCancellation();
-      this.sleepCancellation = null;
-    }
+  public cancelSleep(): boolean {
+    if (!this.sleepCancellation) return false;
+    this.sleepCancellation();
+    this.sleepCancellation = null;
+    return true;
   }
 
   /**
@@ -957,41 +969,31 @@ export class JVMThread implements Thread {
    */
   public run(): void {
     if (this.isHalted()) return;
-    var stack = this.stack,
-      startTime: number = (new Date()).getTime();
-
-    // Reset counter. Threads always start from a fresh stack / yield.
-    methodResumesLeft = maxMethodResumes;
+    const stack = this.stack, startTime = Date.now();
+    let remaining = this.dispatchLimit;
     while (this.status === ThreadStatus.RUNNABLE && stack.length > 0) {
       const sf = stack[stack.length - 1];
-      if (!RELEASE) {
-        if (sf.type === StackFrameType.BYTECODE && this.jvm.shouldVtrace((<BytecodeStackFrame> sf).method.fullSignature)) {
-          var oldLevel = logLevel;
-          setLogLevel(LogLevel.VTRACE);
-          sf.run(this);
-          setLogLevel(oldLevel);
-        } else {
-          sf.run(this);
-        }
+      let unused: number | void;
+      if (!RELEASE && sf.type === StackFrameType.BYTECODE && this.jvm.shouldVtrace((<BytecodeStackFrame> sf).method.fullSignature)) {
+        const oldLevel = logLevel;
+        setLogLevel(LogLevel.VTRACE);
+        unused = sf.run(this, remaining);
+        setLogLevel(oldLevel);
       } else {
-        sf.run(this);
+        unused = sf.run(this, remaining);
       }
-      if (--methodResumesLeft === 0) {
-        const endTime = (new Date()).getTime();
-        const duration = endTime - startTime;
-        // Estimated number of methods we can resume before needing to yield.
-        const estMaxMethodResumes = ((maxMethodResumes / duration) * this.jvm.getResponsiveness()) | 0;
-        // Update CMA.
-        maxMethodResumes = ((estMaxMethodResumes + numSamples * maxMethodResumes) / (numSamples + 1)) | 0;
-        if (maxMethodResumes <= 0) {
-          // Sanity check. Should never really occur.
-          maxMethodResumes = 10;
-        }
-        vtrace(`T${this.getRef()} Quantum over. Method resumes: Max ${maxMethodResumes} Est ${estMaxMethodResumes} Samples ${numSamples}`);
-        numSamples++;
-        // Tell the scheduler that our quantum is over.
+      // Blocking immediately schedules the next thread. Even a synchronous
+      // wakeup can put this thread behind another runnable peer.
+      if (this.status !== ThreadStatus.RUNNABLE || !stack.length || !this.tpool.isRunning(this)) break;
+      remaining = typeof unused === 'number' ? unused : remaining - 1;
+      if (remaining <= 0) {
+        const duration = Math.max(1, Date.now() - startTime);
+        const estimate = (this.dispatchLimit / duration) * this.jvm.getResponsiveness();
+        const average = (estimate + this.dispatchSamples * this.dispatchLimit) / (this.dispatchSamples + 1);
+        this.dispatchLimit = Math.max(1, Math.min(maximumDispatches, Math.floor(average))) || maximumDispatches;
+        this.dispatchSamples++;
+        vtrace(`T${this.getRef()} Quantum over. Next dispatch limit: ${this.dispatchLimit}`);
         this.tpool.quantumOver(this);
-        // Break out of while loop.
         break;
       }
     }
@@ -1073,6 +1075,9 @@ export class JVMThread implements Thread {
         jvmNewStatus |= JVMTIThreadState.WAITING_WITH_TIMEOUT;
         break;
       case ThreadStatus.TERMINATED:
+        // A permit cannot carry over to a reused thread. Halt cancels it
+        // separately, including when the thread is already terminated.
+        if (!this.halted && this.jvm) this.jvm.getParker().cancel(this);
         jvmNewStatus |= JVMTIThreadState.TERMINATED;
         break;
       default:
