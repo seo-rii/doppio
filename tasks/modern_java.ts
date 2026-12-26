@@ -5118,6 +5118,8 @@ function modernJava(grunt: IGrunt) {
       'java/lang/reflect/Field.class',
       'java/nio/MappedByteBuffer.class',
       'java/time/Duration.class',
+      'java/util/concurrent/ExecutorService.class',
+      'java/util/concurrent/Executors.class',
       'java/util/concurrent/TimeUnit.class',
       'java/util/regex/Pattern.class',
       'sun/reflect/annotation/AnnotatedTypeFactory$AnnotatedArrayTypeImpl.class',

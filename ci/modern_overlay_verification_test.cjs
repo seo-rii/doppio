@@ -46,11 +46,13 @@ const exactClasses = [
   'java/lang/System', 'java/lang/Runtime', 'java/lang/Character', 'java/lang/Math', 'java/lang/StrictMath',
   'java/lang/AbstractStringBuilder', 'java/lang/StringBuilder', 'java/lang/StringBuffer', 'java/lang/String',
   'java/util/regex/Pattern', 'java/util/concurrent/TimeUnit', 'java/time/Duration',
+  'java/util/concurrent/ExecutorService', 'java/util/concurrent/Executors',
   'java/lang/invoke/MethodHandles', 'java/lang/invoke/MethodHandle', 'java/lang/invoke/MethodHandleImpl', 'java/lang/invoke/MethodType',
   'java/lang/invoke/MethodHandles$Lookup',
   'java/nio/MappedByteBuffer'
 ];
 const expectedFrames = new Map([
+  ['java/lang/Thread.setDaemon', [19]],
   ['java/lang/reflect/Executable.getAnnotatedReceiverType', [12]],
   ['java/lang/reflect/Constructor.getAnnotatedReceiverType', [16, 27, 39]],
   ['java/lang/reflect/Executable.parameterize', [24, 31, 38, 60]],
@@ -122,6 +124,20 @@ before(async () => {
     const beforeLayout = readStructureLayout(original);
     const afterLayout = readStructureLayout(overlaid);
     const cls = new ReferenceClassData(overlaid, null, new ClassLoader(null));
+    if (className === 'java/util/concurrent/ExecutorService') {
+      assert.equal(afterLayout.interfaceCount, 2);
+      assert.deepEqual([0, 1].map(i => {
+        const entry = afterLayout.pool[overlaid.readUInt16BE(afterLayout.interfacesOffset + 2*i)];
+        return afterLayout.pool[entry.first].value;
+      }), ['java/util/concurrent/Executor', 'java/lang/AutoCloseable']);
+    }
+    if (className === 'java/lang/Thread') {
+      const old = beforeLayout.methods.entries.find(m => m.name === 'setDaemon' && m.descriptor === '(Z)V');
+      const alias = afterLayout.methods.entries.find(m => m.name === 'doppioSetDaemonBase' && m.descriptor === '(Z)V');
+      assert.equal(alias.flags, 0x1012);
+      assert.deepEqual(overlaid.subarray(alias.start + 4, alias.end), original.subarray(old.start + 4, old.end),
+        'Keep the complete stock daemon lifecycle check and metadata under a private alias');
+    }
     if (className === 'java/lang/invoke/MethodHandleImpl') {
       assert.equal(beforeLayout.methods.entries.length, 74);
       assert.equal(afterLayout.methods.entries.length, 74);
@@ -170,6 +186,7 @@ before(async () => {
       const old = beforeLayout.methods.entries.find(other => other.descriptor === member.descriptor &&
         (other.name === member.name || className === 'java/time/Duration' &&
           member.name === 'toBigDecimalSeconds' && other.name === 'toSeconds' ||
+          className === 'java/lang/Thread' && member.name === 'doppioSetDaemonBase' && other.name === 'setDaemon' ||
           className === 'java/lang/invoke/MethodHandles$Lookup' &&
           member.name === 'doppioFindVirtualBase' && other.name === 'findVirtual' ||
           className === 'java/lang/invoke/MethodHandles$Lookup' &&
@@ -233,10 +250,24 @@ before(async () => {
   inventory = {selected, generated, all, unchanged};
 });
 
-test('C6 adds3 nominal delegates and73 untouched MethodType bodies while preserving C5/C3 and earlier body hashes', () => {
-  assert.equal(inventory.selected.length, 39);
-  assert.equal(inventory.generated.length, 141);
-  assert.equal(inventory.unchanged, 1460);
+const lifecycleMethods = [
+  ['java/lang/Thread', 'ofVirtual', '()Ljava/lang/Thread$Builder$OfVirtual;', 9],
+  ['java/lang/Thread', 'ofPlatform', '()Ljava/lang/Thread$Builder$OfPlatform;', 9],
+  ['java/lang/Thread', 'startVirtualThread', '(Ljava/lang/Runnable;)Ljava/lang/Thread;', 9],
+  ['java/lang/Thread', 'isVirtual', '()Z', 17],
+  ['java/lang/Thread', 'join', '(Ljava/time/Duration;)Z', 17],
+  ['java/lang/Thread', 'setDaemon', '(Z)V', 17],
+  ['java/util/concurrent/ExecutorService', 'close', '()V', 1],
+  ['java/util/concurrent/Executors', 'newVirtualThreadPerTaskExecutor', '()Ljava/util/concurrent/ExecutorService;', 9],
+  ['java/util/concurrent/Executors', 'newThreadPerTaskExecutor', '(Ljava/util/concurrent/ThreadFactory;)Ljava/util/concurrent/ExecutorService;', 9]
+];
+const lifecycle = (owner, name, descriptor) => lifecycleMethods.some(([cls, method, desc]) =>
+  cls === owner && method === name && desc === descriptor);
+
+test('D2 adds nine verified lifecycle bodies while preserving C6 and earlier overlays', () => {
+  assert.equal(inventory.selected.length, 41);
+  assert.equal(inventory.generated.length, 150);
+  assert.equal(inventory.unchanged, 1483);
   assert.equal(inventory.generated.filter(entry => isNominalConstantDelegate(entry.className, entry.member.name)).length, 3);
   assert.equal(nominalDescriptorAliases.length, 1, 'Only the held-type descriptor native redirects a stock MethodType method');
   assert.equal(inventory.generated.filter(entry => isHiddenClassDelegate(entry.className, entry.member.name)).length, 15);
@@ -246,6 +277,7 @@ test('C6 adds3 nominal delegates and73 untouched MethodType bodies while preserv
     [className, member.name, member.descriptor, member.flags, member.code.maxStack, member.code.maxLocals,
       bytes.toString('hex')]);
   const priorIdentity = identity.filter(([className, name, descriptor]) =>
+    !lifecycle(className, name, descriptor) &&
     !isNominalConstantDelegate(className, name) &&
     !isHiddenClassDelegate(className, name) &&
     !isVarHandleDelegate(className, name, descriptor) &&
@@ -269,6 +301,34 @@ test('C6 adds3 nominal delegates and73 untouched MethodType bodies while preserv
   for (const name of ['java/lang/Object', 'java/lang/reflect/AnnotatedElement', 'java/lang/reflect/Type']) {
     const original = execFileSync('unzip', ['-p', rtJar, name + '.class'], {timeout: 10000});
     assert.deepEqual(applyModernBootstrapOverlays('L' + name + ';', original), original);
+  }
+});
+
+test('D2 declarations bind exact helper calls and use the same concrete class for identity and daemon checks', () => {
+  for (const [owner, name, descriptor, flags] of lifecycleMethods) {
+    const {member, input} = inventory.generated.find(item => item.className === owner &&
+      item.member.name === name && item.member.descriptor === descriptor);
+    assert.equal(member.flags, flags);
+    const {instructions} = decodeMethodCode(input);
+    const pool = input.constantPool;
+    if (name === 'isVirtual' || name === 'setDaemon') {
+      const test = instructions.find(instruction => instruction.opcode === 0xc1);
+      assert.equal(pool.get(test.cpIndex).name, 'Ljava/lang/Thread$DoppioVirtual;');
+      if (name === 'setDaemon') {
+        const alias = pool.get(instructions.at(-2).cpIndex);
+        assert.equal(alias.classInfo.name, 'Ljava/lang/Thread;');
+        assert.equal(alias.nameAndTypeInfo.name, 'doppioSetDaemonBase');
+        assert.equal(alias.nameAndTypeInfo.descriptor, '(Z)V');
+      }
+      continue;
+    }
+    const call = instructions.at(-2);
+    assert.equal(call.opcode, 0xb8);
+    const target = pool.get(call.cpIndex);
+    assert.equal(target.classInfo.name, owner === 'java/lang/Thread' ?
+      'Ljava/lang/Thread$DoppioBuilders;' : 'Ljava/util/concurrent/DoppioPerTaskExecutor;');
+    assert.equal(target.nameAndTypeInfo.name, name);
+    assert.equal(target.nameAndTypeInfo.descriptor, flags & 8 ? descriptor : '(L' + owner + ';' + descriptor.slice(1));
   }
 });
 
@@ -471,7 +531,7 @@ test('the package-private stock filterArgument helper and all its metadata remai
     entry.member.name === 'filterArgument'), 'stock helper is not redirected or regenerated');
 });
 
-test('twelve branchful overlays declare all 48 full frames at exact instruction boundaries', () => {
+test('thirteen branchful overlays declare all 49 full frames at exact instruction boundaries', () => {
   const found = new Map();
   let frameCount = 0;
   for (const entry of inventory.generated) {
@@ -488,7 +548,7 @@ test('twelve branchful overlays declare all 48 full frames at exact instruction 
     }
   }
   assert.deepEqual(found, expectedFrames);
-  assert.equal(frameCount, 48);
+  assert.equal(frameCount, 49);
 });
 
 test('removing overlay frames is rejected for every branchful bootstrap method', () => {
@@ -503,7 +563,7 @@ test('removing overlay frames is rejected for every branchful bootstrap method',
       className + '.' + member.name);
     rejected++;
   }
-  assert.equal(rejected, 12, 'bootstrap identity must not exempt missing frames');
+  assert.equal(rejected, 13, 'bootstrap identity must not exempt missing frames');
 });
 
 function verifyAll(entries) {
@@ -526,12 +586,12 @@ test('every generated overlay body passes pure decoding and type checking withou
   const {failures, obligations} = verifyAll(inventory.generated);
   assert.deepEqual(failures, []);
   assert.ok(obligations > 0, 'symbolic obligations are retained, not bypassed or claimed discharged');
-  t.diagnostic('141 generated methods checked; ' + obligations + ' metadata obligations remain for linking');
+  t.diagnostic('150 generated methods checked; ' + obligations + ' metadata obligations remain for linking');
 });
 
 test('all original and generated Code methods in transformed bootstrap classes pass pure verification', t => {
-  assert.equal(inventory.all.length, 1601);
+  assert.equal(inventory.all.length, 1633);
   const {failures, obligations} = verifyAll(inventory.all);
   assert.deepEqual(failures, []);
-  t.diagnostic('1601 methods checked; ' + obligations + ' metadata obligations remain for linking');
+  t.diagnostic('1633 methods checked; ' + obligations + ' metadata obligations remain for linking');
 });
