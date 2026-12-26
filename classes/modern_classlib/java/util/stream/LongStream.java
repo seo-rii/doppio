@@ -59,96 +59,16 @@ public interface LongStream extends BaseStream<Long, LongStream> {
 
   default LongStream takeWhile(final LongPredicate predicate) {
     Objects.requireNonNull(predicate);
-    final LongStream self = this;
-    final PrimitiveIterator.OfLong source = iterator();
-    PrimitiveIterator.OfLong iterator = new PrimitiveIterator.OfLong() {
-      private boolean finished;
-      private boolean ready;
-      private long next;
-
-      public boolean hasNext() {
-        if (ready) {
-          return true;
-        }
-        if (finished || !source.hasNext()) {
-          return false;
-        }
-        long candidate = source.nextLong();
-        if (!predicate.test(candidate)) {
-          finished = true;
-          return false;
-        }
-        next = candidate;
-        ready = true;
-        return true;
-      }
-
-      public long nextLong() {
-        if (!hasNext()) {
-          throw new NoSuchElementException();
-        }
-        ready = false;
-        return next;
-      }
-    };
     return StreamSupport.longStream(
-      Spliterators.spliteratorUnknownSize(iterator, Spliterator.ORDERED),
-      isParallel()
-    ).onClose(new Runnable() {
-      public void run() {
-        self.close();
-      }
-    });
+      new DoppioWhileSpliterator.OfLong(spliterator(), predicate, true), isParallel()
+    ).onClose(this::close);
   }
 
   default LongStream dropWhile(final LongPredicate predicate) {
     Objects.requireNonNull(predicate);
-    final LongStream self = this;
-    final PrimitiveIterator.OfLong source = iterator();
-    PrimitiveIterator.OfLong iterator = new PrimitiveIterator.OfLong() {
-      private boolean dropping = true;
-      private boolean ready;
-      private long next;
-
-      public boolean hasNext() {
-        if (ready) {
-          return true;
-        }
-        if (!dropping) {
-          return source.hasNext();
-        }
-        while (source.hasNext()) {
-          long candidate = source.nextLong();
-          if (!predicate.test(candidate)) {
-            next = candidate;
-            ready = true;
-            dropping = false;
-            return true;
-          }
-        }
-        dropping = false;
-        return false;
-      }
-
-      public long nextLong() {
-        if (!hasNext()) {
-          throw new NoSuchElementException();
-        }
-        if (ready) {
-          ready = false;
-          return next;
-        }
-        return source.nextLong();
-      }
-    };
     return StreamSupport.longStream(
-      Spliterators.spliteratorUnknownSize(iterator, Spliterator.ORDERED),
-      isParallel()
-    ).onClose(new Runnable() {
-      public void run() {
-        self.close();
-      }
-    });
+      new DoppioWhileSpliterator.OfLong(spliterator(), predicate, false), isParallel()
+    ).onClose(this::close);
   }
 
   void forEach(LongConsumer action);
@@ -414,47 +334,9 @@ public interface LongStream extends BaseStream<Long, LongStream> {
   public static LongStream concat(final LongStream first, final LongStream second) {
     Objects.requireNonNull(first);
     Objects.requireNonNull(second);
-    final PrimitiveIterator.OfLong firstIterator = first.iterator();
-    final PrimitiveIterator.OfLong secondIterator = second.iterator();
-    PrimitiveIterator.OfLong iterator = new PrimitiveIterator.OfLong() {
-      public boolean hasNext() {
-        return firstIterator.hasNext() || secondIterator.hasNext();
-      }
-
-      public long nextLong() {
-        return firstIterator.hasNext() ? firstIterator.nextLong() : secondIterator.nextLong();
-      }
-    };
-    return StreamSupport.longStream(
-      Spliterators.spliteratorUnknownSize(iterator, Spliterator.ORDERED),
-      first.isParallel() || second.isParallel()
-    ).onClose(new Runnable() {
-      public void run() {
-        Throwable thrown = null;
-        try {
-          first.close();
-        } catch (Throwable t) {
-          thrown = t;
-        }
-        try {
-          second.close();
-        } catch (Throwable t) {
-          if (thrown == null) {
-            thrown = t;
-          } else if (thrown != t) {
-            thrown.addSuppressed(t);
-          }
-        }
-        if (thrown instanceof RuntimeException) {
-          throw (RuntimeException) thrown;
-        }
-        if (thrown instanceof Error) {
-          throw (Error) thrown;
-        }
-        if (thrown != null) {
-          throw new RuntimeException(thrown);
-        }
-      }
-    });
+    Spliterator.OfLong joined = new Streams.ConcatSpliterator.OfLong(
+      first.spliterator(), second.spliterator());
+    return StreamSupport.longStream(joined, first.isParallel() || second.isParallel())
+      .onClose(Streams.composedClose(first, second));
   }
 }

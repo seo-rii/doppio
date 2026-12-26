@@ -49,8 +49,6 @@ public final class Collectors {
           Collector.Characteristics.IDENTITY_FINISH));
   static final Set<Collector.Characteristics> CH_NOID =
       Collections.emptySet();
-  static final Set<Collector.Characteristics> CH_UNORDERED_NOID =
-      Collections.unmodifiableSet(EnumSet.of(Collector.Characteristics.UNORDERED));
   private static final Function<Object, Object> IDENTITY_FINISH = new Function<Object, Object>() {
     public Object apply(Object value) {
       return value;
@@ -1094,9 +1092,8 @@ public final class Collectors {
     characteristics.addAll(first.characteristics());
     characteristics.retainAll(second.characteristics());
     characteristics.remove(Collector.Characteristics.IDENTITY_FINISH);
-    characteristics.remove(Collector.Characteristics.CONCURRENT);
     final Set<Collector.Characteristics> resultCharacteristics =
-        characteristics.contains(Collector.Characteristics.UNORDERED) ? CH_UNORDERED_NOID : CH_NOID;
+        Collections.unmodifiableSet(characteristics);
 
     return new CollectorImpl<T, TeeBox, R>(
       new Supplier<TeeBox>() {

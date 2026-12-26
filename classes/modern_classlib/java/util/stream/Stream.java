@@ -28,6 +28,10 @@ import java.util.function.ToLongFunction;
 import java.util.function.UnaryOperator;
 
 public interface Stream<T> extends BaseStream<T, Stream<T>> {
+  default <R> Stream<R> gather(Gatherer<? super T, ?, R> gatherer) {
+    return DoppioGathering.attach(this, gatherer);
+  }
+
   Stream<T> filter(Predicate<? super T> predicate);
 
   <R> Stream<R> map(Function<? super T, ? extends R> mapper);
@@ -108,96 +112,16 @@ public interface Stream<T> extends BaseStream<T, Stream<T>> {
 
   default Stream<T> takeWhile(final Predicate<? super T> predicate) {
     Objects.requireNonNull(predicate);
-    final Stream<T> self = this;
-    final Iterator<T> source = iterator();
-    Iterator<T> iterator = new Iterator<T>() {
-      private boolean finished;
-      private boolean ready;
-      private T next;
-
-      public boolean hasNext() {
-        if (ready) {
-          return true;
-        }
-        if (finished || !source.hasNext()) {
-          return false;
-        }
-        T candidate = source.next();
-        if (!predicate.test(candidate)) {
-          finished = true;
-          return false;
-        }
-        next = candidate;
-        ready = true;
-        return true;
-      }
-
-      public T next() {
-        if (!hasNext()) {
-          throw new NoSuchElementException();
-        }
-        ready = false;
-        return next;
-      }
-    };
     return StreamSupport.stream(
-      Spliterators.spliteratorUnknownSize(iterator, Spliterator.ORDERED),
-      isParallel()
-    ).onClose(new Runnable() {
-      public void run() {
-        self.close();
-      }
-    });
+      new DoppioWhileSpliterator.OfRef<>(spliterator(), predicate, true), isParallel()
+    ).onClose(this::close);
   }
 
   default Stream<T> dropWhile(final Predicate<? super T> predicate) {
     Objects.requireNonNull(predicate);
-    final Stream<T> self = this;
-    final Iterator<T> source = iterator();
-    Iterator<T> iterator = new Iterator<T>() {
-      private boolean dropping = true;
-      private boolean ready;
-      private T next;
-
-      public boolean hasNext() {
-        if (ready) {
-          return true;
-        }
-        if (!dropping) {
-          return source.hasNext();
-        }
-        while (source.hasNext()) {
-          T candidate = source.next();
-          if (!predicate.test(candidate)) {
-            next = candidate;
-            ready = true;
-            dropping = false;
-            return true;
-          }
-        }
-        dropping = false;
-        return false;
-      }
-
-      public T next() {
-        if (!hasNext()) {
-          throw new NoSuchElementException();
-        }
-        if (ready) {
-          ready = false;
-          return next;
-        }
-        return source.next();
-      }
-    };
     return StreamSupport.stream(
-      Spliterators.spliteratorUnknownSize(iterator, Spliterator.ORDERED),
-      isParallel()
-    ).onClose(new Runnable() {
-      public void run() {
-        self.close();
-      }
-    });
+      new DoppioWhileSpliterator.OfRef<>(spliterator(), predicate, false), isParallel()
+    ).onClose(this::close);
   }
 
   void forEach(Consumer<? super T> action);
@@ -377,50 +301,13 @@ public interface Stream<T> extends BaseStream<T, Stream<T>> {
     return StreamSupport.stream(Spliterators.spliteratorUnknownSize(iterator, 0), false);
   }
 
+  @SuppressWarnings("unchecked")
   public static <T> Stream<T> concat(final Stream<? extends T> first, final Stream<? extends T> second) {
     Objects.requireNonNull(first);
     Objects.requireNonNull(second);
-    final Iterator<? extends T> firstIterator = first.iterator();
-    final Iterator<? extends T> secondIterator = second.iterator();
-    Iterator<T> iterator = new Iterator<T>() {
-      public boolean hasNext() {
-        return firstIterator.hasNext() || secondIterator.hasNext();
-      }
-
-      public T next() {
-        return firstIterator.hasNext() ? firstIterator.next() : secondIterator.next();
-      }
-    };
-    return StreamSupport.stream(
-      Spliterators.spliteratorUnknownSize(iterator, Spliterator.ORDERED),
-      first.isParallel() || second.isParallel()
-    ).onClose(new Runnable() {
-      public void run() {
-        Throwable thrown = null;
-        try {
-          first.close();
-        } catch (Throwable t) {
-          thrown = t;
-        }
-        try {
-          second.close();
-        } catch (Throwable t) {
-          if (thrown == null) {
-            thrown = t;
-          } else if (thrown != t) {
-            thrown.addSuppressed(t);
-          }
-        }
-        if (thrown instanceof RuntimeException) {
-          throw (RuntimeException) thrown;
-        }
-        if (thrown instanceof Error) {
-          throw (Error) thrown;
-        }
-        if (thrown != null) {
-          throw new RuntimeException(thrown);
-        }
-      }
-    });
+    Spliterator<T> joined = new Streams.ConcatSpliterator.OfRef<>(
+      (Spliterator<T>) first.spliterator(), (Spliterator<T>) second.spliterator());
+    return StreamSupport.stream(joined, first.isParallel() || second.isParallel())
+      .onClose(Streams.composedClose(first, second));
   }
 }

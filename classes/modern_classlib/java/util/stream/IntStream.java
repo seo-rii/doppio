@@ -59,96 +59,16 @@ public interface IntStream extends BaseStream<Integer, IntStream> {
 
   default IntStream takeWhile(final IntPredicate predicate) {
     Objects.requireNonNull(predicate);
-    final IntStream self = this;
-    final PrimitiveIterator.OfInt source = iterator();
-    PrimitiveIterator.OfInt iterator = new PrimitiveIterator.OfInt() {
-      private boolean finished;
-      private boolean ready;
-      private int next;
-
-      public boolean hasNext() {
-        if (ready) {
-          return true;
-        }
-        if (finished || !source.hasNext()) {
-          return false;
-        }
-        int candidate = source.nextInt();
-        if (!predicate.test(candidate)) {
-          finished = true;
-          return false;
-        }
-        next = candidate;
-        ready = true;
-        return true;
-      }
-
-      public int nextInt() {
-        if (!hasNext()) {
-          throw new NoSuchElementException();
-        }
-        ready = false;
-        return next;
-      }
-    };
     return StreamSupport.intStream(
-      Spliterators.spliteratorUnknownSize(iterator, Spliterator.ORDERED),
-      isParallel()
-    ).onClose(new Runnable() {
-      public void run() {
-        self.close();
-      }
-    });
+      new DoppioWhileSpliterator.OfInt(spliterator(), predicate, true), isParallel()
+    ).onClose(this::close);
   }
 
   default IntStream dropWhile(final IntPredicate predicate) {
     Objects.requireNonNull(predicate);
-    final IntStream self = this;
-    final PrimitiveIterator.OfInt source = iterator();
-    PrimitiveIterator.OfInt iterator = new PrimitiveIterator.OfInt() {
-      private boolean dropping = true;
-      private boolean ready;
-      private int next;
-
-      public boolean hasNext() {
-        if (ready) {
-          return true;
-        }
-        if (!dropping) {
-          return source.hasNext();
-        }
-        while (source.hasNext()) {
-          int candidate = source.nextInt();
-          if (!predicate.test(candidate)) {
-            next = candidate;
-            ready = true;
-            dropping = false;
-            return true;
-          }
-        }
-        dropping = false;
-        return false;
-      }
-
-      public int nextInt() {
-        if (!hasNext()) {
-          throw new NoSuchElementException();
-        }
-        if (ready) {
-          ready = false;
-          return next;
-        }
-        return source.nextInt();
-      }
-    };
     return StreamSupport.intStream(
-      Spliterators.spliteratorUnknownSize(iterator, Spliterator.ORDERED),
-      isParallel()
-    ).onClose(new Runnable() {
-      public void run() {
-        self.close();
-      }
-    });
+      new DoppioWhileSpliterator.OfInt(spliterator(), predicate, false), isParallel()
+    ).onClose(this::close);
   }
 
   void forEach(IntConsumer action);
@@ -393,47 +313,9 @@ public interface IntStream extends BaseStream<Integer, IntStream> {
   public static IntStream concat(final IntStream first, final IntStream second) {
     Objects.requireNonNull(first);
     Objects.requireNonNull(second);
-    final PrimitiveIterator.OfInt firstIterator = first.iterator();
-    final PrimitiveIterator.OfInt secondIterator = second.iterator();
-    PrimitiveIterator.OfInt iterator = new PrimitiveIterator.OfInt() {
-      public boolean hasNext() {
-        return firstIterator.hasNext() || secondIterator.hasNext();
-      }
-
-      public int nextInt() {
-        return firstIterator.hasNext() ? firstIterator.nextInt() : secondIterator.nextInt();
-      }
-    };
-    return StreamSupport.intStream(
-      Spliterators.spliteratorUnknownSize(iterator, Spliterator.ORDERED),
-      first.isParallel() || second.isParallel()
-    ).onClose(new Runnable() {
-      public void run() {
-        Throwable thrown = null;
-        try {
-          first.close();
-        } catch (Throwable t) {
-          thrown = t;
-        }
-        try {
-          second.close();
-        } catch (Throwable t) {
-          if (thrown == null) {
-            thrown = t;
-          } else if (thrown != t) {
-            thrown.addSuppressed(t);
-          }
-        }
-        if (thrown instanceof RuntimeException) {
-          throw (RuntimeException) thrown;
-        }
-        if (thrown instanceof Error) {
-          throw (Error) thrown;
-        }
-        if (thrown != null) {
-          throw new RuntimeException(thrown);
-        }
-      }
-    });
+    Spliterator.OfInt joined = new Streams.ConcatSpliterator.OfInt(
+      first.spliterator(), second.spliterator());
+    return StreamSupport.intStream(joined, first.isParallel() || second.isParallel())
+      .onClose(Streams.composedClose(first, second));
   }
 }

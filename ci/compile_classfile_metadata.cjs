@@ -10,6 +10,12 @@ const special = new Set(['java/lang/System$Logger.java', 'java/lang/System$Doppi
 const supportEntries = ['java/lang/Thread.class', 'java/lang/ThreadLocal.class',
   'java/util/HashMap.class', 'java/util/HashMap$Node.class', 'java/util/HashMap$TreeNode.class',
   'java/util/LinkedHashMap.class', 'java/util/LinkedHashMap$Entry.class',
+  ...['Streams', 'Streams$ConcatSpliterator', 'Streams$ConcatSpliterator$OfPrimitive',
+    'Streams$ConcatSpliterator$OfRef', 'Streams$ConcatSpliterator$OfInt', 'Streams$ConcatSpliterator$OfLong',
+    'Streams$ConcatSpliterator$OfDouble', 'AbstractPipeline', 'ReferencePipeline', 'ReferencePipeline$StatelessOp',
+    'PipelineHelper', 'StreamShape', 'StreamOpFlag', 'Sink', 'Sink$ChainedReference',
+    'Node', 'Node$Builder', 'TerminalOp', 'TerminalSink']
+    .map(name => 'java/util/stream/' + name + '.class'),
   'java/lang/ThreadLocal$ThreadLocalMap.class', 'java/nio/file/FileTreeIterator.class', 'java/nio/file/FileTreeWalker.class',
   'java/nio/file/FileTreeWalker$1.class', 'java/nio/file/FileTreeWalker$DirectoryNode.class',
   'java/nio/file/FileTreeWalker$Event.class', 'java/nio/file/FileTreeWalker$EventType.class'];
