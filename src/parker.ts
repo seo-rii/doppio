@@ -63,6 +63,11 @@ export default class Parker {
     }
   }
 
+  public isTimedPark(thread: JVMThread): boolean {
+    const wait = this.waits[thread.getRef()];
+    return !!(wait && wait.cancelTimer);
+  }
+
   public isParked(thread: JVMThread): boolean {
     return !!this.waits[thread.getRef()];
   }

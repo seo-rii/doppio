@@ -300,3 +300,21 @@ test('unparking a distant deadline cancels every chunk and a stale timer cannot 
   world.parker.unpark(target);
   assert.equal(target.resumptions, 2);
 });
+
+test('thread state distinguishes sleeps and timed parks from untimed parks', () => {
+  const world = sourceWorld();
+  const status = t => t.getJVMObject()['java/lang/Thread/threadStatus'];
+  const sleeper = world.thread(), timed = world.thread(), parked = world.thread();
+  sleeper.sleep(world.Long.ONE);
+  world.parker.park(timed, () => timed.asyncReturn(), undefined, world.Long.ONE);
+  world.parker.park(parked, () => parked.asyncReturn());
+  assert.equal(status(sleeper), 0x20);
+  assert.equal(status(timed), 0x20);
+  assert.equal(status(parked), 0x10);
+  world.clock.advance(1);
+  assert.equal(status(sleeper), 4);
+  assert.equal(status(timed), 4);
+  assert.equal(status(parked), 0x10);
+  world.parker.unpark(parked);
+  assert.equal(status(parked), 4);
+});

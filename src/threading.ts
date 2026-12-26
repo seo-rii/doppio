@@ -822,11 +822,12 @@ export class JVMThread implements Thread {
     }
     var frame = this.stack[this.stack.length - 1];
     this.cancelSleep();
-    this.setStatus(ThreadStatus.ASYNC_WAITING);
     this.sleepCancellation = scheduleThreadTimeout(() => {
       this.sleepCancellation = null;
       if (this.isCurrentFrame(frame)) this.asyncReturn();
     }, millis);
+    // Publish the timed wait along with the cancellation handle.
+    this.setStatus(ThreadStatus.ASYNC_WAITING);
   }
 
   public cancelSleep(): boolean {
@@ -1067,9 +1068,15 @@ export class JVMThread implements Thread {
         jvmNewStatus |= JVMTIThreadState.BLOCKED_ON_MONITOR_ENTER;
         break;
       case ThreadStatus.WAITING:
-      case ThreadStatus.ASYNC_WAITING:
-      case ThreadStatus.PARKED:
         jvmNewStatus |= JVMTIThreadState.WAITING_INDEFINITELY;
+        break;
+      case ThreadStatus.ASYNC_WAITING:
+        jvmNewStatus |= this.sleepCancellation ? JVMTIThreadState.WAITING_WITH_TIMEOUT :
+          JVMTIThreadState.WAITING_INDEFINITELY;
+        break;
+      case ThreadStatus.PARKED:
+        jvmNewStatus |= this.jvm.getParker().isTimedPark(this) ? JVMTIThreadState.WAITING_WITH_TIMEOUT :
+          JVMTIThreadState.WAITING_INDEFINITELY;
         break;
       case ThreadStatus.TIMED_WAITING:
         jvmNewStatus |= JVMTIThreadState.WAITING_WITH_TIMEOUT;
