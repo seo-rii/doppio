@@ -31,6 +31,8 @@ function fileHash(filename) {
   return hash.digest('hex');
 }
 
+export { inventory as browserInputInventory };
+
 function inventory(directory) {
   const files = [];
   function visit(candidate, relative) {

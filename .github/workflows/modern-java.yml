@@ -741,6 +741,25 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Check phase C public class-file parser contracts
+        timeout-minutes: 5
+        run: node --test --test-concurrency=1 ci/java_classfile_parser_contract_test.mjs ci/classfile_parser_contract_test.mjs ci/classfile_counter_contract_test.mjs
+
+      # C7e2 covers lazy parser boundaries and legacy writer counters.
+      - name: Run Java public class-file parser compatibility
+        id: java_classfile_parser
+        timeout-minutes: 40
+        run: node ci/java_classfile_parser_test.mjs --browser
+
+      - name: Upload Java public class-file parser ledger
+        if: always() && steps.java_classfile_parser.outcome != 'skipped'
+        uses: actions/upload-artifact@v7
+        with:
+          path: build/java-classfile-parser-results.json
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Check evolved switch ledger contract
         timeout-minutes: 1
         run: node --test ci/java_pattern_evolution_contract_test.mjs

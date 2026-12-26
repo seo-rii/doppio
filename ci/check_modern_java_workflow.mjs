@@ -52,6 +52,8 @@ const classFileStructuralUnitCommand = 'node --test --test-concurrency=2 ci/java
 const classFileStructuralRunnerCommand = 'node ci/java_classfile_structural_test.mjs --browser';
 const classFileVerifierUnitCommand = 'node --test --test-concurrency=1 ci/java_classfile_verifier_contract_test.mjs ci/classfile_verifier_phase_test.cjs';
 const classFileVerifierRunnerCommand = 'node ci/java_classfile_verifier_test.mjs --browser';
+const classFileParserUnitCommand = 'node --test --test-concurrency=1 ci/java_classfile_parser_contract_test.mjs ci/classfile_parser_contract_test.mjs ci/classfile_counter_contract_test.mjs';
+const classFileParserRunnerCommand = 'node ci/java_classfile_parser_test.mjs --browser';
 const partialMultianewarrayUnitCommand = 'node --test ci/partial_multianewarray_regression_test.cjs';
 
 function stripUnquotedComments(text) {
@@ -1174,6 +1176,24 @@ for (const [name, fields] of [
     '  if-no-files-found: error',
     '  retention-days: 7',
   ]],
+  ['Check phase C public class-file parser contracts', [
+    'timeout-minutes: 5',
+    `run: ${classFileParserUnitCommand}`,
+  ]],
+  ['Run Java public class-file parser compatibility', [
+    'id: java_classfile_parser',
+    'timeout-minutes: 40',
+    `run: ${classFileParserRunnerCommand}`,
+  ]],
+  ['Upload Java public class-file parser ledger', [
+    "if: always() && steps.java_classfile_parser.outcome != 'skipped'",
+    'uses: actions/upload-artifact@v7',
+    'with:',
+    '  path: build/java-classfile-parser-results.json',
+    '  archive: false',
+    '  if-no-files-found: error',
+    '  retention-days: 7',
+  ]],
   ['Check evolved switch ledger contract', [
     'timeout-minutes: 1',
     'run: node --test ci/java_pattern_evolution_contract_test.mjs',
@@ -1385,6 +1405,9 @@ const runtimeOrder = [
   'Check phase C public class-file verifier contracts',
   'Run Java public class-file verifier compatibility',
   'Upload Java public class-file verifier ledger',
+  'Check phase C public class-file parser contracts',
+  'Run Java public class-file parser compatibility',
+  'Upload Java public class-file parser ledger',
   'Check evolved switch ledger contract',
   'Run evolved enum and sealed switch compatibility',
   'Upload evolved switch compatibility ledger',
@@ -1434,6 +1457,7 @@ for (const [name, commands] of [['user bootstrap', [bootstrapUnitCommand, bootst
   ['class-file declarations', [classFileDeclarationsUnitCommand, classFileDeclarationsRunnerCommand]],
   ['class-file structural', [classFileStructuralUnitCommand, classFileStructuralRunnerCommand]],
   ['public class-file verifier', [classFileVerifierUnitCommand, classFileVerifierRunnerCommand]],
+  ['public class-file parser', [classFileParserUnitCommand, classFileParserRunnerCommand]],
   ['partial multidimensional allocation', [partialMultianewarrayUnitCommand]]]) {
   for (const command of commands) if (countLiteral(runtimeJob, `        run: ${command}\n`) !== 1) {
     fail(`Modern Java workflow must execute ${name} command exactly once: ${command}`);
