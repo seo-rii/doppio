@@ -1625,3 +1625,87 @@ high-slot counter/maxLocals behavior outside the finite legacy profile is not
 generalized. Sealing and named-module runtime resolution/access remain separate.
 C1–C6/B gates, retained323 and compiler consumers were not rerun in this final
 selected C7 reconciliation.
+
+## C7e public verification, parser and sealing
+
+### C7e1 verifier ordering
+
+At the clean upstream implementation `81230380979941753f39dffe1fecc12743abdf35`,
+the release CLI and browser builds, TypeScript checks and workflow mutation
+suite passed. The 36-file C7 suite passed all 483 tests. All three separate
+VM allocation controls passed on the unchanged rerun. Nine Java 25, Node
+and Chromium checks covered 265 cases in 78 execution cells with 795
+outcomes. The replay checked the terminal ledgers, clean revision, runtime
+snapshot and browser input digests. The initial VM timeout is retained in
+the evidence archive.
+
+### C7e2 public parser and legacy counter probes
+
+The parser probe uses 127 distinct byte arrays. It records framing failure
+separately from the first failing model accessor, byte verification and
+model verification. Fourteen inputs fail during parsing and 46 first fail
+on later access. The pinned native diagnostics are ordered. Selected guest
+message differences are explicit in `ci/classfile_parser_cases.mjs`. The
+input hashes cover the whole packet, including trailing or missing bytes.
+The probes never define malformed inputs.
+
+The reader defers constant-pool reference checks, string decoding and
+bootstrap lookup until needed. Verification can still reject a malformed
+unused entry. Indexed access to a temporary pool fails before the supplied
+class token is inspected, including a null token. A retained memory
+instruction test caught a regression in that ordering during integration.
+
+The 22 writer probes use major 49 and 50 inputs. Reachability, handlers,
+explicit frames, parameter widths, JSR/RET, wide indices and final unsigned
+16-bit emission all matter to the counters. Checks decode the actual Code
+attributes and instruction bytes. These packets exercise library output
+without claiming safe JVM definition. Use `yarn ci:classfile-parser:test`
+and `yarn ci:classfile-parser` after preparing the locked runtimes and
+release builds.
+
+### C7e3 sealed declarations and implementation edges
+
+The shared compiler builds ordinary library sources at release 9, then the
+Class-File API and its implementations at release 17. The latter emit
+version 61 and real PermittedSubclasses attributes. Host-only declarations
+retain source and target 9. Implementation classes moved under
+`jdk.internal.doppio.classfile`. Exported type and member checks still cover
+the public facade, including bridges.
+
+The pinned Java 25 reference and Doppio have 220 public types, 195 sealed
+interfaces and the same 241 public child edges. Including private
+implementations, the reference reports 481 direct edges and Doppio reports
+428. The test compares each implementation's complete permit lists with its
+own actual direct subclasses and checks intermediate seals. Private class
+names and the full reflection arrays therefore differ across implementations.
+No module access enforcement is inferred from the internal package name.
+
+The source test compiles consumers against both the stock JDK and the
+patched guest library. It checks all 195 forbidden extensions and eight
+permitted controls. The same genuine Java 25 driver checks bootstrap loader
+identity, detached reflection arrays, direct derivation with a separate
+loader and 18 factory products on every host. Use
+`yarn ci:classfile-sealing:test` and `yarn ci:classfile-sealing`.
+
+The first integrated Chromium run failed during bundle initialization.
+CommonJS wrapping now preserves initialization order for cyclic imports
+in Vite. The earlier parser timeouts and browser initialization failure
+are retained in the evidence archive. They contribute no passing outcomes.
+
+### Selected C7e aggregate
+
+The clean implementation `821571a2ee10a6fb4b4804eec40d91746d7f02e4`
+passed all 499 C7 units across 40 files with two concurrent test files,
+three VM regressions, release CLI and browser builds, TypeScript project,
+bootstrap and ES5 checks, and the workflow checker and mutation suite.
+All eleven hosted commands exited successfully. Ten case-based ledgers
+contain 414 cases, 84 execution cells and 1,242 outcomes. The sealing
+graph and three sealing host runs are checked separately. Independent
+replay checked the original ledgers against the clean implementation.
+
+- Runtime SHA-256 `9eed2a0fb7f5dc88865b400f9172c32e85c1bbc3fa220ca5fb1d200587109b56`
+- Combined receipt SHA-256 `6bfb00076ee7459546998a0bc895bd557bab485c24edd7657dc0a561f8e563d9`
+
+These results belong to this implementation. Subsequent scheduler changes
+require their own results. General parser, verifier, library and module
+parity and the complete release and language-consumer workload remain open.

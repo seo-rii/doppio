@@ -1856,11 +1856,9 @@ expanded.
   container fixtures and runnable print fixtures that verify Doppio can load,
   link, initialize, and execute a simple `main` method for major versions 64
   through 70.
-- Selected Java 21 `Thread.isVirtual()` behavior is covered for Doppio's
-  platform-thread-only runtime, including the current main thread, an
-  unstarted platform `Thread`, and a started platform `Thread`.
-  `Thread.ofVirtual()` and
-  `Thread.startVirtualThread(...)` are not implemented.
+- [D2](phase-d-execution.md) tests Java 21 and 25 thread builders,
+  `Thread.startVirtualThread`, resumable guest stacks, join, interrupt,
+  parking and per-task executors. Pinning and blocking I/O remain open.
 - All four Java 21 `Math.clamp` and `StrictMath.clamp` overloads are direct and
   reflection-visible parsed methods. The major-65 fixture covers saturating
   `long`-to-`int` conversion, integer and long extrema, float/double NaN and
@@ -1889,11 +1887,10 @@ expanded.
   `SequencedMap` first/last entry access, `NavigableMap.reversed()` via
   descending views, sequenced key/value/entry view endpoint access, sorted
   first/last key access, endpoint entry removals, size after removals, and
-  unsupported explicit front insertion on sorted maps. Broader sequenced
-  collection surfaces, including `LinkedHashSet`/insertion-order set
-  hierarchy updates, insertion-order map hierarchy updates, and fully
-  specified reverse-view mutation semantics beyond the tested
-  list/deque/sorted-set/sorted-map paths, are not implemented.
+  unsupported explicit front insertion on sorted maps.
+  [E1](phase-e-libraries.md) adds insertion-order maps and sets, live list,
+  deque and entry mutations, nullable snapshots and unmodifiable wrappers.
+  Broader spliterator and serialization behavior remains open.
 - Java 21 `StringBuilder.repeat(int, int)` / `repeat(CharSequence, int)` and
   the corresponding `StringBuffer` methods are parsed bootstrap methods,
   including the two `AbstractStringBuilder` base methods and four covariant
@@ -2017,6 +2014,10 @@ expanded.
 
 ## Known Stream Pipeline Gaps
 
+- [E2](phase-e-libraries.md) adds selected stream and collector effects,
+  ordered and unordered prefix operations and Java 25 gatherers. The
+  gathering stage uses one traversal. Parallel reduction remains open.
+
 - `java.util.stream.Stream`, `IntStream`, `LongStream`, and `DoubleStream` are
   patched as interface shims that preserve the Java 8 abstract stream surface
   and add tested Java 9 helpers: `Stream.ofNullable`, three-arg object and
@@ -2047,7 +2048,9 @@ expanded.
 - `java.util.concurrent.Flow` now exposes the tested Java 9 nested interface
   surface for `Publisher`, `Subscriber`, `Subscription`, and `Processor`.
 - `Flow.defaultBufferSize()` returns the tested OpenJDK default value `256`.
-- `SubmissionPublisher` is a minimal Java 9 class-library shim for the tested
+- [D3](phase-d-execution.md) adds selected executor, future, subscriber
+  cancellation and demand tests alongside Java 25 scoped bindings.
+  The retained `SubmissionPublisher` tests also exercise the following
   direct-executor paths: constructor metadata and rounded capacity, subscriber
   snapshots, `isSubscribed`, cancellation removal, basic `submit`/`offer`
   delivery, bounded `offer` drop callbacks and negative drop result, invalid
@@ -2088,13 +2091,11 @@ expanded.
 
 ## Known Cleaner Gaps
 
-- `java.lang.ref.Cleaner` is a minimal Java 9 class-library shim covering
-  explicit registration, `ThreadFactory` invocation/null validation, and
-  idempotent `Cleanable.clean()`.
-- GC-triggered cleanup, background cleaner thread behavior, phantom/reference
-  queue integration, and `ThreadFactory`-created thread startup/lifecycle are
-  not implemented. `create(ThreadFactory)` currently marks the returned thread
-  daemon but does not start or manage a cleaner thread.
+- [D4](phase-d-execution.md) exercises daemon startup, explicit cleanup,
+  cancellation, queue operations and at-most-once ownership. Host finalization
+  can dispatch cleanup on the daemon. Delivery has no fixed deadline.
+  General weak, soft and phantom processing, fence semantics and mapped
+  resource lifetimes remain open.
 
 ## Known IO Gaps
 
@@ -2442,7 +2443,7 @@ expanded.
   duplicate-key rejection, duplicate set dedupe, merge behavior, and
   null-merge removal.
 - The tested Java 12 surface covers `teeing` for sequential downstream result
-  merging, downstream finisher application, basic characteristic intersection,
+  merging, downstream finisher application, shared concurrent characteristics,
   null validation, and downstream null-element rejection.
 - Exhaustive parallel/concurrent collector semantics beyond the tested
   sequential-compatible concurrent map/grouping paths are not implemented by

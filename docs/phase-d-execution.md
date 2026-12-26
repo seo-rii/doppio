@@ -1,4 +1,4 @@
-# D1 execution and memory model
+# D1–D4 execution, concurrency and cleanup
 
 D1 covers selected JVM-010 obligations from the
 [remaining compatibility plan](remaining-compatibility.md).
@@ -88,3 +88,126 @@ to the locked compilers. The runner checkpoints
 raw commands, outputs, emitted class hashes and host evidence to
 `build/java-execution-memory-results.json`. A failed compilation or run
 cannot count as a successful cell.
+
+## D2 thread creation, suspension and termination
+
+The [bootstrap loader](../src/ClassLoader.ts) adds the modern entry points to
+the retained `Thread`, `Executors` and `ExecutorService` classes.
+[Thread builders](../classes/modern_classlib/java/lang/Thread$DoppioBuilders.java)
+copy settings into each factory, including its independent naming counter.
+The inheritance option controls the copy of the parent's inheritable locals
+when the thread is constructed.
+
+Each [virtual thread](../classes/modern_classlib/java/lang/Thread$DoppioVirtual.java)
+has its own guest stack, daemon status and thread-local state. Its target
+can run only on that stack and only once. While a thread waits or parks,
+the dispatcher can run another stack. The VM distinguishes timed sleep
+and timed parking from indefinite waits when reporting Java thread state.
+The [per-task executor](../classes/modern_classlib/java/util/concurrent/DoppioPerTaskExecutor.java)
+tracks active threads until their tasks leave the execution wrapper.
+
+[ThreadLifecycle](../classes/modern_fixture/ThreadLifecycle.java) checks
+platform and virtual builders, factory names, disabled inheritance, direct
+`run()` on an unstarted virtual thread, zero-duration joins and rejected
+restarts. Two parked tasks retain distinct blockers and locals while a third
+completes. One resumes by permit, the other by interruption. Separate groups
+check recursive monitor reacquisition, interrupted sleep and two distinct
+virtual executor tasks. This shows observable progress and identity on the
+guest scheduler. It leaves carrier mounting, general pinning behavior,
+parallel host execution and blocking I/O integration with F open.
+
+## D3 concurrent libraries and scoped bindings
+
+[ConcurrentRegression](../classes/modern_fixture/ConcurrentRegression.java)
+runs three groups on both releases. A single-worker executor must publish
+the original result and failure objects, interrupt a running task, suppress
+a cancelled queued task and reject submission after shutdown. The publisher
+groups use an executor drained by the fixture so that demand, delivery and
+terminal events can be inspected separately.
+
+[SubmissionPublisher](../classes/modern_classlib/java/util/concurrent/SubmissionPublisher.java)
+serializes callbacks per subscriber and releases its monitors before
+calling user code. Normal close preserves buffered items until demand
+arrives. Exceptional close discards them. The tests check item identity,
+overflow, subscriber and consumer cancellation, nonpositive requests,
+completion and failure identity for both existing and late subscribers.
+
+Only the Java 25 profile includes the final
+[ScopedValue](../classes/modern_classlib/java/lang/ScopedValue.java) API.
+Immutable carriers retain earlier mappings. A per-thread scope chain
+selects the newest matching key by identity and distinguishes a bound null
+from an absent key. Both `run` and `call` restore the previous context in
+`finally`. [ScopedValueRegression](../classes/modern_fixture/ScopedValueRegression.java)
+checks fallback behavior, nested rebinding, success and abrupt exits, and
+explicit carrier reuse on a child thread without implicit inheritance.
+Structured task scopes, arbitrary subscriber races and the full executor
+and concurrent-library contracts remain outside this evidence.
+
+## D4 references and cleanup
+
+The retained reference overlay compares the referent field directly for
+`refersTo` and clears it before attempting queue insertion, including for
+an unregistered reference. [ReferenceLifecycle](../classes/modern_fixture/ReferenceLifecycle.java)
+checks weak and phantom identity, one-shot insertion, interrupted removal
+and reuse of the queue. Cleaner checks cover recursive cleanup, the original
+failure object, a single claim among four competing callers, and startup
+of the custom factory's daemon.
+
+[Cleaner](../classes/modern_classlib/java/lang/ref/Cleaner.java) claims an
+action under the ticket lock and retires the registration before invoking
+the action outside the lock. The VM attaches the
+[cleanup queue](../src/CleanerQueue.ts) to the daemon before starting it.
+A host `FinalizationRegistry` callback can wake that daemon. Guest code
+runs the action. Termination disarms pending registrations, including when
+halt precedes the daemon's first request for work.
+
+The D4 gate uses explicit operations only. In a separate experiment with
+host GC requests enabled, Node and Chromium each observed one automatic
+action on the factory-created guest daemon after the driver released the
+owner and ticket. Neither experiment contributes a gate outcome. There is
+no delivery deadline. The retained ordinary reference field still holds
+a strong JavaScript reference and `reachabilityFence` remains a no-op.
+General weak, soft and phantom processing, fence lifetime and the F1
+resource-release contracts remain open.
+
+## Shared D1–D4 verification
+
+All four gates passed on clean implementation
+`b9f9bec67c4d8422fbe1d0468c7f3b777de85d43`. Each cell runs one group on
+one host and release. The counts include D1's two extra interpreter runs
+and D3's Java 25-only group of five scoped-value observations.
+
+| Gate | Execution cells | Outcomes | Raw ledger under `build/` |
+| --- | ---: | ---: | --- |
+| D1 | 20 | 80 | `java-execution-memory-results.json` |
+| D2 | 30 | 30 | `java-thread-lifecycle-results.json` |
+| D3 | 21 | 33 | `java-concurrent-libraries-results.json` |
+| D4 | 36 | 36 | `java-reference-lifecycle-results.json` |
+| Total | 107 | 179 | |
+
+The same implementation passed 88 runtime tests, 22 D1–D4 contract tests,
+three VM regressions, 29 overlay unit tests and 14 overlay source checks.
+The compiler bootstrap smoke produced the same 46-class JAR twice. The
+four retained Java 9 fixtures for Cleaner and SubmissionPublisher gave
+identical output on the Java 17 reference JVM, Node and Chromium.
+
+The ten case-based C7 ledgers covered 414 cases, 84 execution cells and
+1,242 outcomes. The three sealing runs were checked separately. These
+results belong to the revision above. They do not cover the full compiler
+workload or establish general Java SE compatibility.
+
+- Runtime SHA-256 `87af63bf14b3f39cff0ceb040902dcf62c71e2af83c9be9ddca4e043f94a19be`
+- Independent replay summary SHA-256 `1e09eedeb65f655be1d2e2dd25f2c6b4121af7d0c4d8a75600a24adb33f4da7b`
+
+To repeat the four D gates on a clean checkout with the locked toolchains,
+release CLI, browser bundle and Chromium prepared, run these commands.
+The package scripts require `--browser` on each hosted runner.
+
+```sh
+set -e
+for gate in execution-memory thread-lifecycle concurrent-libraries reference-lifecycle
+do
+  yarn "ci:${gate}:test"
+  yarn "ci:${gate}"
+done
+```
