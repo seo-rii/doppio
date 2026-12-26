@@ -195,7 +195,8 @@ public final class DoppioAttributes {
     return AttributeStability.UNKNOWN;
   }
   static boolean opaqueAllowMultiple(String name) {
-    return "CharacterRangeTable".equals(name) || "LineNumberTable".equals(name) ||
+    return opaqueStability(name) == AttributeStability.UNKNOWN ||
+        "CharacterRangeTable".equals(name) || "LineNumberTable".equals(name) ||
         "LocalVariableTable".equals(name) || "LocalVariableTypeTable".equals(name);
   }
   static byte[] retainedPayload(Attribute<?> attribute) {

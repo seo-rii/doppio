@@ -2,6 +2,9 @@ package java.lang.classfile;
 
 import java.lang.classfile.attribute.CodeAttribute;
 import java.lang.classfile.attribute.ConstantValueAttribute;
+import java.lang.classfile.attribute.SourceFileAttribute;
+import java.lang.classfile.constantpool.DoppioConstantPool;
+import java.lang.classfile.constantpool.PoolEntry;
 import java.lang.classfile.constantpool.ClassEntry;
 import java.lang.classfile.constantpool.ConstantValueEntry;
 import java.lang.classfile.constantpool.DoubleEntry;
@@ -23,6 +26,13 @@ final class DoppioClassFileParserVerifier {
 
   static List<VerifyError> verify(ClassModel model) {
     List<VerifyError> errors = new ArrayList<>();
+    // Parsing itself leaves unresolved indices untouched. Verification must
+    // also visit unused pool entries, including malformed UTF constants.
+    for (PoolEntry entry : model.constantPool())
+      if (entry instanceof Utf8Entry) ((Utf8Entry) entry).stringValue();
+    if (model.constantPool() instanceof DoppioConstantPool)
+      ((DoppioConstantPool) model.constantPool()).validateBootstrapReferences();
+    model.superclass();
     Set<ClassEntry> interfaces = new HashSet<>();
     for (ClassEntry implemented : model.interfaces()) if (!interfaces.add(implemented))
       errors.add(new VerifyError("Duplicate interface " + implemented.asInternalName()));
@@ -71,6 +81,10 @@ final class DoppioClassFileParserVerifier {
         String name = attribute.attributeName().stringValue();
         if (!names.add(name)) errors.add(new VerifyError("Multiple " + name + " attributes"));
       }
+      if (attribute instanceof SourceFileAttribute)
+        ((SourceFileAttribute) attribute).sourceFile().stringValue();
+      if (DoppioClassReader.wrongLength(attribute))
+        errors.add(new VerifyError("Wrong " + attribute.attributeName().stringValue() + " attribute length"));
       if (attribute instanceof CodeAttribute && owner instanceof MethodModel) {
         MethodModel method = (MethodModel) owner;
         int flags = method.flags().flagsMask();

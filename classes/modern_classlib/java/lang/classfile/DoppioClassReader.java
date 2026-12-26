@@ -63,87 +63,88 @@ public final class DoppioClassReader {
     byte[] retained = Objects.requireNonNull(bytes).clone();
     Input input = new Input(retained, Objects.requireNonNull(customAttributes),
         Objects.requireNonNull(debugElements), Objects.requireNonNull(lineNumbers));
-    require(retained, 0, 8);
-    if (input.readInt(0) != ClassFile.MAGIC_NUMBER) throw new IllegalArgumentException("Invalid class-file magic");
+    if (retained.length < 4 || input.readInt(0) != ClassFile.MAGIC_NUMBER)
+      throw new IllegalArgumentException("Bad magic number");
     int minor = input.readU2(4), major = input.readU2(6);
-    if (major < 45 || major > 69) throw new IllegalArgumentException("Unsupported class-file version");
+    if (major > 69) throw new IllegalArgumentException("Unsupported class file version: " + major);
     int[] cursor = {8};
     input.pool = DoppioConstantPool.decode(retained, cursor);
-    // Public custom mappers may resolve dynamic constants before traversal reaches
-    // the class attributes. Bind the class-level bootstrap records first, just
-    // as a native ClassReader exposes them independently of attribute order.
-    bindBootstrapMethods(input, cursor[0]);
+    // Frame the members without resolving pool references or invoking user
+    // mappers. The final class attribute table has no following member to find.
     Cursor data = new Cursor(input, cursor[0]);
-    int mask = data.u2();
-    ClassEntry name = input.pool.entryByIndex(data.u2(), ClassEntry.class);
-    int superIndex = data.u2();
-    ClassEntry superclass = superIndex == 0 ? null : input.pool.entryByIndex(superIndex, ClassEntry.class);
-    int count = data.u2();
-    List<ClassEntry> interfaces = new ArrayList<ClassEntry>();
-    for (int index = 0; index < count; index++) interfaces.add(input.pool.entryByIndex(data.u2(), ClassEntry.class));
-    ClassValue model = new ClassValue(input, major, minor, mask, name, superclass, interfaces);
+    int mask = data.u2(), name = data.u2(), superclass = data.u2();
+    int count = data.u2(), interfaces = data.at;
+    data.skip(count * 2);
+    ClassValue model = new ClassValue(input, major, minor, mask, name, superclass, interfaces, count);
     input.model = model;
     count = data.u2();
-    List<FieldModel> fields = new ArrayList<FieldModel>();
+    List<FieldModel> fields = new ArrayList<>();
     for (int index = 0; index < count; index++) {
       int start = data.at;
-      int fieldFlags = data.u2();
-      Utf8Entry fieldName = input.pool.entryByIndex(data.u2(), Utf8Entry.class);
-      Utf8Entry fieldType = input.pool.entryByIndex(data.u2(), Utf8Entry.class);
-      FieldValue field = new FieldValue(model, fieldFlags, fieldName, fieldType);
-      field.attributes = readAttributes(field, data, false);
+      FieldValue field = new FieldValue(model, data.u2(), data.u2(), data.u2());
+      field.table = memberTable(data);
       field.raw = Arrays.copyOfRange(retained, start, data.at);
       fields.add(field);
     }
     count = data.u2();
-    List<MethodModel> methods = new ArrayList<MethodModel>();
+    List<MethodModel> methods = new ArrayList<>();
     for (int index = 0; index < count; index++) {
       int start = data.at;
-      int methodFlags = data.u2();
-      Utf8Entry methodName = input.pool.entryByIndex(data.u2(), Utf8Entry.class);
-      Utf8Entry methodType = input.pool.entryByIndex(data.u2(), Utf8Entry.class);
-      MethodValue method = new MethodValue(model, methodFlags, methodName, methodType);
-      method.attributes = readAttributes(method, data, true);
-      for (Attribute<?> attribute : method.attributes) if (attribute instanceof CodeModel) {
-        if (method.code != null) throw new IllegalArgumentException("Duplicate Code attribute");
-        method.code = (CodeModel) attribute;
-      }
+      MethodValue method = new MethodValue(model, data.u2(), data.u2(), data.u2());
+      method.table = memberTable(data);
       method.raw = Arrays.copyOfRange(retained, start, data.at);
       methods.add(method);
     }
     model.fields = immutable(fields);
     model.methods = immutable(methods);
-    model.attributes = readAttributes(model, data, false);
-    if (data.at != retained.length) throw new IllegalArgumentException("Trailing class-file bytes");
-    input.pool.freeze();
+    model.table = new AttributeTable(input, data.at);
+    input.pool.freeze(model.table::bootstrapPayload);
     return model;
   }
 
-  private static void bindBootstrapMethods(Input input, int bodyStart) {
-    Cursor data = new Cursor(input, bodyStart);
-    data.skip(6); // flags, this_class, super_class
-    data.skip(data.u2() * 2); // interfaces
-    for (int memberKind = 0; memberKind < 2; memberKind++) {
-      int count = data.u2();
-      for (int member = 0; member < count; member++) {
-        data.skip(6); // flags, name, descriptor
-        int attributes = data.u2();
-        for (int index = 0; index < attributes; index++) {
-          data.u2(); int length = data.length(); data.skip(length);
-        }
-      }
-    }
-    boolean seen = false;
+  private static AttributeTable memberTable(Cursor data) {
+    AttributeTable table = new AttributeTable(data.input, data.at);
     int count = data.u2();
-    for (int index = 0; index < count; index++) {
-      Utf8Entry name = input.pool.entryByIndex(data.u2(), Utf8Entry.class);
-      int length = data.length();
-      if ("BootstrapMethods".equals(name.stringValue())) {
-        if (seen) throw new IllegalArgumentException("Duplicate BootstrapMethods attribute");
-        seen = true; input.pool.bootstrapMethods(data.bytes(length));
-      } else data.skip(length);
+    for (int i = 0; i < count; i++) {
+      int index = data.u2();
+      data.skip(data.attributeLength(index));
     }
-    if (data.at != input.bytes.length) throw new IllegalArgumentException("Trailing class-file bytes");
+    return table;
+  }
+
+  private static final class AttributeTable {
+    final Input input;
+    final int offset;
+    private List<Attribute<?>> attributes;
+    private boolean reading;
+    AttributeTable(Input input, int offset) { this.input = input; this.offset = offset; }
+
+    List<Attribute<?>> get(AttributedElement owner) {
+      if (attributes == null) {
+        if (reading) throw new IllegalStateException("Recursive attribute inflation");
+        reading = true;
+        try {
+          attributes = readAttributes(owner, new Cursor(input, offset), owner instanceof MethodModel);
+        } finally { reading = false; }
+      }
+      return attributes;
+    }
+
+    // Dynamic constants can be requested by a mapper before class attributes
+    // are visited. Locate their table independently, without calling a mapper.
+    byte[] bootstrapPayload() {
+      Cursor data = new Cursor(input, offset);
+      int count = data.u2();
+      byte[] payload = null;
+      for (int index = 0; index < count; index++) {
+        int name = data.u2(), length = data.attributeLength(name);
+        if (input.pool.entryByIndex(name, Utf8Entry.class).equalsString("BootstrapMethods")) {
+          if (payload != null) throw new IllegalArgumentException("Duplicate BootstrapMethods attribute");
+          payload = data.bytes(length);
+        } else data.skip(length);
+      }
+      return payload;
+    }
   }
 
   private static List<Attribute<?>> readAttributes(AttributedElement owner, Cursor data, boolean method) {
@@ -152,8 +153,9 @@ public final class DoppioClassReader {
     boolean stackMapSeen = false;
     boolean bootstrapSeen = false;
     for (int index = 0; index < count; index++) {
-      Utf8Entry name = data.input.pool.entryByIndex(data.u2(), Utf8Entry.class);
-      int length = data.length();
+      int nameIndex = data.u2();
+      Utf8Entry name = data.input.pool.entryByIndex(nameIndex, Utf8Entry.class);
+      int length = data.attributeLength(nameIndex);
       int start = data.at;
       byte[] payload = data.bytes(length);
       if ("BootstrapMethods".equals(name.stringValue())) {
@@ -167,8 +169,7 @@ public final class DoppioClassReader {
         stackMapSeen = true;
         attributes.add(readStackMap((CodeValue) owner, name, payload));
       } else if ("SourceFile".equals(name.stringValue())) {
-        if (length != 2) throw new IllegalArgumentException("Invalid SourceFile length");
-        attributes.add(new SourceFileValue(name, data.input.pool.entryByIndex(u2(payload, 0), Utf8Entry.class), data.input.pool, payload));
+        attributes.add(new SourceFileValue(name, null, data.input.pool, payload));
       } else {
         Attribute<?> decoded = DoppioAttributes.read(owner, data.input, name, start, payload);
         attributes.add(decoded == null ? new RawAttribute(name, data.input.pool, payload) : decoded);
@@ -212,8 +213,17 @@ public final class DoppioClassReader {
     }
     result.handlers = immutable(handlers);
     result.attributes = readAttributes(result, data, false);
-    if (data.at != end) throw new IllegalArgumentException("Invalid Code attribute boundary");
+    result.wrongLength = data.at != end;
     return result;
+  }
+
+  static boolean wrongLength(Attribute<?> attribute) {
+    if (attribute instanceof CodeValue) return ((CodeValue) attribute).wrongLength;
+    if (attribute instanceof SourceFileValue) {
+      byte[] payload = ((SourceFileValue) attribute).payload;
+      return payload != null && payload.length != 2;
+    }
+    return false;
   }
 
   private static StackMapTableAttribute readStackMap(CodeValue code, Utf8Entry name, byte[] payload) {
@@ -798,7 +808,7 @@ public final class DoppioClassReader {
   }
   private static void require(byte[] bytes, int cursor, int length) {
     if (cursor < 0 || length < 0 || cursor > bytes.length || length > bytes.length - cursor)
-      throw new IllegalArgumentException("Truncated class-file data");
+      throw new IllegalArgumentException("Reading beyond classfile bounds");
   }
   private static int u2(byte[] bytes, int cursor) {
     require(bytes, cursor, 2); return (bytes[cursor] & 255) << 8 | bytes[cursor + 1] & 255;
@@ -820,10 +830,18 @@ public final class DoppioClassReader {
     }
     void check(int length) {
       if (length < 0 || at < 0 || at > end || length > end - at)
-        throw new IllegalArgumentException("Truncated attribute data");
+        throw new IllegalArgumentException("Reading beyond classfile bounds");
     }
     int u2() { check(2); int value = input.readU2(at); at += 2; return value; }
     void skip(int length) { check(length); at += length; }
+    int attributeLength(int nameIndex) {
+      check(4);
+      int length = input.readInt(at); at += 4;
+      if (length < 0 || length > end - at)
+        throw new IllegalArgumentException("attribute " +
+            input.pool.entryByIndex(nameIndex, Utf8Entry.class).stringValue() + " too big to handle");
+      return length;
+    }
     int length() {
       check(4);
       int value = input.readInt(at); at += 4;
@@ -853,7 +871,7 @@ public final class DoppioClassReader {
     }
     public Function<Utf8Entry, AttributeMapper<?>> customAttributes() { return customAttributes; }
     public int flags() { return model.flags.flagsMask(); }
-    public ClassEntry thisClassEntry() { return model.name; }
+    public ClassEntry thisClassEntry() { return model.thisClass(); }
     public Optional<ClassEntry> superclassEntry() { return model.superclass(); }
     public int classfileLength() { return bytes.length; }
     public PoolEntry entryByIndex(int index) { return pool.entryByIndex(index); }
@@ -905,79 +923,97 @@ public final class DoppioClassReader {
     final Input input;
     final int major, minor;
     final AccessFlags flags;
-    final ClassEntry name, superclass;
-    final List<ClassEntry> interfaces;
+    final int name, superclass, interfaceOffset, interfaceCount;
+    private List<ClassEntry> interfaces;
     List<FieldModel> fields = Collections.emptyList();
     List<MethodModel> methods = Collections.emptyList();
-    List<Attribute<?>> attributes = Collections.emptyList();
-    ClassValue(Input input, int major, int minor, int flags, ClassEntry name, ClassEntry superclass, List<ClassEntry> interfaces) {
+    AttributeTable table;
+    ClassValue(Input input, int major, int minor, int flags, int name, int superclass, int interfaceOffset, int interfaceCount) {
       this.input = input; this.major = major; this.minor = minor; this.flags = DoppioClassReader.flags(flags, AccessFlag.Location.CLASS);
-      this.name = name; this.superclass = superclass; this.interfaces = immutable(interfaces);
+      this.name = name; this.superclass = superclass; this.interfaceOffset = interfaceOffset; this.interfaceCount = interfaceCount;
     }
     public ConstantPool constantPool() { return input.pool; }
     public AccessFlags flags() { return flags; }
-    public ClassEntry thisClass() { return name; }
+    public ClassEntry thisClass() { return input.pool.entryByIndex(name, ClassEntry.class); }
     public int majorVersion() { return major; }
     public int minorVersion() { return minor; }
     public List<FieldModel> fields() { return fields; }
     public List<MethodModel> methods() { return methods; }
-    public Optional<ClassEntry> superclass() { return Optional.ofNullable(superclass); }
-    public List<ClassEntry> interfaces() { return interfaces; }
-    public List<Attribute<?>> attributes() { return attributes; }
+    public Optional<ClassEntry> superclass() {
+      return superclass == 0 ? Optional.empty() : Optional.of(input.pool.entryByIndex(superclass, ClassEntry.class));
+    }
+    public List<ClassEntry> interfaces() {
+      if (interfaces == null) {
+        List<ClassEntry> resolved = new ArrayList<>(interfaceCount);
+        for (int i = 0; i < interfaceCount; i++)
+          resolved.add(input.readEntry(interfaceOffset + i * 2, ClassEntry.class));
+        interfaces = immutable(resolved);
+      }
+      return interfaces;
+    }
+    public List<Attribute<?>> attributes() { return table.get(this); }
     public boolean isModuleInfo() {
-      if (!flags.has(AccessFlag.MODULE) || major < 53 || !"module-info".equals(name.asInternalName()) ||
-          superclass != null || !interfaces.isEmpty() || !fields.isEmpty() || !methods.isEmpty()) return false;
-      for (Attribute<?> attribute : attributes) if ("Module".equals(attribute.attributeName().stringValue())) return true;
+      if (!flags.has(AccessFlag.MODULE) || major < 53 || !"module-info".equals(thisClass().asInternalName()) ||
+          superclass != 0 || interfaceCount != 0 || !fields.isEmpty() || !methods.isEmpty()) return false;
+      for (Attribute<?> attribute : attributes()) if ("Module".equals(attribute.attributeName().stringValue())) return true;
       return false;
     }
     public void forEach(Consumer<? super ClassElement> consumer) {
       Objects.requireNonNull(consumer);
       consumer.accept(flags); consumer.accept(version(major, minor));
-      if (superclass != null) consumer.accept(Superclass.of(superclass));
-      consumer.accept(Interfaces.of(interfaces));
+      if (superclass != 0) consumer.accept(Superclass.of(superclass().get()));
+      consumer.accept(Interfaces.of(interfaces()));
       for (FieldModel field : fields) consumer.accept(field);
       for (MethodModel method : methods) consumer.accept(method);
-      for (Attribute<?> attribute : attributes) if (attribute instanceof ClassElement) consumer.accept((ClassElement) attribute);
+      for (Attribute<?> attribute : attributes()) if (attribute instanceof ClassElement) consumer.accept((ClassElement) attribute);
     }
   }
   private static final class FieldValue implements FieldModel {
     final ClassValue parent;
     final AccessFlags flags;
-    final Utf8Entry name, type;
+    final int name, type;
     byte[] raw;
-    List<Attribute<?>> attributes = Collections.emptyList();
-    FieldValue(ClassValue parent, int flags, Utf8Entry name, Utf8Entry type) {
+    AttributeTable table;
+    FieldValue(ClassValue parent, int flags, int name, int type) {
       this.parent = parent; this.flags = DoppioClassReader.flags(flags, AccessFlag.Location.FIELD); this.name = name; this.type = type;
     }
     public AccessFlags flags() { return flags; }
     public Optional<ClassModel> parent() { return Optional.of(parent); }
-    public Utf8Entry fieldName() { return name; }
-    public Utf8Entry fieldType() { return type; }
-    public List<Attribute<?>> attributes() { return attributes; }
+    public Utf8Entry fieldName() { return parent.input.pool.entryByIndex(name, Utf8Entry.class); }
+    public Utf8Entry fieldType() { return parent.input.pool.entryByIndex(type, Utf8Entry.class); }
+    public List<Attribute<?>> attributes() { return table.get(this); }
     public void forEach(Consumer<? super FieldElement> consumer) {
       Objects.requireNonNull(consumer); consumer.accept(flags);
-      for (Attribute<?> attribute : attributes) if (attribute instanceof FieldElement) consumer.accept((FieldElement) attribute);
+      for (Attribute<?> attribute : attributes()) if (attribute instanceof FieldElement) consumer.accept((FieldElement) attribute);
     }
   }
   private static final class MethodValue implements MethodModel {
     final ClassValue parent;
     final AccessFlags flags;
-    final Utf8Entry name, type;
+    final int name, type;
     byte[] raw;
-    CodeModel code;
-    List<Attribute<?>> attributes = Collections.emptyList();
-    MethodValue(ClassValue parent, int flags, Utf8Entry name, Utf8Entry type) {
+    AttributeTable table;
+    MethodValue(ClassValue parent, int flags, int name, int type) {
       this.parent = parent; this.flags = DoppioClassReader.flags(flags, AccessFlag.Location.METHOD); this.name = name; this.type = type;
     }
     public AccessFlags flags() { return flags; }
     public Optional<ClassModel> parent() { return Optional.of(parent); }
-    public Utf8Entry methodName() { return name; }
-    public Utf8Entry methodType() { return type; }
-    public Optional<CodeModel> code() { return Optional.ofNullable(code); }
-    public List<Attribute<?>> attributes() { return attributes; }
+    public Utf8Entry methodName() { return parent.input.pool.entryByIndex(name, Utf8Entry.class); }
+    public Utf8Entry methodType() { return parent.input.pool.entryByIndex(type, Utf8Entry.class); }
+    public Optional<CodeModel> code() {
+      for (Attribute<?> attribute : attributes()) if (attribute instanceof CodeModel) return Optional.of((CodeModel) attribute);
+      return Optional.empty();
+    }
+    public java.lang.constant.MethodTypeDesc methodTypeSymbol() {
+      String descriptor = methodType().stringValue();
+      if (descriptor.isEmpty()) throw new StringIndexOutOfBoundsException(0);
+      try { return java.lang.constant.MethodTypeDesc.ofDescriptor(descriptor); }
+      catch (IllegalArgumentException invalid) { throw new IllegalArgumentException("Bad method descriptor: " + descriptor, invalid); }
+    }
+    public List<Attribute<?>> attributes() { return table.get(this); }
     public void forEach(Consumer<? super MethodElement> consumer) {
       Objects.requireNonNull(consumer); consumer.accept(flags);
-      for (Attribute<?> attribute : attributes) if (attribute instanceof MethodElement) consumer.accept((MethodElement) attribute);
+      for (Attribute<?> attribute : attributes()) if (attribute instanceof MethodElement) consumer.accept((MethodElement) attribute);
     }
   }
   private static final class SourceFileValue implements SourceFileAttribute {
@@ -989,7 +1025,9 @@ public final class DoppioClassReader {
     }
     public Utf8Entry attributeName() { return name; }
     public AttributeMapper<SourceFileAttribute> attributeMapper() { return SOURCE_FILE_MAPPER; }
-    public Utf8Entry sourceFile() { return source; }
+    public Utf8Entry sourceFile() {
+      return source != null ? source : pool.entryByIndex(u2(payload, 0), Utf8Entry.class);
+    }
   }
   private static final class RawAttribute implements UnknownAttribute {
     final Utf8Entry name;
@@ -1065,6 +1103,7 @@ public final class DoppioClassReader {
     public int hashCode() { return target.hashCode(); }
   }
   private static final class CodeValue implements CodeAttribute {
+    boolean wrongLength;
     final MethodModel parent;
     final DoppioConstantPool pool;
     final Utf8Entry name;

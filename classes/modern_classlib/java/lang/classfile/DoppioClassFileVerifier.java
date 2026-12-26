@@ -50,8 +50,12 @@ final class DoppioClassFileVerifier {
     Objects.requireNonNull(resolver);
     List<VerifyError> errors = new ArrayList<>();
     try {
-      ClassDesc owner = model.thisClass().asSymbol();
-      if (!owner.isClassOrInterface()) return error("Invalid class name");
+      ClassEntry thisClass = model.thisClass();
+      String name = thisClass.asInternalName();
+      ClassDesc owner;
+      try { owner = thisClass.asSymbol(); }
+      catch (IllegalArgumentException invalid) { return error("Invalid class name: " + name); }
+      if (!owner.isClassOrInterface()) return error("Invalid class name: " + name);
       errors.addAll(DoppioClassFileParserVerifier.verify(model));
       // Native parser verification traverses Code before its bytecode verifier.
       // This inflates only the configured debug/line families, while raw tables
@@ -89,10 +93,10 @@ final class DoppioClassFileVerifier {
     int flags = method.flags().flagsMask();
     MethodTypeDesc type = method.methodTypeSymbol();
     String name = method.methodName().stringValue();
-    if ("<init>".equals(name) && ((flags & ClassFile.ACC_STATIC) != 0 || !"V".equals(type.returnType().descriptorString())))
+    if ("<init>".equals(name) && !"V".equals(type.returnType().descriptorString()))
       throw new VerifyError("Invalid constructor signature");
     boolean noCode = (flags & (ClassFile.ACC_NATIVE | ClassFile.ACC_ABSTRACT)) != 0;
-    if (noCode != !method.code().isPresent()) throw new VerifyError("Invalid Code presence");
+    if (noCode != !method.code().isPresent()) throw new VerifyError("Missing Code attribute");
     if (noCode) return;
     CodeModel code = method.code().get();
     if (!(code instanceof CodeAttribute)) throw new UnsupportedOperationException("Unbound Code verification");

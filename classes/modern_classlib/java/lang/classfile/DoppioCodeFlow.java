@@ -228,7 +228,7 @@ final class DoppioCodeFlow {
       if (requireStackMaps) for (int destination : frameTargets)
         if (declared == null || !declared.containsKey(destination)) throw new VerifyError("Missing stack-map frame at branch/handler target");
       initial = new State(this);
-      boolean constructor = "<init>".equals(name);
+      boolean constructor = (flags & ClassFile.ACC_STATIC) == 0 && "<init>".equals(name);
       initial.thisInitialized = !constructor || "Ljava/lang/Object;".equals(owner.descriptorString()) && superclass == null;
       int slot = 0;
       if ((flags & ClassFile.ACC_STATIC) == 0) {
@@ -504,8 +504,9 @@ final class DoppioCodeFlow {
           String descriptor = type.returnType().descriptorString(); char kind = "IJFDAV".charAt(opcode - 172);
           if (kind == 'V') { if (!"V".equals(descriptor)) throw new VerifyError("Void return in value method"); }
           else {
+            Value result = state.pop(kind);
             if ("V".equals(descriptor) || value(descriptor).kind != kind) throw new VerifyError("Return opcode does not match method descriptor");
-            assign(state.pop(kind), descriptor);
+            assign(result, descriptor);
           }
           if (!state.thisInitialized) throw new VerifyError("Constructor returns before initialization");
           break;

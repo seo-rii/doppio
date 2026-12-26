@@ -37,6 +37,7 @@ public final class DoppioConstantPool implements ConstantPoolBuilder {
   private final List<BootstrapMethodEntry> bootstraps = new ArrayList<BootstrapMethodEntry>();
   private boolean bootstrapPayloadRead;
   private boolean frozen;
+  private java.util.function.Supplier<byte[]> bootstrapSource;
 
   public DoppioConstantPool() { this(null); }
   private DoppioConstantPool(ConstantPool directSource) {
@@ -56,7 +57,7 @@ public final class DoppioConstantPool implements ConstantPoolBuilder {
     int at = cursor[0];
     require(bytes, at, 2);
     int count = u2(bytes, at); at += 2;
-    if (count == 0) throw new IllegalArgumentException("Empty constant-pool count");
+    if (count == 0) throw new IllegalArgumentException("Reading beyond classfile bounds");
     DoppioConstantPool pool = new DoppioConstantPool();
     for (int index = 1; index < count; index++) {
       int start = at;
@@ -71,7 +72,7 @@ public final class DoppioConstantPool implements ConstantPoolBuilder {
           try {
             DataInputStream input = new DataInputStream(new ByteArrayInputStream(bytes, at, length + 2));
             value = input.readUTF();
-          } catch (IOException malformed) { throw new IllegalArgumentException("Malformed modified UTF-8", malformed); }
+          } catch (IOException malformed) { value = malformed; }
           at += 2 + length; break;
         }
         case 3: case 4:
@@ -93,13 +94,12 @@ public final class DoppioConstantPool implements ConstantPoolBuilder {
           require(bytes, at, 4); first = u2(bytes, at); second = u2(bytes, at + 2); at += 4; break;
         case 15:
           require(bytes, at, 3); first = bytes[at] & 255; second = u2(bytes, at + 1); at += 3; break;
-        default: throw new IllegalArgumentException("Unknown constant-pool tag " + tag);
+        default: throw new ConstantPoolException("Bad tag (" + tag + ") at index (" + index + ") position (" + at + ")");
       }
       pool.append(tag, first, second, value, Arrays.copyOfRange(bytes, start, at), false);
       if (tag == 5 || tag == 6) index++;
     }
     if (pool.size() != count) throw new IllegalArgumentException("Invalid constant-pool slot count");
-    pool.validateReferences();
     cursor[0] = at;
     return pool;
   }
@@ -109,6 +109,7 @@ public final class DoppioConstantPool implements ConstantPoolBuilder {
     if (!(source instanceof DoppioConstantPool))
       throw new IllegalArgumentException("A retained source pool is required for direct copy");
     DoppioConstantPool original = (DoppioConstantPool) source;
+    original.ensureBootstraps();
     DoppioConstantPool copy = new DoppioConstantPool(original);
     for (Entry entry : original.entries) if (entry != null) {
       if (entry.tag == 19 || entry.tag == 20) {
@@ -132,7 +133,20 @@ public final class DoppioConstantPool implements ConstantPoolBuilder {
     return copy;
   }
 
-  public void freeze() { validateBootstrapReferences(); frozen = true; }
+  /** Defer the class attribute scan until bootstrap entries are requested. */
+  public void freeze(java.util.function.Supplier<byte[]> source) {
+    if (frozen) throw new IllegalStateException("The parsed pool is immutable");
+    bootstrapSource = Objects.requireNonNull(source);
+    frozen = true;
+  }
+
+  private void ensureBootstraps() {
+    if (bootstrapSource != null) {
+      byte[] payload = bootstrapSource.get();
+      if (payload != null) bootstrapMethods(payload);
+      bootstrapSource = null;
+    }
+  }
   public boolean canWriteDirect(ConstantPool source) {
     Objects.requireNonNull(source);
     if (temporary) return false;
@@ -140,28 +154,35 @@ public final class DoppioConstantPool implements ConstantPoolBuilder {
     return source == this || source == directSource;
   }
   public int size() { if (temporary) throw new UnsupportedOperationException(); return entries.size(); }
-  public PoolEntry entryByIndex(int index) {
+  private Entry rawEntry(int index) {
     if (temporary) throw new UnsupportedOperationException();
     if (index <= 0 || index >= entries.size() || entries.get(index) == null)
-      throw new ConstantPoolException("Unusable constant-pool index " + index);
+      throw new ConstantPoolException("Bad CP index: " + index);
     return entries.get(index);
   }
+  public PoolEntry entryByIndex(int index) {
+    Entry value = rawEntry(index);
+    validateReference(value);
+    return value;
+  }
   public <T extends PoolEntry> T entryByIndex(int index, Class<T> type) {
-    if (temporary) throw new UnsupportedOperationException();
     Objects.requireNonNull(type);
-    PoolEntry value = entryByIndex(index);
+    Entry value = rawEntry(index);
+    // Check the tag before following a reference. A malformed self-reference
+    // must not recurse through the same entry.
     if (!type.isInstance(value)) throw new ConstantPoolException("Wrong constant-pool entry type at " + index);
+    validateReference(value);
     return type.cast(value);
   }
-  public int bootstrapMethodCount() { if (temporary) throw new UnsupportedOperationException(); return bootstraps.size(); }
+  public int bootstrapMethodCount() { if (temporary) throw new UnsupportedOperationException(); ensureBootstraps(); return bootstraps.size(); }
   public BootstrapMethodEntry bootstrapMethodEntry(int index) {
     if (temporary) throw new UnsupportedOperationException();
+    ensureBootstraps();
     if (index < 0 || index >= bootstraps.size()) throw new ConstantPoolException("Invalid bootstrap index " + index);
     return bootstraps.get(index);
   }
 
-  public void bootstrapMethods(byte[] payload) {
-    if (frozen) throw new IllegalStateException("The parsed pool is immutable");
+  private void bootstrapMethods(byte[] payload) {
     if (bootstrapPayloadRead || !bootstraps.isEmpty()) throw new IllegalArgumentException("Duplicate BootstrapMethods attribute");
     Objects.requireNonNull(payload);
     require(payload, 0, 2);
@@ -189,6 +210,7 @@ public final class DoppioConstantPool implements ConstantPoolBuilder {
 
   /** Selected finite bootstrap graphs are checked without resolving a bootstrap or loading a class. */
   public void validateBootstrapReferences() {
+    ensureBootstraps();
     IdentityHashMap<PoolEntry, Boolean> active = new IdentityHashMap<PoolEntry, Boolean>();
     IdentityHashMap<PoolEntry, Boolean> complete = new IdentityHashMap<PoolEntry, Boolean>();
     for (Entry entry : entries) if (entry instanceof DynamicConstantPoolEntry) {
@@ -494,6 +516,9 @@ public final class DoppioConstantPool implements ConstantPoolBuilder {
     Entry entry = createEntry(tag, index, first, second, value, raw);
     entries.add(entry);
     if (entry.width() == 2) entries.add(null);
+    // Retain malformed UTF bytes without interning an invalid symbol. The
+    // failure belongs to the string accessor, not the framing pass.
+    if (value instanceof IOException) return entry;
     String key = key(tag, first, second, value);
     if (!interned.containsKey(key)) interned.put(key, entry);
     return entry;
@@ -547,8 +572,9 @@ public final class DoppioConstantPool implements ConstantPoolBuilder {
     } catch (IOException invalid) { throw new IllegalArgumentException("Invalid encoded constant", invalid); }
   }
 
-  private void validateReferences() {
-    for (Entry entry : entries) if (entry != null) switch (entry.tag) {
+  private void validateReference(Entry entry) {
+    if (entry.checked) return;
+    switch (entry.tag) {
       case 7: case 8: case 16: case 19: case 20:
         entryByIndex(entry.first, Utf8Entry.class); break;
       case 9: case 10: case 11:
@@ -565,10 +591,11 @@ public final class DoppioConstantPool implements ConstantPoolBuilder {
       case 17: case 18: entryByIndex(entry.second, NameAndTypeEntry.class); break;
       default: break;
     }
+    entry.checked = true;
   }
   private static void require(byte[] bytes, int cursor, int length) {
     if (cursor < 0 || length < 0 || cursor > bytes.length || length > bytes.length - cursor)
-      throw new IllegalArgumentException("Truncated constant pool");
+      throw new IllegalArgumentException("Reading beyond classfile bounds");
   }
   private static int u2(byte[] bytes, int cursor) {
     require(bytes, cursor, 2); return (bytes[cursor] & 255) << 8 | bytes[cursor + 1] & 255;
@@ -585,6 +612,7 @@ public final class DoppioConstantPool implements ConstantPoolBuilder {
     final Object value;
     final byte[] raw;
     PoolEntry firstReference, secondReference;
+    boolean checked;
     Entry(DoppioConstantPool pool, int index, int tag, int first, int second, Object value, byte[] raw) {
       this.pool = pool; this.index = index; this.tag = tag; this.first = first; this.second = second; this.value = value; this.raw = raw;
     }
@@ -601,7 +629,11 @@ public final class DoppioConstantPool implements ConstantPoolBuilder {
   }
   private static final class Utf extends Entry implements Utf8Entry {
     Utf(DoppioConstantPool p, int i, int t, int a, int b, Object v, byte[] r) { super(p, i, t, a, b, v, r); }
-    public String stringValue() { return (String) value; }
+    public String stringValue() {
+      if (value instanceof IOException)
+        throw new ConstantPoolException("malformed modified UTF8 at index " + index, (IOException) value);
+      return (String) value;
+    }
     public boolean equalsString(String value) { return stringValue().equals(value); }
     public boolean isFieldType(ClassDesc type) { return stringValue().equals(Objects.requireNonNull(type).descriptorString()); }
     public boolean isMethodType(MethodTypeDesc type) { return stringValue().equals(Objects.requireNonNull(type).descriptorString()); }
