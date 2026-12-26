@@ -53,6 +53,7 @@ const exactClasses = [
 ];
 const expectedFrames = new Map([
   ['java/lang/Thread.setDaemon', [19]],
+  ['java/lang/ref/Reference.refersTo', [10]],
   ['java/lang/reflect/Executable.getAnnotatedReceiverType', [12]],
   ['java/lang/reflect/Constructor.getAnnotatedReceiverType', [16, 27, 39]],
   ['java/lang/reflect/Executable.parameterize', [24, 31, 38, 60]],
@@ -67,6 +68,7 @@ const expectedFrames = new Map([
   ['java/lang/invoke/MethodHandleImpl.checkSpreadArgument', [9, 31, 34, 45, 68]]
 ]);
 let inventory;
+let referenceOverlay;
 const filterArgumentsDescriptor = '(Ljava/lang/invoke/MethodHandle;I[Ljava/lang/invoke/MethodHandle;)Ljava/lang/invoke/MethodHandle;';
 let filterArgumentsOverlay;
 let stockFilterArgument;
@@ -124,6 +126,9 @@ before(async () => {
     const beforeLayout = readStructureLayout(original);
     const afterLayout = readStructureLayout(overlaid);
     const cls = new ReferenceClassData(overlaid, null, new ClassLoader(null));
+    if (className === 'java/lang/ref/Reference') {
+      referenceOverlay = {beforeLayout, afterLayout, original, overlaid};
+    }
     if (className === 'java/util/concurrent/ExecutorService') {
       assert.equal(afterLayout.interfaceCount, 2);
       assert.deepEqual([0, 1].map(i => {
@@ -264,10 +269,10 @@ const lifecycleMethods = [
 const lifecycle = (owner, name, descriptor) => lifecycleMethods.some(([cls, method, desc]) =>
   cls === owner && method === name && desc === descriptor);
 
-test('D2 adds nine verified lifecycle bodies while preserving C6 and earlier overlays', () => {
+test('D4 adds two reference bodies while preserving all 150 D2 and earlier overlay bodies', () => {
   assert.equal(inventory.selected.length, 41);
-  assert.equal(inventory.generated.length, 150);
-  assert.equal(inventory.unchanged, 1483);
+  assert.equal(inventory.generated.length, 152);
+  assert.equal(inventory.unchanged, 1482);
   assert.equal(inventory.generated.filter(entry => isNominalConstantDelegate(entry.className, entry.member.name)).length, 3);
   assert.equal(nominalDescriptorAliases.length, 1, 'Only the held-type descriptor native redirects a stock MethodType method');
   assert.equal(inventory.generated.filter(entry => isHiddenClassDelegate(entry.className, entry.member.name)).length, 15);
@@ -276,7 +281,12 @@ test('D2 adds nine verified lifecycle bodies while preserving C6 and earlier ove
   const identity = inventory.generated.map(({className, member, bytes}) =>
     [className, member.name, member.descriptor, member.flags, member.code.maxStack, member.code.maxLocals,
       bytes.toString('hex')]);
-  const priorIdentity = identity.filter(([className, name, descriptor]) =>
+  const d2Identity = identity.filter(([className, name, descriptor]) => !(className === 'java/lang/ref/Reference' &&
+    (name === 'refersTo' && descriptor === '(Ljava/lang/Object;)Z' || name === 'enqueue' && descriptor === '()Z')));
+  assert.equal(d2Identity.length, 150);
+  assert.equal(createHash('sha256').update(JSON.stringify(d2Identity)).digest('hex'),
+    '4988c84aa1c2cbab43ceba499970c6974d0cd90581e7871cfe9fd18f0fcee4ef');
+  const priorIdentity = d2Identity.filter(([className, name, descriptor]) =>
     !lifecycle(className, name, descriptor) &&
     !isNominalConstantDelegate(className, name) &&
     !isHiddenClassDelegate(className, name) &&
@@ -301,6 +311,49 @@ test('D2 adds nine verified lifecycle bodies while preserving C6 and earlier ove
   for (const name of ['java/lang/Object', 'java/lang/reflect/AnnotatedElement', 'java/lang/reflect/Type']) {
     const original = execFileSync('unzip', ['-p', rtJar, name + '.class'], {timeout: 10000});
     assert.deepEqual(applyModernBootstrapOverlays('L' + name + ';', original), original);
+  }
+});
+
+test('Reference.refersTo compares referent identity and enqueue clears before the complete stock queue operation', () => {
+  const {beforeLayout, afterLayout, original, overlaid} = referenceOverlay;
+  const entries = inventory.generated.filter(e => e.className === 'java/lang/ref/Reference');
+  const lookup = entries.find(e => e.member.name === 'refersTo');
+  const enqueue = entries.find(e => e.member.name === 'enqueue');
+  const ref = lookup.member;
+  assert.equal(ref.flags, 0x0011);
+  assert.equal(ref.descriptor, '(Ljava/lang/Object;)Z');
+  assert.deepEqual(ref.attributes.entries.map(a => a.name), ['Code', 'Signature']);
+  const signature = ref.attributes.entries[1];
+  assert.equal(signature.length, 2);
+  assert.equal(afterLayout.pool[overlaid.readUInt16BE(signature.body)].value, '(TT;)Z');
+  assert.deepEqual([ref.code.maxStack, ref.code.maxLocals, ref.code.handlerCount], [2, 2, 0]);
+  assert.deepEqual(ref.code.attributes.entries.map(a => a.name), ['StackMapTable']);
+  const decoded = decodeMethodCode(lookup.input);
+  assert.deepEqual(decoded.instructions.map(i => i.opcode), [0x2a, 0xb4, 0x2b, 0xa6, 0x04, 0xac, 0x03, 0xac]);
+  assert.deepEqual(decoded.instructions[3].branchTargets, [10]);
+  const field = lookup.input.constantPool.get(decoded.instructions[1].cpIndex);
+  assert.equal(field.classInfo.name, 'Ljava/lang/ref/Reference;');
+  assert.equal(field.nameAndTypeInfo.name, 'referent');
+  assert.equal(field.nameAndTypeInfo.descriptor, 'Ljava/lang/Object;');
+  assert.equal(enqueue.member.flags, 1);
+  assert.equal(enqueue.member.descriptor, '()Z');
+  const {maxStack, maxLocals, handlerCount} = enqueue.member.code;
+  assert.deepEqual([maxStack, maxLocals, handlerCount], [2, 1, 0]);
+  const operation = decodeMethodCode(enqueue.input).instructions;
+  assert.deepEqual(operation.map(i => i.opcode), [0x2a, 0x01, 0xb5, 0x2a, 0xb4, 0x2a, 0xb6, 0xac]);
+  assert.equal(operation[2].cpIndex, decoded.instructions[1].cpIndex);
+  const queue = enqueue.input.constantPool.get(operation[6].cpIndex);
+  assert.equal(queue.classInfo.name, 'Ljava/lang/ref/ReferenceQueue;');
+  assert.equal(queue.nameAndTypeInfo.name, 'enqueue');
+  assert.equal(queue.nameAndTypeInfo.descriptor, '(Ljava/lang/ref/Reference;)Z');
+  for (const old of beforeLayout.methods.entries) {
+    if (old.name === 'enqueue') {
+      const start = old.code.instructionsOffset;
+      assert.deepEqual(enqueue.bytes.subarray(5), original.subarray(start, start + old.code.codeLength));
+    } else {
+      const next = afterLayout.methods.entries.find(m => m.name === old.name && m.descriptor === old.descriptor);
+      assert.deepEqual(overlaid.subarray(next.start, next.end), original.subarray(old.start, old.end));
+    }
   }
 });
 
@@ -531,7 +584,7 @@ test('the package-private stock filterArgument helper and all its metadata remai
     entry.member.name === 'filterArgument'), 'stock helper is not redirected or regenerated');
 });
 
-test('thirteen branchful overlays declare all 49 full frames at exact instruction boundaries', () => {
+test('fourteen branchful overlays declare all 50 full frames at exact instruction boundaries', () => {
   const found = new Map();
   let frameCount = 0;
   for (const entry of inventory.generated) {
@@ -548,7 +601,7 @@ test('thirteen branchful overlays declare all 49 full frames at exact instructio
     }
   }
   assert.deepEqual(found, expectedFrames);
-  assert.equal(frameCount, 49);
+  assert.equal(frameCount, 50);
 });
 
 test('removing overlay frames is rejected for every branchful bootstrap method', () => {
@@ -563,7 +616,7 @@ test('removing overlay frames is rejected for every branchful bootstrap method',
       className + '.' + member.name);
     rejected++;
   }
-  assert.equal(rejected, 13, 'bootstrap identity must not exempt missing frames');
+  assert.equal(rejected, 14, 'bootstrap identity must not exempt missing frames');
 });
 
 function verifyAll(entries) {
@@ -586,12 +639,12 @@ test('every generated overlay body passes pure decoding and type checking withou
   const {failures, obligations} = verifyAll(inventory.generated);
   assert.deepEqual(failures, []);
   assert.ok(obligations > 0, 'symbolic obligations are retained, not bypassed or claimed discharged');
-  t.diagnostic('150 generated methods checked; ' + obligations + ' metadata obligations remain for linking');
+  t.diagnostic('152 generated methods checked; ' + obligations + ' metadata obligations remain for linking');
 });
 
 test('all original and generated Code methods in transformed bootstrap classes pass pure verification', t => {
-  assert.equal(inventory.all.length, 1633);
+  assert.equal(inventory.all.length, 1634);
   const {failures, obligations} = verifyAll(inventory.all);
   assert.deepEqual(failures, []);
-  t.diagnostic('1633 methods checked; ' + obligations + ' metadata obligations remain for linking');
+  t.diagnostic('1634 methods checked; ' + obligations + ' metadata obligations remain for linking');
 });

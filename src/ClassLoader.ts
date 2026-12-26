@@ -4156,6 +4156,53 @@ function addThreadLifecycleOverlays(data: Buffer, typeStr: string): Buffer {
     codeName, 2, 2, daemonBody, undefined, undefined, [daemonFrame]) : updated;
 }
 
+/** Deterministic Reference operations on the retained Java 8 layout. Read
+ * and clear the field itself: PhantomReference.get() always returns null
+ * and user overrides of get() or clear() must not intercept these paths. */
+function addReferenceIdentityOverlay(data: Buffer): Buffer {
+  const names: {[index: number]: string} = {}, cp = constantPoolEnd(data, names);
+  const table = methodsInfo(data, cp.offset);
+  function stockCode(name: string, descriptor: string): Buffer {
+    for (let i = 0, offset = table.countOffset + 2; i < table.count; i++) {
+      const end = skipMember(data, offset);
+      if (names[data.readUInt16BE(offset + 2)] === name && names[data.readUInt16BE(offset + 4)] === descriptor) {
+        for (let at = offset + 8; at < end; at += 6 + data.readUInt32BE(at + 2)) {
+          if (names[data.readUInt16BE(at)] !== 'Code') continue;
+          const start = at + 14, limit = start + data.readUInt32BE(at + 10);
+          if (limit + 2 > end || data.readUInt16BE(limit) !== 0) break;
+          return data.slice(start, limit);
+        }
+      }
+      offset = end;
+    }
+    throw new Error('Missing stock Reference.' + name + descriptor + ' body without handlers');
+  }
+  const clear = stockCode('clear', '()V'), enqueue = stockCode('enqueue', '()Z');
+  if (clear.length !== 6 || clear[0] !== 0x2a || clear[1] !== 0x01 || clear[2] !== 0xb5 || clear[5] !== 0xb1 ||
+      enqueue.length !== 9 || enqueue[0] !== 0x2a || enqueue[1] !== 0xb4 || enqueue[4] !== 0x2a ||
+      enqueue[5] !== 0xb6 || enqueue[8] !== 0xac) {
+    throw new Error('Unexpected stock Reference.clear or Reference.enqueue bytecode');
+  }
+  const extra = Buffer.concat(['Code', 'refersTo', '(Ljava/lang/Object;)Z', 'StackMapTable',
+    'Signature', '(TT;)Z'].map(utf8Constant));
+  // aload_0, getfield referent, aload_1, if_acmpne false, true return, false return
+  const code = Buffer.concat([Buffer.from([0x2a, 0xb4]), clear.slice(3, 5),
+    Buffer.from([0x2b, 0xa6, 0, 5, 0x04, 0xac, 0x03, 0xac])]);
+  const frame = fullFrameStackMapTable(cp.count + 3, [{pc: 10, locals: [
+    stackMapObject(data.readUInt16BE(cp.offset + 2)), stackMapObject(data.readUInt16BE(cp.offset + 4))
+  ]}]);
+  const refersTo = Buffer.concat([u2(0x0011), u2(cp.count + 1), u2(cp.count + 2), u2(2),
+    u2(cp.count), u4(12 + code.length + frame.length), u2(2), u2(2), u4(code.length), code, u2(0), u2(1), frame,
+    u2(cp.count + 4), u4(2), u2(cp.count + 5)]);
+  const updated = Buffer.concat([data.slice(0, 8), u2(cp.count + 6), data.slice(10, cp.offset), extra,
+    data.slice(cp.offset, table.countOffset), u2(table.count + 1),
+    data.slice(table.countOffset + 2, table.endOffset), refersTo, data.slice(table.endOffset)]);
+  // Publish the clear even if the reference has no queue or has already
+  // been enqueued. The stock queue still decides insertion and notification.
+  return replaceMethodCode(updated, cp.offset + extra.length, 'enqueue', '()Z', cp.count, 2, 1,
+    Buffer.concat([clear.slice(0, 5), enqueue]));
+}
+
 export function applyModernBootstrapOverlays(typeStr: string, data: Buffer): Buffer {
   if (typeStr === 'Ljava/lang/Thread;') {
     data = addStaticNoopModernOverlay(data, 'onSpinWait', '()V', 0,
@@ -4168,6 +4215,7 @@ export function applyModernBootstrapOverlays(typeStr: string, data: Buffer): Buf
   if (typeStr === 'Ljava/lang/ref/Reference;') {
     data = addStaticNoopModernOverlay(data, 'reachabilityFence', '(Ljava/lang/Object;)V', 1,
       'Ljdk/internal/vm/annotation/ForceInline;');
+    data = addReferenceIdentityOverlay(data);
   }
   if (typeStr === 'Ljava/lang/Class;') {
     data = addJavaLangClassModernOverlays(data);
