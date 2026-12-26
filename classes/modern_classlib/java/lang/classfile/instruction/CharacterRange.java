@@ -1,9 +1,10 @@
 package java.lang.classfile.instruction;
 
+import jdk.internal.doppio.classfile.DoppioDebugInstructions;
 import java.lang.classfile.Label;
 import java.lang.classfile.PseudoInstruction;
 
-public interface CharacterRange extends PseudoInstruction {
+public sealed interface CharacterRange extends PseudoInstruction permits DoppioDebugInstructions.RangeValue {
   int FLAG_STATEMENT = 1;
   int FLAG_BLOCK = 2;
   int FLAG_ASSIGNMENT = 4;

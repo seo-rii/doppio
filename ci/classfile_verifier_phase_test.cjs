@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),cp=require('node:child_process'),crypto=require('node:crypto'),
   fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {before,after,test}=require('node:test');
-const {compileClassFileMetadata,runClassFileMetadataGuest}=require('./compile_classfile_metadata.cjs');
+const {facadeFile, compileClassFileMetadata,runClassFileMetadataGuest}=require('./compile_classfile_metadata.cjs');
 const root=path.resolve(__dirname,'..'),prefix='java/lang/classfile',sha=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
 let temporary,output,readStructureLayout,decodeCoreCode;
 // Fixed from the completed pinned-SDK native65 oracle; its original62 prefix is unchanged.
@@ -88,8 +88,8 @@ before(async()=>{
 });
 after(()=>{if(temporary)fs.rmSync(temporary,{recursive:true,force:true});});
 function unit(name) {
-  const bytes=fs.readFileSync(path.join(output,prefix,name+'.class'));
-  assert.equal(bytes.readUInt16BE(6),53,'Natural source9/release9 phase implementation, never a changed SDK header');
+  const bytes=fs.readFileSync(facadeFile(output, name, prefix));
+  assert.equal(bytes.readUInt16BE(6),61,'Natural Java 17 phase implementation, never a changed SDK header');
   return {bytes,layout:readStructureLayout(bytes)};
 }
 function body(value,name,descriptor) {
@@ -103,9 +103,9 @@ test('compiled phase helper precedes configured traversal while ordinary verific
   const parserBody=body(parser,'verify','(Ljava/lang/classfile/ClassModel;)Ljava/util/List;');
   assert.ok(parserBody.some(instruction=>instruction.name.startsWith('invoke')),'Actual structural-parser Java body');
   const modelBody=body(verifier,'verify','(Ljava/lang/classfile/ClassModel;Ljava/lang/classfile/ClassHierarchyResolver;)Ljava/util/List;');
-  const parserCall=modelBody.findIndex(instruction=>instruction.cp?.owner==='java.lang.classfile.DoppioClassFileParserVerifier'&&
+  const parserCall=modelBody.findIndex(instruction=>instruction.cp?.owner==='jdk.internal.doppio.classfile.DoppioClassFileParserVerifier'&&
     instruction.cp.name==='verify'&&instruction.cp.descriptor==='(Ljava/lang/classfile/ClassModel;)Ljava/util/List;');
-  const traversal=modelBody.findIndex(instruction=>instruction.cp?.owner==='java.lang.classfile.DoppioClassReader'&&instruction.cp.name==='forEachForVerification');
+  const traversal=modelBody.findIndex(instruction=>instruction.cp?.owner==='jdk.internal.doppio.classfile.DoppioClassReader'&&instruction.cp.name==='forEachForVerification');
   assert.ok(parserCall>=0&&traversal>parserCall,'Structural collection happens before configured Code traversal and bytecode selection');
   const ordinary=body(verifier,'verifyMethod','(Ljava/lang/classfile/ClassModel;Ljava/lang/classfile/MethodModel;Ljava/lang/classfile/ClassHierarchyResolver;)V');
   const lvtMapper=ordinary.findIndex(instruction=>instruction.cp?.owner==='java.lang.classfile.Attributes'&&instruction.cp.name==='localVariableTable');
@@ -113,35 +113,35 @@ test('compiled phase helper precedes configured traversal while ordinary verific
   const frameEntries=ordinary.findIndex(instruction=>instruction.cp?.owner==='java.lang.classfile.attribute.StackMapTableAttribute'&&
     instruction.cp.name==='entries'&&instruction.cp.descriptor==='()Ljava/util/List;');
   const discontinued=ordinary.map((instruction,index)=>({instruction,index})).filter(({instruction})=>
-    instruction.cp?.owner==='java.lang.classfile.DoppioClassReader'&&instruction.cp.name==='hasDiscontinuedForVerification'&&
+    instruction.cp?.owner==='jdk.internal.doppio.classfile.DoppioClassReader'&&instruction.cp.name==='hasDiscontinuedForVerification'&&
     instruction.cp.descriptor==='(Ljava/lang/classfile/CodeModel;)Z');
-  const flow=ordinary.findIndex(instruction=>instruction.cp?.owner==='java.lang.classfile.DoppioCodeFlow'&&instruction.cp.name==='analyzeForVerification');
+  const flow=ordinary.findIndex(instruction=>instruction.cp?.owner==='jdk.internal.doppio.classfile.DoppioCodeFlow'&&instruction.cp.name==='analyzeForVerification');
   assert.equal(discontinued.length,1,'One held discontinued marker query in the actual three-argument verifier method');
   assert.ok(lvtMapper>=0&&firstLvt>lvtMapper&&frameEntries>firstLvt&&discontinued[0].index>frameEntries&&flow>discontinued[0].index,
     'First LVT and StackMap entries precede discontinued rejection, which precedes verification-purpose flow');
-  assert.ok(!ordinary.some(instruction=>instruction.cp?.owner==='java.lang.classfile.DoppioClassReader'&&instruction.cp.name==='forEachForVerification'),
+  assert.ok(!ordinary.some(instruction=>instruction.cp?.owner==='jdk.internal.doppio.classfile.DoppioClassReader'&&instruction.cp.name==='forEachForVerification'),
     'Ordinary method verification never repeats the primary configured traversal');
   const marker=body(reader,'hasDiscontinuedForVerification','(Ljava/lang/classfile/CodeModel;)Z');
   assert.deepEqual(marker.filter(instruction=>instruction.name==='getfield').map(instruction=>
     [instruction.cp.owner,instruction.cp.name,instruction.cp.descriptor]),[
-      ['java.lang.classfile.DoppioClassReader$CodeValue','instructionsDecoded','Z'],
-      ['java.lang.classfile.DoppioClassReader$CodeValue','hasDiscontinuedInstructions','Z']
+      ['jdk.internal.doppio.classfile.DoppioClassReader$CodeValue','instructionsDecoded','Z'],
+      ['jdk.internal.doppio.classfile.DoppioClassReader$CodeValue','hasDiscontinuedInstructions','Z']
     ],'Reader getter checks completed required traversal, then reads its exact held opcode marker');
   assert.ok(!marker.some(instruction=>instruction.cp?.name==='instructions'||/^(?:iaload|baload|aaload)$/.test(instruction.name)),
     'Held marker getter has neither instruction factories nor a repeated raw-byte scan');
-  const decoding=body(reader,'instructions','(Ljava/lang/classfile/DoppioClassReader$CodeValue;Z)Ljava/util/List;');
+  const decoding=body(reader,'instructions','(Ljdk/internal/doppio/classfile/DoppioClassReader$CodeValue;Z)Ljava/util/List;');
   const writes=decoding.map((instruction,index)=>({instruction,index})).filter(({instruction})=>instruction.name==='putfield'&&
-    instruction.cp.owner==='java.lang.classfile.DoppioClassReader$CodeValue'&&instruction.cp.name==='hasDiscontinuedInstructions'&&instruction.cp.descriptor==='Z');
+    instruction.cp.owner==='jdk.internal.doppio.classfile.DoppioClassReader$CodeValue'&&instruction.cp.name==='hasDiscontinuedInstructions'&&instruction.cp.descriptor==='Z');
   assert.equal(writes.length,2,'Existing required instruction modeling records only its JSR and RET kinds');
   for(const {index}of writes)assert.equal(decoding[index-1].name,'iconst_1','Discontinued kind records a true marker');
   const jsrFactory=decoding.findIndex(instruction=>instruction.cp?.owner==='java.lang.classfile.instruction.DiscontinuedInstruction$JsrInstruction'&&instruction.cp.name==='of');
   const retFactory=decoding.findIndex(instruction=>instruction.cp?.owner==='java.lang.classfile.instruction.DiscontinuedInstruction$RetInstruction'&&instruction.cp.name==='of');
   assert.ok(writes[0].index<jsrFactory&&jsrFactory<writes[1].index&&writes[1].index<retFactory,
     'Held opcode markers are bound to the actual existing JSR/RET modeling branches');
-  const immutable=decoding.findIndex(instruction=>instruction.cp?.owner==='java.lang.classfile.DoppioClassReader'&&
+  const immutable=decoding.findIndex(instruction=>instruction.cp?.owner==='jdk.internal.doppio.classfile.DoppioClassReader'&&
     instruction.cp.name==='immutable'&&instruction.cp.descriptor==='(Ljava/util/List;)Ljava/util/List;');
   const decoded=decoding.map((instruction,index)=>({instruction,index})).filter(({instruction})=>instruction.name==='putfield'&&
-    instruction.cp.owner==='java.lang.classfile.DoppioClassReader$CodeValue'&&instruction.cp.name==='instructionsDecoded'&&instruction.cp.descriptor==='Z');
+    instruction.cp.owner==='jdk.internal.doppio.classfile.DoppioClassReader$CodeValue'&&instruction.cp.name==='instructionsDecoded'&&instruction.cp.descriptor==='Z');
   assert.equal(decoded.length,1);assert.ok(immutable>=0&&decoded[0].index>immutable);
   assert.equal(decoding[decoded[0].index-1].name,'iconst_1','Completed-traversal state is set only after successful immutable output');
   for(const value of [parser,verifier])for(const method of value.layout.methods.entries.filter(entry=>entry.code)) {

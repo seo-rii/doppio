@@ -1,4 +1,6 @@
-package java.lang.classfile;
+package jdk.internal.doppio.classfile;
+
+import java.lang.classfile.*;
 
 import java.lang.classfile.constantpool.*;
 import java.util.Arrays;
@@ -18,10 +20,10 @@ public final class DoppioBufWriter implements BufWriter {
   private int size;
 
   public DoppioBufWriter(DoppioConstantPool pool) { this(pool, null, 0, Collections.<VerificationTypeInfo>emptyList()); }
-  DoppioBufWriter(DoppioConstantPool pool, IdentityHashMap<Label, Integer> codeLabels, int codeLength) {
+  public DoppioBufWriter(DoppioConstantPool pool, IdentityHashMap<Label, Integer> codeLabels, int codeLength) {
     this(pool, codeLabels, codeLength, Collections.<VerificationTypeInfo>emptyList());
   }
-  DoppioBufWriter(DoppioConstantPool pool, IdentityHashMap<Label, Integer> codeLabels, int codeLength,
+  public DoppioBufWriter(DoppioConstantPool pool, IdentityHashMap<Label, Integer> codeLabels, int codeLength,
       List<VerificationTypeInfo> initialLocals) {
     this.pool = Objects.requireNonNull(pool); this.codeLabels = codeLabels; this.codeLength = codeLength;
     this.initialLocals = Objects.requireNonNull(initialLocals);

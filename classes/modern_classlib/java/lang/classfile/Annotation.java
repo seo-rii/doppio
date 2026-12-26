@@ -1,12 +1,13 @@
 package java.lang.classfile;
 
-import java.lang.classfile.constantpool.DoppioConstantPool;
+import jdk.internal.doppio.classfile.DoppioAnnotations;
+import jdk.internal.doppio.classfile.DoppioConstantPool;
 import java.lang.classfile.constantpool.Utf8Entry;
 import java.lang.constant.ClassDesc;
 import java.util.List;
 
 /** An annotation's descriptor and immutable element-value pairs. */
-public interface Annotation {
+public sealed interface Annotation permits DoppioAnnotations.AnnotationModel {
   Utf8Entry className();
   default ClassDesc classSymbol() { return ClassDesc.ofDescriptor(className().stringValue()); }
   List<AnnotationElement> elements();

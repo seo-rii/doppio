@@ -1,10 +1,12 @@
 package java.lang.classfile;
 
+import jdk.internal.doppio.classfile.DoppioStatefulTransforms;
 import java.lang.classfile.constantpool.ConstantPoolBuilder;
 import java.util.Objects;
 import java.util.function.Consumer;
 
-public interface ClassFileBuilder<E extends ClassFileElement, B extends ClassFileBuilder<E, B>> extends Consumer<E> {
+public sealed interface ClassFileBuilder<E extends ClassFileElement, B extends ClassFileBuilder<E, B>> extends Consumer<E> permits
+    ClassBuilder, CodeBuilder, FieldBuilder, MethodBuilder {
   B with(E element);
   ConstantPoolBuilder constantPool();
   default void accept(E element) { with(Objects.requireNonNull(element)); }

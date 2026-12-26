@@ -1,5 +1,6 @@
 package java.lang.classfile.constantpool;
 
+import jdk.internal.doppio.classfile.DoppioConstantPool;
 import java.lang.classfile.ClassModel;
 import java.lang.classfile.BootstrapMethodEntry;
 import java.lang.constant.ClassDesc;
@@ -16,7 +17,7 @@ import java.util.List;
 import java.util.Objects;
 
 /** Checked factories for the selected typed constant-pool families. */
-public interface ConstantPoolBuilder extends ConstantPool {
+public sealed interface ConstantPoolBuilder extends ConstantPool permits DoppioConstantPool {
   static ConstantPoolBuilder of() { return new DoppioConstantPool(); }
   static ConstantPoolBuilder of(ClassModel model) { return DoppioConstantPool.copyOf(Objects.requireNonNull(model).constantPool()); }
   boolean canWriteDirect(ConstantPool source);

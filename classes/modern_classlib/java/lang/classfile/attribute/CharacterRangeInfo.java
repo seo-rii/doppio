@@ -1,8 +1,7 @@
 package java.lang.classfile.attribute;
 
-import java.lang.classfile.DoppioDebugAttributes;
-
-public interface CharacterRangeInfo {
+import jdk.internal.doppio.classfile.DoppioDebugAttributes;
+public sealed interface CharacterRangeInfo permits DoppioDebugAttributes.RangeInfo {
   int startPc();
   int endPc();
   int characterRangeStart();

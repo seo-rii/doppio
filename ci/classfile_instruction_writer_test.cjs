@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict'), cp = require('node:child_process');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const {before, after, test} = require('node:test');
-const {compileClassFileMetadata, runClassFileMetadataGuest} = require('./compile_classfile_metadata.cjs');
+const {facadeFile, compileClassFileMetadata, runClassFileMetadataGuest} = require('./compile_classfile_metadata.cjs');
 const root = path.resolve(__dirname, '..'), units = new Map();
 let temporary, output, writerDiagnostic, readStructureLayout, decodeCoreCode;
 function checked(command, args, cwd = root, timeout = 120000) {
@@ -19,8 +19,8 @@ before(async () => {
   compileClassFileMetadata({root, classlib:path.join(root, 'classes/modern_classlib'), output, support, checked});
   for (const name of ['ClassFile$DeadCodeOption', 'ClassFile$DeadLabelsOption', 'ClassFile$ShortJumpsOption',
     'DoppioClassFile', 'DoppioBuilders', 'DoppioClassReader', 'DoppioCodeAssembler', 'DoppioCodeFlow']) {
-    const bytes = fs.readFileSync(path.join(output, 'java/lang/classfile', name + '.class'));
-    assert.equal(bytes.readUInt16BE(6), 53, 'Natural release9 compiled output, never patched class headers');
+    const bytes = fs.readFileSync(facadeFile(output, name, 'java/lang/classfile'));
+    assert.equal(bytes.readUInt16BE(6), 61, 'Natural Java 17 compiled output, never patched class headers');
     units.set(name, {bytes, layout:readStructureLayout(bytes)});
   }
   writerDiagnostic = path.join(temporary, 'diagnostic'); fs.mkdirSync(writerDiagnostic);
@@ -68,9 +68,9 @@ test('writer executes monotonic branch layout and all actual typed memory operan
 });
 test('generation passes the explicit dead-code policy to real typed analysis', () => {
   const body = calls('DoppioBuilders', 'encodeCode');
-  assert.ok(body.some(value => value.cp.owner === 'java.lang.classfile.DoppioCodeFlow' && value.cp.name === 'analyze' &&
-    value.cp.descriptor.endsWith('ILjava/lang/classfile/ClassFile$DeadCodeOption;)Ljava/lang/classfile/DoppioCodeFlow$Result;')));
-  assert.ok(body.some(value => value.cp.owner === 'java.lang.classfile.DoppioCodeAssembler' && value.cp.name === 'assemble' &&
+  assert.ok(body.some(value => value.cp.owner === 'jdk.internal.doppio.classfile.DoppioCodeFlow' && value.cp.name === 'analyze' &&
+    value.cp.descriptor.endsWith('ILjava/lang/classfile/ClassFile$DeadCodeOption;)Ljdk/internal/doppio/classfile/DoppioCodeFlow$Result;')));
+  assert.ok(body.some(value => value.cp.owner === 'jdk.internal.doppio.classfile.DoppioCodeAssembler' && value.cp.name === 'assemble' &&
     value.cp.descriptor.includes('Ljava/lang/classfile/ClassFile$DeadLabelsOption;Ljava/lang/classfile/ClassFile$ShortJumpsOption;')));
 });
 for (const [entry, profile, count] of [['Switch', 'switch', 1], ['Backward', 'backward', 1], ['Jumps', 'jumps', 4]])

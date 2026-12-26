@@ -1,9 +1,10 @@
 package java.lang.classfile.instruction;
 
+import jdk.internal.doppio.classfile.DoppioClassReader;
 import java.lang.classfile.*;
 import java.lang.classfile.constantpool.*;
 import java.lang.constant.MethodTypeDesc;
-public interface InvokeInstruction extends Instruction {
+public sealed interface InvokeInstruction extends Instruction permits DoppioClassReader.InvokeValue {
   MemberRefEntry method();
   boolean isInterface();
   int count();

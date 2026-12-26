@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {before,after,test} = require('node:test');
-const {compileClassFileMetadata,runClassFileMetadataGuest} = require('./compile_classfile_metadata.cjs');
+const {facadeFile, compileClassFileMetadata,runClassFileMetadataGuest} = require('./compile_classfile_metadata.cjs');
 const root = path.resolve(__dirname,'..'), classlib = path.join(root,'classes/modern_classlib');
 const units = new Map(), prefix = 'java/lang/classfile/', typePrefix = 'Ljava/lang/classfile/TypeAnnotation$';
 const targets = ['TypeParameterTarget','SupertypeTarget','TypeParameterBoundTarget','EmptyTarget','FormalParameterTarget',
@@ -26,9 +26,9 @@ before(async () => {
   for (const relative of ['TypeAnnotation','DoppioTypeAnnotations',
     ...['TargetInfo','TargetType','LocalVarTargetInfo','TypePathComponent','TypePathComponent$Kind',...targets].map(value=>'TypeAnnotation$'+value),
     'DoppioTypeAnnotations$VariableValue','DoppioTypeAnnotations$OffsetValue','DoppioTypeAnnotations$ArgumentValue','DoppioTypeAnnotations$LocalValue']) {
-    const filename = path.join(output,prefix,relative+'.class'), stat = fs.lstatSync(filename);
+    const filename = facadeFile(output, relative, prefix), stat = fs.lstatSync(filename);
     assert.ok(stat.isFile()&&!stat.isSymbolicLink()); const bytes=fs.readFileSync(filename);
-    assert.equal(bytes.readUInt16BE(6),53,'Natural release9 type model output, not modified compiler/SDK bytes');
+    assert.equal(bytes.readUInt16BE(6),61,'Natural Java 17 type model output, not modified compiler/SDK bytes');
     units.set(relative,{bytes,layout:readStructureLayout(bytes)});
   }
 });
@@ -116,13 +116,14 @@ test('models have real label getters and dynamic local-target size without numer
     assert.equal(method(owner,name,'()Ljava/lang/classfile/Label;').flags,1);
   assert.ok(instructions('DoppioTypeAnnotations$VariableValue','size','()I').some(value=>value.name==='invokeinterface'&&value.cp.owner==='java.util.List'&&value.cp.name==='size'));
 });
-test('all type-annotation sources remain in normal release9 phase without widening covariance exceptions',()=>{
-  const [,narrow,normal]=receipt.operations;
-  assert.deepEqual(normal.arguments.slice(0,4),['-J-Dfile.encoding=UTF8','--release','9','--patch-module']);
-  for(const relative of ['java/lang/classfile/TypeAnnotation.java','java/lang/classfile/DoppioTypeAnnotations.java']) {
-    assert.ok(normal.arguments.includes(path.join(classlib,relative))); assert.ok(!narrow.arguments.includes(path.join(classlib,relative)));
+test('type-annotation declarations and implementations compile together under release 17', () => {
+  const [, shims, facade] = receipt.operations;
+  assert.deepEqual(facade.arguments.slice(0, 3), ['-J-Dfile.encoding=UTF8', '--release', '17']);
+  for (const relative of ['java/lang/classfile/TypeAnnotation.java', 'jdk/internal/doppio/classfile/DoppioTypeAnnotations.java']) {
+    assert.ok(facade.arguments.includes(path.join(classlib, relative)));
+    assert.ok(!shims.arguments.includes(path.join(classlib, relative)));
   }
-  assert.equal(receipt.inputs.length,receipt.sourceHashes.length);
+  assert.equal(receipt.inputs.length, receipt.sourceHashes.length);
 });
 test('actual fresh guest executes all367 unchanged native type-target/path/factory/semantic import assertions',()=>{
   const diagnostic=path.join(temporary,'diagnostic'); fs.mkdirSync(diagnostic);

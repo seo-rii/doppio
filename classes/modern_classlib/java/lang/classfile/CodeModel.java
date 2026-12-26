@@ -4,7 +4,8 @@ import java.lang.classfile.instruction.ExceptionCatch;
 import java.util.List;
 import java.util.Optional;
 
-public interface CodeModel extends CompoundElement<CodeElement>, AttributedElement, MethodElement {
+public sealed interface CodeModel extends CompoundElement<CodeElement>, AttributedElement, MethodElement permits
+    java.lang.classfile.attribute.CodeAttribute {
   Optional<MethodModel> parent();
   List<ExceptionCatch> exceptionHandlers();
 }

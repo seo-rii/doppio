@@ -4,7 +4,8 @@ import java.lang.classfile.BootstrapMethodEntry;
 import java.util.Iterator;
 import java.util.NoSuchElementException;
 
-public interface ConstantPool extends Iterable<PoolEntry> {
+public sealed interface ConstantPool extends Iterable<PoolEntry> permits
+    java.lang.classfile.ClassReader, ConstantPoolBuilder {
   PoolEntry entryByIndex(int index);
   int size();
   <T extends PoolEntry> T entryByIndex(int index, Class<T> type);

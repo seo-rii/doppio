@@ -1,8 +1,9 @@
-package java.lang.classfile;
+package jdk.internal.doppio.classfile;
+
+import java.lang.classfile.*;
 
 import java.lang.classfile.constantpool.ClassEntry;
 import java.lang.classfile.constantpool.ConstantPoolBuilder;
-import java.lang.classfile.constantpool.DoppioConstantPool;
 import java.lang.classfile.constantpool.Utf8Entry;
 import java.util.Collections;
 import java.util.List;
@@ -11,7 +12,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 
 /** Internal selected public Class-File context, independent of VM parsing. */
-final class DoppioClassFile implements ClassFile {
+public final class DoppioClassFile implements ClassFile {
   private final StackMapsOption stackMaps;
   private final ConstantPoolSharingOption poolSharing;
   private final AttributesProcessingOption attributesProcessing;
@@ -23,7 +24,7 @@ final class DoppioClassFile implements ClassFile {
   private final DebugElementsOption debugElements;
   private final LineNumbersOption lineNumbers;
 
-  DoppioClassFile(Option[] options) {
+  public DoppioClassFile(Option[] options) {
     this(StackMapsOption.STACK_MAPS_WHEN_REQUIRED, ConstantPoolSharingOption.SHARED_POOL,
         AttributesProcessingOption.PASS_ALL_ATTRIBUTES, entry -> null, ClassHierarchyResolver.defaultResolver(),
         DeadCodeOption.PATCH_DEAD_CODE, DeadLabelsOption.FAIL_ON_DEAD_LABELS, ShortJumpsOption.FIX_SHORT_JUMPS,

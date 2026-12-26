@@ -1,12 +1,12 @@
 package java.lang.classfile.attribute;
 
-import java.lang.classfile.DoppioMetadataAttributes;
+import jdk.internal.doppio.classfile.DoppioMetadataAttributes;
 import java.lang.classfile.constantpool.Utf8Entry;
 import java.lang.reflect.AccessFlag;
 import java.util.Optional;
 import java.util.Set;
 
-public interface MethodParameterInfo {
+public sealed interface MethodParameterInfo permits DoppioMetadataAttributes.ParameterValue {
   Optional<Utf8Entry> name();
   int flagsMask();
   default Set<AccessFlag> flags() { return AccessFlag.maskToAccessFlags(flagsMask(), AccessFlag.Location.METHOD_PARAMETER); }

@@ -1,4 +1,6 @@
-package java.lang.classfile.constantpool;
+package jdk.internal.doppio.classfile;
+
+import java.lang.classfile.constantpool.*;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -7,7 +9,6 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.lang.classfile.BootstrapMethodEntry;
 import java.lang.classfile.ClassReader;
-import java.lang.classfile.DoppioClassReader;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDesc;
 import java.lang.constant.DirectMethodHandleDesc;
@@ -606,7 +607,7 @@ public final class DoppioConstantPool implements ConstantPoolBuilder {
       (bytes[cursor + 2] & 255) << 8 | bytes[cursor + 3] & 255;
   }
 
-  private static class Entry implements PoolEntry {
+  public static sealed class Entry implements PoolEntry {
     final DoppioConstantPool pool;
     final int index, tag, first, second;
     final Object value;
@@ -627,7 +628,7 @@ public final class DoppioConstantPool implements ConstantPoolBuilder {
       return secondReference == null ? pool.entryByIndex(second, type) : type.cast(secondReference);
     }
   }
-  private static final class Utf extends Entry implements Utf8Entry {
+  public static final class Utf extends Entry implements Utf8Entry {
     Utf(DoppioConstantPool p, int i, int t, int a, int b, Object v, byte[] r) { super(p, i, t, a, b, v, r); }
     public String stringValue() {
       if (value instanceof IOException)
@@ -647,7 +648,7 @@ public final class DoppioConstantPool implements ConstantPoolBuilder {
     }
     public int hashCode() { return stringValue().hashCode() | 0x40000000; }
   }
-  private static final class ClassValue extends Entry implements ClassEntry {
+  public static final class ClassValue extends Entry implements ClassEntry {
     ClassValue(DoppioConstantPool p, int i, int t, int a, int b, Object v, byte[] r) { super(p, i, t, a, b, v, r); }
     public Utf8Entry name() { return firstReference(Utf8Entry.class); }
     public String asInternalName() { return name().stringValue(); }
@@ -663,12 +664,12 @@ public final class DoppioConstantPool implements ConstantPoolBuilder {
       return (7 * 0x13c4b2d1 + (name.startsWith("[") ? name : "L" + name + ";").hashCode()) | 0x40000000;
     }
   }
-  private static final class NameType extends Entry implements NameAndTypeEntry {
+  public static final class NameType extends Entry implements NameAndTypeEntry {
     NameType(DoppioConstantPool p, int i, int t, int a, int b, Object v, byte[] r) { super(p, i, t, a, b, v, r); }
     public Utf8Entry name() { return firstReference(Utf8Entry.class); }
     public Utf8Entry type() { return secondReference(Utf8Entry.class); }
   }
-  private static final class ModuleValue extends Entry implements ModuleEntry {
+  public static final class ModuleValue extends Entry implements ModuleEntry {
     ModuleValue(DoppioConstantPool p, int i, int t, int a, int b, Object v, byte[] r) { super(p, i, t, a, b, v, r); }
     public Utf8Entry name() { return firstReference(Utf8Entry.class); }
     public ModuleDesc asSymbol() { return ModuleDesc.of(name().stringValue()); }
@@ -679,7 +680,7 @@ public final class DoppioConstantPool implements ConstantPoolBuilder {
     public int hashCode() { return (19 * 0x13c4b2d1 + name().index()) | 0x40000000; }
     public String toString() { return "19 " + name(); }
   }
-  private static final class PackageValue extends Entry implements PackageEntry {
+  public static final class PackageValue extends Entry implements PackageEntry {
     PackageValue(DoppioConstantPool p, int i, int t, int a, int b, Object v, byte[] r) { super(p, i, t, a, b, v, r); }
     public Utf8Entry name() { return firstReference(Utf8Entry.class); }
     public PackageDesc asSymbol() { return PackageDesc.ofInternalName(name().stringValue()); }
@@ -690,21 +691,21 @@ public final class DoppioConstantPool implements ConstantPoolBuilder {
     public int hashCode() { return (20 * 0x13c4b2d1 + name().index()) | 0x40000000; }
     public String toString() { return "20 " + name(); }
   }
-  private static class Member extends Entry implements MemberRefEntry {
+  public static sealed class Member extends Entry implements MemberRefEntry {
     Member(DoppioConstantPool p, int i, int t, int a, int b, Object v, byte[] r) { super(p, i, t, a, b, v, r); }
     public ClassEntry owner() { return firstReference(ClassEntry.class); }
     public NameAndTypeEntry nameAndType() { return secondReference(NameAndTypeEntry.class); }
   }
-  private static final class FieldValue extends Member implements FieldRefEntry {
+  public static final class FieldValue extends Member implements FieldRefEntry {
     FieldValue(DoppioConstantPool p, int i, int t, int a, int b, Object v, byte[] r) { super(p, i, t, a, b, v, r); }
   }
-  private static final class MethodValue extends Member implements MethodRefEntry {
+  public static final class MethodValue extends Member implements MethodRefEntry {
     MethodValue(DoppioConstantPool p, int i, int t, int a, int b, Object v, byte[] r) { super(p, i, t, a, b, v, r); }
   }
-  private static final class InterfaceMethodValue extends Member implements InterfaceMethodRefEntry {
+  public static final class InterfaceMethodValue extends Member implements InterfaceMethodRefEntry {
     InterfaceMethodValue(DoppioConstantPool p, int i, int t, int a, int b, Object v, byte[] r) { super(p, i, t, a, b, v, r); }
   }
-  private static final class IntValue extends Entry implements IntegerEntry {
+  public static final class IntValue extends Entry implements IntegerEntry {
     IntValue(DoppioConstantPool p, int i, int t, int a, int b, Object v, byte[] r) { super(p, i, t, a, b, v, r); }
     public int intValue() { return ((Integer) value).intValue(); }
     public ConstantDesc constantValue() { return (ConstantDesc) value; }
@@ -713,7 +714,7 @@ public final class DoppioConstantPool implements ConstantPoolBuilder {
     }
     public int hashCode() { return (3 * 0x13c4b2d1 + Integer.hashCode(intValue())) | 0x40000000; }
   }
-  private static final class FloatValue extends Entry implements FloatEntry {
+  public static final class FloatValue extends Entry implements FloatEntry {
     FloatValue(DoppioConstantPool p, int i, int t, int a, int b, Object v, byte[] r) { super(p, i, t, a, b, v, r); }
     public float floatValue() { return ((Float) value).floatValue(); }
     public ConstantDesc constantValue() { return (ConstantDesc) value; }
@@ -722,7 +723,7 @@ public final class DoppioConstantPool implements ConstantPoolBuilder {
     }
     public int hashCode() { return (4 * 0x13c4b2d1 + Float.hashCode(floatValue())) | 0x40000000; }
   }
-  private static final class LongValue extends Entry implements LongEntry {
+  public static final class LongValue extends Entry implements LongEntry {
     LongValue(DoppioConstantPool p, int i, int t, int a, int b, Object v, byte[] r) { super(p, i, t, a, b, v, r); }
     public long longValue() { return ((Long) value).longValue(); }
     public ConstantDesc constantValue() { return (ConstantDesc) value; }
@@ -731,7 +732,7 @@ public final class DoppioConstantPool implements ConstantPoolBuilder {
     }
     public int hashCode() { return (5 * 0x13c4b2d1 + Long.hashCode(longValue())) | 0x40000000; }
   }
-  private static final class DoubleValue extends Entry implements DoubleEntry {
+  public static final class DoubleValue extends Entry implements DoubleEntry {
     DoubleValue(DoppioConstantPool p, int i, int t, int a, int b, Object v, byte[] r) { super(p, i, t, a, b, v, r); }
     public double doubleValue() { return ((Double) value).doubleValue(); }
     public ConstantDesc constantValue() { return (ConstantDesc) value; }
@@ -740,20 +741,20 @@ public final class DoppioConstantPool implements ConstantPoolBuilder {
     }
     public int hashCode() { return (6 * 0x13c4b2d1 + Double.hashCode(doubleValue())) | 0x40000000; }
   }
-  private static final class StringValue extends Entry implements StringEntry {
+  public static final class StringValue extends Entry implements StringEntry {
     StringValue(DoppioConstantPool p, int i, int t, int a, int b, Object v, byte[] r) { super(p, i, t, a, b, v, r); }
     public Utf8Entry utf8() { return firstReference(Utf8Entry.class); }
     public String stringValue() { return utf8().stringValue(); }
     public boolean equalsString(String value) { return stringValue().equals(value); }
     public ConstantDesc constantValue() { return (ConstantDesc) (Object) stringValue(); }
   }
-  private static final class MethodTypeValue extends Entry implements MethodTypeEntry {
+  public static final class MethodTypeValue extends Entry implements MethodTypeEntry {
     MethodTypeValue(DoppioConstantPool p, int i, int t, int a, int b, Object v, byte[] r) { super(p, i, t, a, b, v, r); }
     public Utf8Entry descriptor() { return pool.entryByIndex(first, Utf8Entry.class); }
     public MethodTypeDesc asSymbol() { return MethodTypeDesc.ofDescriptor(descriptor().stringValue()); }
     public boolean matches(MethodTypeDesc type) { return asSymbol().equals(Objects.requireNonNull(type)); }
   }
-  private static final class HandleValue extends Entry implements MethodHandleEntry {
+  public static final class HandleValue extends Entry implements MethodHandleEntry {
     HandleValue(DoppioConstantPool p, int i, int t, int a, int b, Object v, byte[] r) { super(p, i, t, a, b, v, r); }
     public int kind() { return first; }
     public MemberRefEntry reference() { return pool.entryByIndex(second, MemberRefEntry.class); }
@@ -767,7 +768,7 @@ public final class DoppioConstantPool implements ConstantPoolBuilder {
         MethodTypeDesc.ofDescriptor(reference.type().stringValue()));
     }
   }
-  private static class DynamicValue extends Entry implements DynamicConstantPoolEntry {
+  public static sealed class DynamicValue extends Entry implements DynamicConstantPoolEntry {
     DynamicValue(DoppioConstantPool p, int i, int t, int a, int b, Object v, byte[] r) { super(p, i, t, a, b, v, r); }
     public BootstrapMethodEntry bootstrap() { return pool.bootstrapMethodEntry(first); }
     public int bootstrapMethodIndex() { return first; }
@@ -797,15 +798,15 @@ public final class DoppioConstantPool implements ConstantPoolBuilder {
   private static final class SymbolState {
     final IdentityHashMap<ConstantDynamicValue, Boolean> active = new IdentityHashMap<ConstantDynamicValue, Boolean>();
   }
-  private static final class ConstantDynamicValue extends DynamicValue implements ConstantDynamicEntry {
+  public static final class ConstantDynamicValue extends DynamicValue implements ConstantDynamicEntry {
     DynamicConstantDesc<?> symbol;
     ConstantDynamicValue(DoppioConstantPool p, int i, int t, int a, int b, Object v, byte[] r) { super(p, i, t, a, b, v, r); }
     public DynamicConstantDesc<?> asSymbol() { return pool.dynamicSymbol(this, new SymbolState()); }
   }
-  private static final class InvokeDynamicValue extends DynamicValue implements InvokeDynamicEntry {
+  public static final class InvokeDynamicValue extends DynamicValue implements InvokeDynamicEntry {
     InvokeDynamicValue(DoppioConstantPool p, int i, int t, int a, int b, Object v, byte[] r) { super(p, i, t, a, b, v, r); }
   }
-  private static final class Bootstrap implements BootstrapMethodEntry {
+  public static final class Bootstrap implements BootstrapMethodEntry {
     final ConstantPool pool;
     final int index;
     final MethodHandleEntry method;

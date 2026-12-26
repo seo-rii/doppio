@@ -1,5 +1,6 @@
 package java.lang.classfile;
 
+import jdk.internal.doppio.classfile.DoppioClassFile;
 import java.lang.classfile.constantpool.ClassEntry;
 import java.lang.classfile.constantpool.ConstantPoolBuilder;
 import java.lang.classfile.constantpool.Utf8Entry;
@@ -14,7 +15,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 
 /** Selected Java25 public pipeline, not the VM's class reader. */
-public interface ClassFile {
+public sealed interface ClassFile permits DoppioClassFile {
   int MAGIC_NUMBER = 0xcafebabe;
   int ACC_PUBLIC = 1, ACC_PRIVATE = 2, ACC_PROTECTED = 4, ACC_STATIC = 8;
   int ACC_FINAL = 16, ACC_SUPER = 32, ACC_SYNCHRONIZED = 32;
@@ -30,7 +31,11 @@ public interface ClassFile {
   int JAVA_21_VERSION = 65, JAVA_22_VERSION = 66, JAVA_23_VERSION = 67, JAVA_24_VERSION = 68;
   int JAVA_25_VERSION = 69, PREVIEW_MINOR_VERSION = 65535;
 
-  interface Option {}
+  sealed interface Option permits
+      ClassFile.AttributeMapperOption, ClassFile.AttributesProcessingOption,
+      ClassFile.ClassHierarchyResolverOption, ClassFile.ConstantPoolSharingOption, ClassFile.DeadCodeOption,
+      ClassFile.DeadLabelsOption, ClassFile.DebugElementsOption, ClassFile.LineNumbersOption,
+      ClassFile.ShortJumpsOption, ClassFile.StackMapsOption {}
   enum StackMapsOption implements Option {
     STACK_MAPS_WHEN_REQUIRED, GENERATE_STACK_MAPS, DROP_STACK_MAPS
   }
@@ -43,22 +48,18 @@ public interface ClassFile {
   enum AttributesProcessingOption implements Option {
     PASS_ALL_ATTRIBUTES, DROP_UNKNOWN_ATTRIBUTES, DROP_UNSTABLE_ATTRIBUTES
   }
-  interface AttributeMapperOption extends Option {
+  sealed interface AttributeMapperOption extends Option permits DoppioAttributeMapperOptionValue {
     Function<Utf8Entry, AttributeMapper<?>> attributeMapper();
     static AttributeMapperOption of(Function<Utf8Entry, AttributeMapper<?>> mapper) {
       Objects.requireNonNull(mapper);
-      return new AttributeMapperOption() {
-        public Function<Utf8Entry, AttributeMapper<?>> attributeMapper() { return mapper; }
-      };
+      return new DoppioAttributeMapperOptionValue(mapper);
     }
   }
-  interface ClassHierarchyResolverOption extends Option {
+  sealed interface ClassHierarchyResolverOption extends Option permits DoppioClassHierarchyResolverOptionValue {
     ClassHierarchyResolver classHierarchyResolver();
     static ClassHierarchyResolverOption of(ClassHierarchyResolver resolver) {
       Objects.requireNonNull(resolver);
-      return new ClassHierarchyResolverOption() {
-        public ClassHierarchyResolver classHierarchyResolver() { return resolver; }
-      };
+      return new DoppioClassHierarchyResolverOptionValue(resolver);
     }
   }
 
@@ -115,4 +116,16 @@ public interface ClassFile {
   }
   static int latestMajorVersion() { return JAVA_25_VERSION; }
   static int latestMinorVersion() { return 0; }
+}
+
+final class DoppioAttributeMapperOptionValue implements java.lang.classfile.ClassFile.AttributeMapperOption {
+  private final Function<Utf8Entry, AttributeMapper<?>> mapper;
+  DoppioAttributeMapperOptionValue(Function<Utf8Entry, AttributeMapper<?>> mapper) { this.mapper = mapper; }
+  public Function<Utf8Entry, AttributeMapper<?>> attributeMapper() { return mapper; }
+}
+
+final class DoppioClassHierarchyResolverOptionValue implements java.lang.classfile.ClassFile.ClassHierarchyResolverOption {
+  private final ClassHierarchyResolver resolver;
+  DoppioClassHierarchyResolverOptionValue(ClassHierarchyResolver resolver) { this.resolver = resolver; }
+  public ClassHierarchyResolver classHierarchyResolver() { return resolver; }
 }

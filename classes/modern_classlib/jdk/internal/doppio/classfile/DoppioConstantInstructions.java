@@ -1,4 +1,6 @@
-package java.lang.classfile.instruction;
+package jdk.internal.doppio.classfile;
+
+import java.lang.classfile.instruction.*;
 
 import java.lang.classfile.Opcode;
 import java.lang.classfile.TypeKind;
@@ -11,12 +13,12 @@ import java.util.Objects;
 public final class DoppioConstantInstructions {
   private DoppioConstantInstructions() {}
 
-  static ConstantInstruction.IntrinsicConstantInstruction intrinsic(Opcode opcode) {
+  public static ConstantInstruction.IntrinsicConstantInstruction intrinsic(Opcode opcode) {
     intrinsicKind(opcode);
     return new IntrinsicValue(opcode);
   }
 
-  static TypeKind intrinsicKind(Opcode opcode) {
+  public static TypeKind intrinsicKind(Opcode opcode) {
     int code = Objects.requireNonNull(opcode).bytecode();
     if (code == 1) return TypeKind.REFERENCE;
     if (code >= 2 && code <= 8) return TypeKind.INT;
@@ -26,7 +28,7 @@ public final class DoppioConstantInstructions {
     throw new IllegalArgumentException("Not an intrinsic constant");
   }
 
-  static ConstantInstruction.ArgumentConstantInstruction argument(Opcode opcode, int value) {
+  public static ConstantInstruction.ArgumentConstantInstruction argument(Opcode opcode, int value) {
     // The native immediate factory rejects a null opcode as an invalid opcode.
     if (opcode != Opcode.BIPUSH && opcode != Opcode.SIPUSH)
       throw new IllegalArgumentException("Not an argument constant");
@@ -36,7 +38,7 @@ public final class DoppioConstantInstructions {
     return new ArgumentValue(opcode, value);
   }
 
-  static ConstantInstruction.LoadConstantInstruction load(Opcode opcode, LoadableConstantEntry constant) {
+  public static ConstantInstruction.LoadConstantInstruction load(Opcode opcode, LoadableConstantEntry constant) {
     Objects.requireNonNull(opcode);
     if (opcode != Opcode.LDC && opcode != Opcode.LDC_W && opcode != Opcode.LDC2_W)
       throw new IllegalArgumentException("Not a constant-pool load opcode");
@@ -45,14 +47,14 @@ public final class DoppioConstantInstructions {
     return new LoadValue(opcode, Objects.requireNonNull(constant));
   }
 
-  private abstract static class Value implements ConstantInstruction {
+  public abstract static sealed class Value implements ConstantInstruction {
     final Opcode opcode;
     Value(Opcode opcode) { this.opcode = opcode; }
     public Opcode opcode() { return opcode; }
     public int sizeInBytes() { return opcode.sizeIfFixed(); }
   }
 
-  private static final class IntrinsicValue extends Value implements ConstantInstruction.IntrinsicConstantInstruction {
+  public static final class IntrinsicValue extends Value implements ConstantInstruction.IntrinsicConstantInstruction {
     IntrinsicValue(Opcode opcode) { super(opcode); }
     public ConstantDesc constantValue() {
       int code = opcode.bytecode();
@@ -65,13 +67,13 @@ public final class DoppioConstantInstructions {
     }
   }
 
-  private static final class ArgumentValue extends Value implements ConstantInstruction.ArgumentConstantInstruction {
+  public static final class ArgumentValue extends Value implements ConstantInstruction.ArgumentConstantInstruction {
     final int value;
     ArgumentValue(Opcode opcode, int value) { super(opcode); this.value = value; }
     public Integer constantValue() { return Integer.valueOf(value); }
   }
 
-  private static final class LoadValue extends Value implements ConstantInstruction.LoadConstantInstruction {
+  public static final class LoadValue extends Value implements ConstantInstruction.LoadConstantInstruction {
     final LoadableConstantEntry constant;
     LoadValue(Opcode opcode, LoadableConstantEntry constant) { super(opcode); this.constant = constant; }
     public LoadableConstantEntry constantEntry() { return constant; }

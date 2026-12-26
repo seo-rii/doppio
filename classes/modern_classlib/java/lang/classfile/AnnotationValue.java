@@ -1,8 +1,9 @@
 package java.lang.classfile;
 
+import jdk.internal.doppio.classfile.DoppioAnnotations;
+import jdk.internal.doppio.classfile.DoppioConstantPool;
 import java.lang.classfile.constantpool.AnnotationConstantValueEntry;
 import java.lang.classfile.constantpool.DoubleEntry;
-import java.lang.classfile.constantpool.DoppioConstantPool;
 import java.lang.classfile.constantpool.FloatEntry;
 import java.lang.classfile.constantpool.IntegerEntry;
 import java.lang.classfile.constantpool.LongEntry;
@@ -12,68 +13,75 @@ import java.lang.constant.Constable;
 import java.util.List;
 
 /** The thirteen tagged annotation-value forms and their precise resolved types. */
-public interface AnnotationValue {
+public sealed interface AnnotationValue permits
+    AnnotationValue.OfAnnotation, AnnotationValue.OfArray, AnnotationValue.OfClass, AnnotationValue.OfConstant,
+    AnnotationValue.OfEnum, DoppioAnnotations.SingleValue {
   int TAG_BYTE = 'B', TAG_CHAR = 'C', TAG_DOUBLE = 'D', TAG_FLOAT = 'F', TAG_INT = 'I',
     TAG_LONG = 'J', TAG_SHORT = 'S', TAG_BOOLEAN = 'Z', TAG_STRING = 's', TAG_ENUM = 'e',
     TAG_CLASS = 'c', TAG_ANNOTATION = '@', TAG_ARRAY = '[';
   int tag();
 
-  interface OfAnnotation extends AnnotationValue { Annotation annotation(); }
-  interface OfArray extends AnnotationValue { List<AnnotationValue> values(); }
-  interface OfConstant extends AnnotationValue {
+  sealed interface OfAnnotation extends AnnotationValue permits
+      DoppioAnnotations.NestedValue { Annotation annotation(); }
+  sealed interface OfArray extends AnnotationValue permits
+      DoppioAnnotations.ArrayValue { List<AnnotationValue> values(); }
+  sealed interface OfConstant extends AnnotationValue permits
+      AnnotationValue.OfBoolean, AnnotationValue.OfByte, AnnotationValue.OfChar, AnnotationValue.OfDouble,
+      AnnotationValue.OfFloat, AnnotationValue.OfInt, AnnotationValue.OfLong, AnnotationValue.OfShort,
+      AnnotationValue.OfString {
     AnnotationConstantValueEntry constant();
     Constable resolvedValue();
   }
-  interface OfString extends OfConstant {
+  sealed interface OfString extends OfConstant permits DoppioAnnotations.StringValue {
     Utf8Entry constant();
     String stringValue();
     default String resolvedValue() { return stringValue(); }
   }
-  interface OfDouble extends OfConstant {
+  sealed interface OfDouble extends OfConstant permits DoppioAnnotations.DoubleValue {
     DoubleEntry constant();
     double doubleValue();
     default Double resolvedValue() { return Double.valueOf(doubleValue()); }
   }
-  interface OfFloat extends OfConstant {
+  sealed interface OfFloat extends OfConstant permits DoppioAnnotations.FloatValue {
     FloatEntry constant();
     float floatValue();
     default Float resolvedValue() { return Float.valueOf(floatValue()); }
   }
-  interface OfLong extends OfConstant {
+  sealed interface OfLong extends OfConstant permits DoppioAnnotations.LongValue {
     LongEntry constant();
     long longValue();
     default Long resolvedValue() { return Long.valueOf(longValue()); }
   }
-  interface OfInt extends OfConstant {
+  sealed interface OfInt extends OfConstant permits DoppioAnnotations.IntValue {
     IntegerEntry constant();
     int intValue();
     default Integer resolvedValue() { return Integer.valueOf(intValue()); }
   }
-  interface OfShort extends OfConstant {
+  sealed interface OfShort extends OfConstant permits DoppioAnnotations.ShortValue {
     IntegerEntry constant();
     short shortValue();
     default Short resolvedValue() { return Short.valueOf(shortValue()); }
   }
-  interface OfChar extends OfConstant {
+  sealed interface OfChar extends OfConstant permits DoppioAnnotations.CharValue {
     IntegerEntry constant();
     char charValue();
     default Character resolvedValue() { return Character.valueOf(charValue()); }
   }
-  interface OfByte extends OfConstant {
+  sealed interface OfByte extends OfConstant permits DoppioAnnotations.ByteValue {
     IntegerEntry constant();
     byte byteValue();
     default Byte resolvedValue() { return Byte.valueOf(byteValue()); }
   }
-  interface OfBoolean extends OfConstant {
+  sealed interface OfBoolean extends OfConstant permits DoppioAnnotations.BooleanValue {
     IntegerEntry constant();
     boolean booleanValue();
     default Boolean resolvedValue() { return Boolean.valueOf(booleanValue()); }
   }
-  interface OfClass extends AnnotationValue {
+  sealed interface OfClass extends AnnotationValue permits DoppioAnnotations.ClassValue {
     Utf8Entry className();
     default ClassDesc classSymbol() { return ClassDesc.ofDescriptor(className().stringValue()); }
   }
-  interface OfEnum extends AnnotationValue {
+  sealed interface OfEnum extends AnnotationValue permits DoppioAnnotations.EnumValue {
     Utf8Entry className();
     default ClassDesc classSymbol() { return ClassDesc.ofDescriptor(className().stringValue()); }
     Utf8Entry constantName();

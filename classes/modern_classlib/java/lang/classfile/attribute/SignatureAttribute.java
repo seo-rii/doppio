@@ -1,11 +1,13 @@
 package java.lang.classfile.attribute;
 
+import jdk.internal.doppio.classfile.DoppioAttributes;
+import jdk.internal.doppio.classfile.DoppioConstantPool;
 import java.lang.classfile.*;
 import java.lang.classfile.constantpool.Utf8Entry;
-import java.lang.classfile.constantpool.DoppioConstantPool;
 
 /** Encoded generic signatures with context-specific typed tree conversions. */
-public interface SignatureAttribute extends Attribute<SignatureAttribute>, ClassElement, MethodElement, FieldElement {
+public sealed interface SignatureAttribute extends Attribute<SignatureAttribute>, ClassElement, MethodElement, FieldElement permits
+    DoppioAttributes.SignatureValue {
   Utf8Entry signature();
   default ClassSignature asClassSignature() { return ClassSignature.parseFrom(signature().stringValue()); }
   default MethodSignature asMethodSignature() { return MethodSignature.parseFrom(signature().stringValue()); }

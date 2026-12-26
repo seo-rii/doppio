@@ -1,11 +1,12 @@
 package java.lang.classfile;
 
+import jdk.internal.doppio.classfile.DoppioStatefulTransforms;
 import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
-public interface FieldTransform extends ClassFileTransform<FieldTransform, FieldElement, FieldBuilder> {
+public non-sealed interface FieldTransform extends ClassFileTransform<FieldTransform, FieldElement, FieldBuilder> {
   FieldTransform ACCEPT_ALL = (builder, element) -> builder.with(element);
   static FieldTransform ofStateful(Supplier<FieldTransform> supplier) { return DoppioStatefulTransforms.fieldFactory(supplier); }
   static FieldTransform dropping(Predicate<FieldElement> predicate) {

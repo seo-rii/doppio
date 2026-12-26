@@ -1,6 +1,6 @@
 package java.lang.classfile.attribute;
 
-import java.lang.classfile.DoppioModuleAttributes;
+import jdk.internal.doppio.classfile.DoppioModuleAttributes;
 import java.lang.classfile.constantpool.ModuleEntry;
 import java.lang.classfile.constantpool.PackageEntry;
 import java.lang.constant.ModuleDesc;
@@ -11,7 +11,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 
-public interface ModuleOpenInfo {
+public sealed interface ModuleOpenInfo permits DoppioModuleAttributes.OpenValue {
   PackageEntry openedPackage();
   int opensFlagsMask();
   default Set<AccessFlag> opensFlags() { return AccessFlag.maskToAccessFlags(opensFlagsMask(), AccessFlag.Location.MODULE_OPENS); }

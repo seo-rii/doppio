@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {before, after, test} = require('node:test');
-const {compileClassFileMetadata, runClassFileMetadataGuest} = require('./compile_classfile_metadata.cjs');
+const {facadeFile, compileClassFileMetadata, runClassFileMetadataGuest} = require('./compile_classfile_metadata.cjs');
 const root = path.resolve(__dirname, '..'), classlib = path.join(root, 'classes/modern_classlib');
 const units = new Map(), prefix = 'java/lang/classfile/';
 let temporary, output, decodeCoreCode;
@@ -24,9 +24,9 @@ before(async () => {
   compileClassFileMetadata({root, classlib, output, support, checked});
   for (const relative of ['Signature', 'Signature$TypeParam', 'ClassSignature', 'MethodSignature', 'attribute/SignatureAttribute',
     'DoppioSignatures', 'DoppioSignatures$ParameterValue', 'DoppioSignatures$ClassSignatureValue', 'DoppioSignatures$MethodSignatureValue']) {
-    const filename = path.join(output, prefix, relative + '.class'), stat = fs.lstatSync(filename);
+    const filename = facadeFile(output, relative, prefix), stat = fs.lstatSync(filename);
     assert.ok(stat.isFile() && !stat.isSymbolicLink()); const bytes = fs.readFileSync(filename);
-    assert.equal(bytes.readUInt16BE(6), 53, 'Normal release9 signature output, never rewritten headers or SDK stubs');
+    assert.equal(bytes.readUInt16BE(6), 61, 'Normal Java 17 signature output, never rewritten headers or SDK stubs');
     units.set(relative, {bytes, layout: readStructureLayout(bytes)});
   }
 });
@@ -83,15 +83,15 @@ test('all six typed SignatureAttribute additions execute actual parser and tempo
     const descriptor = '(' + result + ')' + attribute;
     assert.equal(method('attribute/SignatureAttribute', 'of', descriptor).flags, 9);
     assert.ok(calls('attribute/SignatureAttribute', 'of', descriptor).some(value =>
-      value.cp.owner === 'java.lang.classfile.constantpool.DoppioConstantPool' && value.cp.name === 'temporaryPool'));
+      value.cp.owner === 'jdk.internal.doppio.classfile.DoppioConstantPool' && value.cp.name === 'temporaryPool'));
   }
 });
 test('class/method parsers construct genuine typed semantic trees rather than encoded-string carriers', () => {
   for (const [owner, helper] of [['ClassSignature', 'parseClass'], ['MethodSignature', 'parseMethod']]) {
     const descriptor = '(Ljava/lang/String;)Ljava/lang/classfile/' + owner + ';';
-    assert.ok(calls(owner, 'parseFrom', descriptor).some(value => value.cp.owner === 'java.lang.classfile.DoppioSignatures' && value.cp.name === helper));
+    assert.ok(calls(owner, 'parseFrom', descriptor).some(value => value.cp.owner === 'jdk.internal.doppio.classfile.DoppioSignatures' && value.cp.name === helper));
     assert.ok(instructions('DoppioSignatures', helper, descriptor).some(value => value.name === 'new' && value.cp.value ===
-      'java.lang.classfile.DoppioSignatures$' + owner + 'Value'));
+      'jdk.internal.doppio.classfile.DoppioSignatures$' + owner + 'Value'));
   }
   for (const [owner, getters] of [['DoppioSignatures$ParameterValue', ['identifier','classBound','interfaceBounds']],
     ['DoppioSignatures$ClassSignatureValue', ['typeParameters','superclassSignature','superinterfaceSignatures','signatureString']],

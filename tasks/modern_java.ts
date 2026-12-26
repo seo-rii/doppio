@@ -4964,112 +4964,36 @@ function modernJava(grunt: IGrunt) {
     grunt.log.ok('Generated ' + outPath);
   });
 
-  grunt.registerTask('javac_modern_classlib', 'Compile Java 9+ bootstrap class-library shims.', function() {
-    var done: (status?: boolean) => void = this.async(),
-      srcDir = 'classes/modern_classlib',
-      outDir = 'classes/modern_classlib/out',
-      compileSupportDir = 'build/modern-classlib-compile-support',
-      runtimeJar = path.resolve('vendor/java_home/lib/rt.jar'),
-      runtimePatchPath = outDir + path.delimiter + srcDir + path.delimiter + compileSupportDir,
-      compileSupportEntries = [
-        'java/nio/file/FileTreeIterator.class',
-        'java/nio/file/FileTreeWalker.class',
-        'java/nio/file/FileTreeWalker$1.class',
-        'java/nio/file/FileTreeWalker$DirectoryNode.class',
-        'java/nio/file/FileTreeWalker$Event.class',
-        'java/nio/file/FileTreeWalker$EventType.class'
-      ],
-      marker = outDir + '/.timestamp',
-      inputFiles = grunt.file.expand([srcDir + '/**/*.java']),
-      specialInputFiles = inputFiles.filter(function(src: string): boolean {
-        return src === srcDir + '/java/lang/System$Logger.java' ||
-          src === srcDir + '/java/lang/System$DoppioLogger.java' ||
-          src === srcDir + '/sun/invoke/util/VerifyAccess.java';
-      }),
-      covariantInputFiles = inputFiles.filter(function(src: string): boolean {
-        return src === srcDir + '/java/lang/classfile/instruction/ConstantInstruction.java' ||
-          src === srcDir + '/java/lang/classfile/instruction/DoppioConstantInstructions.java' ||
-          src === srcDir + '/java/lang/classfile/AnnotationValue.java' ||
-          src === srcDir + '/java/lang/classfile/DoppioAnnotations.java';
-      }),
-      normalInputFiles = inputFiles.filter(function(src: string): boolean {
-        return specialInputFiles.indexOf(src) === -1 && covariantInputFiles.indexOf(src) === -1;
-      }),
-      newestSource = inputFiles.concat(['tasks/modern_java.ts', runtimeJar]).reduce(function(
-          newest: Date, src: string): Date {
-        var mtime = fs.statSync(src).mtime;
-        return mtime > newest ? mtime : newest;
-      }, new Date(0));
+  grunt.registerTask('javac_modern_classlib', 'Compile Java 9 shims and the sealed Java 17 class-file facade.', function() {
     grunt.config.requires('build.javac');
-    var jarTool = path.join(
-      path.dirname(grunt.config('build.javac')),
-      os.platform() === 'win32' ? 'jar.exe' : 'jar');
-    if (inputFiles.length === 0) {
-      return done();
-    }
-    if (fs.existsSync(marker) && fs.statSync(marker).mtime > newestSource) {
-      return done();
-    }
-    grunt.file.mkdir(outDir);
-    function compileSpecialFiles(): void {
-      if (specialInputFiles.length === 0) {
-        fs.writeFileSync(marker, '');
-        done();
-        return;
+    const root = process.cwd(), classlib = path.resolve('classes/modern_classlib'),
+      helper = path.resolve('ci/compile_classfile_metadata.cjs'),
+      output = path.join(classlib, 'out'), work = 'build/modern-classlib-compile-support',
+      staging = path.resolve(work, 'compiled'), support = path.resolve(work, 'support'),
+      marker = path.join(output, '.timestamp'), javac = grunt.config('build.javac'),
+      jar = path.join(path.dirname(javac), os.platform() === 'win32' ? 'jar.exe' : 'jar'),
+      sources = grunt.file.expand(['classes/modern_classlib/**/*.java']).sort(),
+      inventory = JSON.stringify(sources),
+      newest = sources.concat(['tasks/modern_java.ts', helper, 'vendor/java_home/lib/rt.jar'])
+        .reduce((mtime: number, file: string) => Math.max(mtime, fs.statSync(file).mtime.getTime()), 0);
+    if (fs.existsSync(marker) && fs.statSync(marker).mtime.getTime() > newest &&
+        fs.readFileSync(marker, 'utf8') === inventory) return;
+
+    // A moved implementation must never leave loadable classes in its previous package.
+    if (grunt.file.exists(work)) grunt.file.delete(work);
+    grunt.file.mkdir(staging);
+    grunt.file.mkdir(support);
+    require(helper).compileClassFileMetadata({
+      root, classlib, output: staging, support, includeSpecial: true,
+      checked(command: string, args: string[], cwd: string): void {
+        child_process.execFileSync(command === 'jar' ? jar : javac, args, {cwd, stdio: 'inherit'});
       }
-      child_process.exec(shellEscape(grunt.config('build.javac')) + ' -J-Dfile.encoding=UTF8 -source 9 -target 9 -implicit:none --patch-module java.base=' + shellEscape(srcDir) + ' -d ' + shellEscape(outDir) + ' ' + specialInputFiles.map(shellEscape).join(' '),
-        function(err?: any, stdout?: Buffer, stderr?: Buffer) {
-          if (err) {
-            grunt.fail.fatal('Error compiling special modern classlib sources: ' + err + '\n' + stdout.toString() + stderr.toString());
-          }
-          fs.writeFileSync(marker, '');
-          done();
-        });
-    }
-    function compileNormalFiles(): void {
-      if (normalInputFiles.length === 0) {
-        compileSpecialFiles();
-        return;
-      }
-      grunt.file.delete(compileSupportDir);
-      grunt.file.mkdir(compileSupportDir);
-      child_process.execFile(
-      jarTool,
-      ['--extract', '--file', runtimeJar].concat(compileSupportEntries),
-      { cwd: compileSupportDir },
-      function(extractErr?: any, extractStdout?: string, extractStderr?: string) {
-        if (extractErr) {
-          grunt.fail.fatal('Error extracting modern classlib compile support: ' + extractErr + '\n' +
-            extractStdout.toString() + extractStderr.toString());
-        }
-        child_process.exec(shellEscape(grunt.config('build.javac')) + ' -J-Dfile.encoding=UTF8 --release 9 --patch-module java.base=' + shellEscape(runtimePatchPath) + ' -d ' + shellEscape(outDir) + ' ' + normalInputFiles.map(shellEscape).join(' '),
-          function(err?: any, stdout?: Buffer, stderr?: Buffer) {
-            if (err) {
-              grunt.fail.fatal('Error compiling modern classlib: ' + err + '\n' + stdout.toString() + stderr.toString());
-            }
-            compileSpecialFiles();
-          });
-      });
-    }
-    // These four exact Java9-language declarations need the host's nominal
-    // boxed/String covariance for genuine Integer/ConstantDesc and Constable
-    // bridges. Every other normal source still uses --release9.
-    // Compile first so a clean output tree supplies the ABI to the second pass.
-    if (covariantInputFiles.length !== 4) {
-      grunt.fail.fatal('Expected exactly four covariant constant-instruction/annotation sources.');
-      return;
-    }
-    child_process.exec(shellEscape(grunt.config('build.javac')) +
-      ' -J-Dfile.encoding=UTF8 -source 9 -target 9 -implicit:none --patch-module java.base=' +
-      shellEscape(srcDir) + ' -d ' + shellEscape(outDir) + ' ' + covariantInputFiles.map(shellEscape).join(' '),
-      function(err?: any, stdout?: Buffer, stderr?: Buffer) {
-        if (err) {
-          grunt.fail.fatal('Error compiling covariant constant-instruction sources: ' + err + '\n' +
-            stdout.toString() + stderr.toString());
-        }
-        compileNormalFiles();
-      });
+    });
+    if (grunt.file.exists(output)) grunt.file.delete(output);
+    fs.renameSync(staging, output);
+    fs.writeFileSync(marker, inventory);
   });
+
 
   grunt.registerTask('generate_modern_bootstrap_overlay',
       'Generate compiler-facing bootstrap classes with the runtime overlay transformer.', function() {

@@ -1,8 +1,7 @@
 package java.lang.classfile.attribute;
 
-import java.lang.classfile.DoppioDebugAttributes;
-
-public interface LineNumberInfo {
+import jdk.internal.doppio.classfile.DoppioDebugAttributes;
+public sealed interface LineNumberInfo permits DoppioDebugAttributes.LineInfo {
   int startPc();
   int lineNumber();
   static LineNumberInfo of(int startPc, int lineNumber) {

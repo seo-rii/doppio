@@ -88,11 +88,11 @@ test('actual locked SDK has exactly 220 exported-package public types and three 
   for (const name of legacy) assert.ok(native.has(name), 'Actual legacy public ABI: ' + name);
   assert.equal([...native.values()].filter(value => value.layout.attributes.entries.some(item => item.name === 'PermittedSubclasses')).length, 195);
 });
-test('every public type including discontinued models has a real naturally target9 facade class, not a changed native header', () => {
+test('every public type including discontinued models has a real naturally compiled Java 17 facade class, not a changed native header', () => {
   for (const [name, actual] of selected()) {
     const own = facade.get(name); assert.ok(own, 'Missing public facade ' + name);
     assert.equal(actual.bytes.readUInt16BE(6), 69);
-    assert.equal(own.bytes.readUInt16BE(6), 53, 'Natural target9 output: ' + name);
+    assert.equal(own.bytes.readUInt16BE(6), 61, 'Natural Java 17 output: ' + name);
     assert.equal(own.layout.flags & (1 | 16 | 512 | 1024 | 8192 | 16384),
       actual.layout.flags & (1 | 16 | 512 | 1024 | 8192 | 16384), 'Native public type shape: ' + name);
   }
@@ -106,8 +106,21 @@ test('all selected declared public method descriptors, bridges, varargs and abst
 test('all selected public field descriptors and exact numeric/string constant bits match native', () => {
   for (const [name, actual] of selected()) assert.deepEqual(publicFields(facade.get(name)), publicFields(actual), name);
 });
-test('nominal ABI equality does not silently substitute for native sealed source/classfile/reflection topology', () => {
-  assert.equal([...native.values()].filter(value => value.layout.attributes.entries.some(item => item.name === 'PermittedSubclasses')).length, 195);
-  for (const [name] of selected()) assert.ok(!facade.get(name).layout.attributes.entries.some(item => item.name === 'PermittedSubclasses'),
-    'Target9 nominal ABI explicitly remains nonsealed: ' + name);
+test('each exported type retains its native sealed status and direct permitted public children', () => {
+  function publicPermits({layout, bytes}) {
+    const attrs = layout.attributes.entries.filter(item => item.name === 'PermittedSubclasses');
+    if (attrs.length === 0) return null;
+    assert.equal(attrs.length, 1);
+    const {body, length} = attrs[0], count = bytes.readUInt16BE(body);
+    assert.ok(count > 0);
+    assert.equal(length, 2 + count * 2);
+    const permitted = Array.from({length:count}, (_, i) => {
+      const entry = layout.pool[bytes.readUInt16BE(body + 2 + 2*i)];
+      assert.equal(entry.tag, 7);
+      return layout.pool[entry.first].value;
+    });
+    assert.equal(new Set(permitted).size, permitted.length);
+    return permitted.filter(name => name.startsWith(prefix) && native.has(name.slice(prefix.length))).sort();
+  }
+  for (const [name, actual] of selected()) assert.deepEqual(publicPermits(facade.get(name)), publicPermits(actual), name);
 });

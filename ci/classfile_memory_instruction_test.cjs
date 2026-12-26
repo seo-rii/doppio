@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {before, after, test} = require('node:test');
-const {compileClassFileMetadata, runClassFileMetadataGuest} = require('./compile_classfile_metadata.cjs');
+const {facadeFile, compileClassFileMetadata, runClassFileMetadataGuest} = require('./compile_classfile_metadata.cjs');
 const root = path.resolve(__dirname, '..'), classlib = path.join(root, 'classes/modern_classlib');
 const units = new Map(), prefix = 'java/lang/classfile/';
 const models = ['ArrayLoadInstruction', 'ArrayStoreInstruction', 'NewPrimitiveArrayInstruction',
@@ -26,9 +26,9 @@ before(async () => {
   compileClassFileMetadata({root, classlib, output, support, checked});
   for (const relative of [...models.map(name => 'instruction/' + name), 'instruction/DoppioMemoryInstructions',
     'constantpool/DoppioConstantPool', 'CodeBuilder', 'DoppioClassReader', 'Opcode', 'Opcode$Kind']) {
-    const filename = path.join(output, prefix, relative + '.class'), stat = fs.lstatSync(filename);
+    const filename = facadeFile(output, relative, prefix), stat = fs.lstatSync(filename);
     assert.ok(stat.isFile() && !stat.isSymbolicLink()); const bytes = fs.readFileSync(filename);
-    assert.equal(bytes.readUInt16BE(6), 53, 'Naturally target-9 source output, not a rewritten header');
+    assert.equal(bytes.readUInt16BE(6), 61, 'Naturally Java 17 source output, not a rewritten header');
     units.set(relative, {bytes, layout: readStructureLayout(bytes)});
   }
 });
@@ -46,7 +46,7 @@ function calls(owner, name, descriptor) {
 function factory(owner, descriptor) {
   assert.equal(method('instruction/' + owner, 'of', descriptor).flags, 9);
   assert.ok(calls('instruction/' + owner, 'of', descriptor).some(value =>
-    value.cp.owner === 'java.lang.classfile.instruction.DoppioMemoryInstructions' && value.cp.descriptor === descriptor));
+    value.cp.owner === 'jdk.internal.doppio.classfile.DoppioMemoryInstructions' && value.cp.descriptor === descriptor));
 }
 test('seven memory models are actual public native-shaped interfaces with exact getter descriptors', () => {
   for (const name of models) {
@@ -110,10 +110,10 @@ test('native interface-owner and pool-entry invocation overloads preserve real g
 });
 test('nominal type-check factory uses a genuine unbound temporary pool and never invents writable slots', () => {
   assert.ok(calls('instruction/DoppioMemoryInstructions', '<clinit>', '()V').some(value =>
-    value.cp.owner === 'java.lang.classfile.constantpool.DoppioConstantPool' && value.cp.name === 'temporaryPool'));
+    value.cp.owner === 'jdk.internal.doppio.classfile.DoppioConstantPool' && value.cp.name === 'temporaryPool'));
   assert.equal(method('constantpool/DoppioConstantPool', 'temporaryPool', '()Ljava/lang/classfile/constantpool/ConstantPoolBuilder;').flags, 9);
   assert.ok(method('constantpool/DoppioConstantPool', 'temporaryEntry',
-    '(IILjava/lang/classfile/constantpool/PoolEntry;Ljava/lang/classfile/constantpool/PoolEntry;Ljava/lang/Object;)Ljava/lang/classfile/constantpool/DoppioConstantPool$Entry;').code);
+    '(IILjava/lang/classfile/constantpool/PoolEntry;Ljava/lang/classfile/constantpool/PoolEntry;Ljava/lang/Object;)Ljdk/internal/doppio/classfile/DoppioConstantPool$Entry;').code);
 });
 test('compiled opcode inventory distinguishes 209 modern values across24families from4discontinued values', () => {
   const kinds = units.get('Opcode$Kind').layout.fields.entries.filter(value => value.flags === 0x4019).map(value => value.name);

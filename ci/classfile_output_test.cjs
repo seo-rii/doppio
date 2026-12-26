@@ -17,7 +17,7 @@ before(async()=>{
 after(()=>{if(temporary)fs.rmSync(temporary,{recursive:true,force:true});});
 test('ClassEntry buildTo has the exact native public path/pool/consumer descriptor and real Java body',()=>{
   const bytes=fs.readFileSync(path.join(output,'java/lang/classfile/ClassFile.class')),layout=readStructureLayout(bytes);
-  assert.equal(bytes.readUInt16BE(6),53);
+  assert.equal(bytes.readUInt16BE(6),61);
   const found=layout.methods.entries.find(method=>method.name==='buildTo'&&method.descriptor===
     '(Ljava/nio/file/Path;Ljava/lang/classfile/constantpool/ClassEntry;Ljava/lang/classfile/constantpool/ConstantPoolBuilder;Ljava/util/function/Consumer;)V');
   assert.ok(found?.code);assert.equal(found.flags,1);

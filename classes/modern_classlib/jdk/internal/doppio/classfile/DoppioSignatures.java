@@ -1,4 +1,6 @@
-package java.lang.classfile;
+package jdk.internal.doppio.classfile;
+
+import java.lang.classfile.*;
 
 import java.lang.constant.ClassDesc;
 import java.lang.constant.MethodTypeDesc;
@@ -18,33 +20,33 @@ import java.lang.classfile.Signature.ThrowableSig;
 import java.lang.classfile.Signature.TypeParam;
 
 /** Typed immutable field, class and method signature trees and recursive parsers. */
-final class DoppioSignatures {
+public final class DoppioSignatures {
   private DoppioSignatures() { }
 
-  static Signature of(ClassDesc descriptor) {
+  public static Signature of(ClassDesc descriptor) {
     Objects.requireNonNull(descriptor);
     if (descriptor.isArray()) return array(1, of(descriptor.componentType()));
     if (descriptor.isPrimitive()) return base(descriptor);
     return classType(null, descriptor, new TypeArg[0]);
   }
 
-  static BaseTypeSig base(ClassDesc descriptor) {
+  public static BaseTypeSig base(ClassDesc descriptor) {
     Objects.requireNonNull(descriptor);
     if (!descriptor.isPrimitive()) throw new IllegalArgumentException("primitive class type required");
     return base(descriptor.descriptorString().charAt(0));
   }
-  static BaseTypeSig base(char descriptor) {
+  public static BaseTypeSig base(char descriptor) {
     if ("VIJCSBFDZ".indexOf(descriptor) < 0) throw new IllegalArgumentException("invalid base type signature");
     return new BaseValue(descriptor);
   }
 
-  static ClassTypeSig classType(ClassTypeSig outer, ClassDesc descriptor, TypeArg[] arguments) {
+  public static ClassTypeSig classType(ClassTypeSig outer, ClassDesc descriptor, TypeArg[] arguments) {
     Objects.requireNonNull(descriptor);
     if (!descriptor.isClassOrInterface()) throw new IllegalArgumentException("class or interface type required");
     String value = descriptor.descriptorString();
     return classType(outer, value.substring(1, value.length() - 1), arguments);
   }
-  static ClassTypeSig classType(ClassTypeSig outer, String name, TypeArg[] arguments) {
+  public static ClassTypeSig classType(ClassTypeSig outer, String name, TypeArg[] arguments) {
     Objects.requireNonNull(name);
     TypeArg[] copy = Objects.requireNonNull(arguments).clone();
     for (TypeArg argument : copy) Objects.requireNonNull(argument);
@@ -52,17 +54,17 @@ final class DoppioSignatures {
       Collections.unmodifiableList(Arrays.asList(copy)));
   }
 
-  static TypeVarSig variable(String identifier) { return new VariableValue(Objects.requireNonNull(identifier)); }
+  public static TypeVarSig variable(String identifier) { return new VariableValue(Objects.requireNonNull(identifier)); }
 
-  static ArrayTypeSig array(int dimensions, Signature component) {
+  public static ArrayTypeSig array(int dimensions, Signature component) {
     Objects.requireNonNull(component);
     int existing = component instanceof ArrayValue ? ((ArrayValue) component).depth : 0;
     if (dimensions < 1 || dimensions > 255 - existing) throw new IllegalArgumentException("illegal array depth value");
     return new ArrayValue(dimensions + existing, existing == 0 ? component : ((ArrayValue) component).element);
   }
 
-  static TypeArg.Unbounded unbounded() { return UnboundedValue.INSTANCE; }
-  static TypeArg.Bounded bounded(TypeArg.Bounded.WildcardIndicator wildcard, RefTypeSig bound) {
+  public static TypeArg.Unbounded unbounded() { return UnboundedValue.INSTANCE; }
+  public static TypeArg.Bounded bounded(TypeArg.Bounded.WildcardIndicator wildcard, RefTypeSig bound) {
     return new BoundedValue(Objects.requireNonNull(wildcard), Objects.requireNonNull(bound));
   }
 
@@ -73,20 +75,20 @@ final class DoppioSignatures {
   }
   private static <T> List<T> copyArray(T[] values) { return copyList(Arrays.asList(Objects.requireNonNull(values).clone())); }
 
-  static TypeParam parameter(String identifier, RefTypeSig bound, RefTypeSig[] interfaces) {
+  public static TypeParam parameter(String identifier, RefTypeSig bound, RefTypeSig[] interfaces) {
     return new ParameterValue(Objects.requireNonNull(identifier), Optional.ofNullable(bound), copyArray(interfaces));
   }
-  static TypeParam parameter(String identifier, Optional<RefTypeSig> bound, RefTypeSig[] interfaces) {
+  public static TypeParam parameter(String identifier, Optional<RefTypeSig> bound, RefTypeSig[] interfaces) {
     return new ParameterValue(Objects.requireNonNull(identifier), Objects.requireNonNull(bound), copyArray(interfaces));
   }
-  static ClassSignature classSignature(List<TypeParam> parameters, ClassTypeSig superclass, ClassTypeSig[] interfaces) {
+  public static ClassSignature classSignature(List<TypeParam> parameters, ClassTypeSig superclass, ClassTypeSig[] interfaces) {
     return new ClassSignatureValue(copyList(parameters), Objects.requireNonNull(superclass), copyArray(interfaces));
   }
-  static MethodSignature methodSignature(List<TypeParam> parameters, List<ThrowableSig> exceptions,
+  public static MethodSignature methodSignature(List<TypeParam> parameters, List<ThrowableSig> exceptions,
       Signature result, Signature[] arguments) {
     return new MethodSignatureValue(copyList(parameters), copyList(exceptions), Objects.requireNonNull(result), copyArray(arguments));
   }
-  static MethodSignature methodSignature(MethodTypeDesc descriptor) {
+  public static MethodSignature methodSignature(MethodTypeDesc descriptor) {
     Objects.requireNonNull(descriptor);
     Signature result = of(descriptor.returnType());
     List<Signature> arguments = new ArrayList<Signature>();
@@ -95,7 +97,7 @@ final class DoppioSignatures {
       copyList(Collections.<ThrowableSig>emptyList()), result, Collections.unmodifiableList(arguments));
   }
 
-  static Signature parse(String value) {
+  public static Signature parse(String value) {
     Parser parser = new Parser(Objects.requireNonNull(value));
     try {
       Signature result = parser.type();
@@ -104,7 +106,7 @@ final class DoppioSignatures {
     throw new IllegalArgumentException("Not a valid type signature: " + value);
   }
 
-  static ClassSignature parseClass(String value) {
+  public static ClassSignature parseClass(String value) {
     Parser parser = new Parser(Objects.requireNonNull(value));
     try {
       List<TypeParam> parameters = parser.parameters();
@@ -117,7 +119,7 @@ final class DoppioSignatures {
     }
   }
 
-  static MethodSignature parseMethod(String value) {
+  public static MethodSignature parseMethod(String value) {
     Parser parser = new Parser(Objects.requireNonNull(value));
     try {
       List<TypeParam> parameters = parser.parameters();
@@ -224,7 +226,7 @@ final class DoppioSignatures {
     }
   }
 
-  private static final class BaseValue implements BaseTypeSig {
+  public static final class BaseValue implements BaseTypeSig {
     final char value;
     BaseValue(char value) { this.value = value; }
     public char baseType() { return value; }
@@ -234,7 +236,7 @@ final class DoppioSignatures {
     public String toString() { return "BaseTypeSigImpl[baseType=" + value + "]"; }
   }
 
-  private static final class VariableValue implements TypeVarSig {
+  public static final class VariableValue implements TypeVarSig {
     final String name;
     VariableValue(String name) { this.name = name; }
     public String identifier() { return name; }
@@ -244,7 +246,7 @@ final class DoppioSignatures {
     public String toString() { return "TypeVarSigImpl[identifier=" + name + "]"; }
   }
 
-  private static final class ArrayValue implements ArrayTypeSig {
+  public static final class ArrayValue implements ArrayTypeSig {
     final int depth;
     final Signature element;
     ArrayValue(int depth, Signature element) { this.depth = depth; this.element = element; }
@@ -261,7 +263,7 @@ final class DoppioSignatures {
     public String toString() { return "ArrayTypeSigImpl[arrayDepth=" + depth + ", elemType=" + element + "]"; }
   }
 
-  private static final class ClassValue implements ClassTypeSig {
+  public static final class ClassValue implements ClassTypeSig {
     final Optional<ClassTypeSig> outer;
     final String name;
     final List<TypeArg> arguments;
@@ -302,7 +304,7 @@ final class DoppioSignatures {
     public String toString() { return "ClassTypeSigImpl[outerType=" + outer + ", className=" + name + ", typeArgs=" + arguments + "]"; }
   }
 
-  private enum UnboundedValue implements TypeArg.Unbounded { INSTANCE }
+  public enum UnboundedValue implements TypeArg.Unbounded { INSTANCE }
 
   private static StringBuilder parameterPrefix(List<TypeParam> parameters) {
     StringBuilder result = new StringBuilder();
@@ -318,7 +320,7 @@ final class DoppioSignatures {
     return result;
   }
 
-  private static final class ParameterValue implements TypeParam {
+  public static final class ParameterValue implements TypeParam {
     final String identifier;
     final Optional<RefTypeSig> bound;
     final List<RefTypeSig> interfaces;
@@ -337,7 +339,7 @@ final class DoppioSignatures {
     public String toString() { return "TypeParamImpl[identifier=" + identifier + ", classBound=" + bound + ", interfaceBounds=" + interfaces + "]"; }
   }
 
-  private static final class ClassSignatureValue implements ClassSignature {
+  public static final class ClassSignatureValue implements ClassSignature {
     final List<TypeParam> parameters;
     final ClassTypeSig superclass;
     final List<ClassTypeSig> interfaces;
@@ -361,7 +363,7 @@ final class DoppioSignatures {
     public String toString() { return "ClassSignatureImpl[typeParameters=" + parameters + ", superclassSignature=" + superclass + ", superinterfaceSignatures=" + interfaces + "]"; }
   }
 
-  private static final class MethodSignatureValue implements MethodSignature {
+  public static final class MethodSignatureValue implements MethodSignature {
     final List<TypeParam> parameters;
     final List<ThrowableSig> exceptions;
     final Signature result;
@@ -389,7 +391,7 @@ final class DoppioSignatures {
     public String toString() { return "MethodSignatureImpl[typeParameters=" + parameters + ", throwableSignatures=" + exceptions + ", result=" + result + ", arguments=" + arguments + "]"; }
   }
 
-  private static final class BoundedValue implements TypeArg.Bounded {
+  public static final class BoundedValue implements TypeArg.Bounded {
     final WildcardIndicator wildcard;
     final RefTypeSig bound;
     BoundedValue(WildcardIndicator wildcard, RefTypeSig bound) { this.wildcard = wildcard; this.bound = bound; }

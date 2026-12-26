@@ -13,7 +13,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
-public interface InvokeDynamicInstruction extends Instruction {
+public sealed interface InvokeDynamicInstruction extends Instruction permits DoppioInvokeDynamicInstructionValue {
   InvokeDynamicEntry invokedynamic();
   default Utf8Entry name() { return invokedynamic().name(); }
   default Utf8Entry type() { return invokedynamic().type(); }
@@ -27,10 +27,15 @@ public interface InvokeDynamicInstruction extends Instruction {
   static InvokeDynamicInstruction of(InvokeDynamicEntry entry) {
     final InvokeDynamicEntry constant = Objects.requireNonNull(entry);
     if (constant.tag() != 18) throw new IllegalArgumentException("invokedynamic requires an InvokeDynamic entry");
-    return new InvokeDynamicInstruction() {
-      public InvokeDynamicEntry invokedynamic() { return constant; }
+    return new DoppioInvokeDynamicInstructionValue(constant);
+  }
+}
+
+final class DoppioInvokeDynamicInstructionValue implements java.lang.classfile.instruction.InvokeDynamicInstruction {
+  private final InvokeDynamicEntry constant;
+  DoppioInvokeDynamicInstructionValue(InvokeDynamicEntry constant) { this.constant = constant; }
+  public InvokeDynamicEntry invokedynamic() { return constant; }
       public Opcode opcode() { return Opcode.INVOKEDYNAMIC; }
       public int sizeInBytes() { return 5; }
-    };
-  }
+
 }

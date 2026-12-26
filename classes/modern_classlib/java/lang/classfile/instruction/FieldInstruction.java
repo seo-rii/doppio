@@ -1,9 +1,10 @@
 package java.lang.classfile.instruction;
 
+import jdk.internal.doppio.classfile.DoppioClassReader;
 import java.lang.classfile.*;
 import java.lang.classfile.constantpool.*;
 import java.lang.constant.ClassDesc;
-public interface FieldInstruction extends Instruction {
+public sealed interface FieldInstruction extends Instruction permits DoppioClassReader.FieldInstructionValue {
   FieldRefEntry field();
   default ClassEntry owner() { return field().owner(); }
   default Utf8Entry name() { return field().name(); }

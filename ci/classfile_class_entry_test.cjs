@@ -21,9 +21,9 @@ before(async () => {
   output = path.join(temporary, 'compiled'); const support = path.join(temporary, 'support');
   fs.mkdirSync(output); fs.mkdirSync(support);
   compileClassFileMetadata({root, classlib, output, support, checked});
-  const filename = path.join(output, 'java/lang/classfile/constantpool/DoppioConstantPool$ClassValue.class');
+  const filename = path.join(output, 'jdk/internal/doppio/classfile/DoppioConstantPool$ClassValue.class');
   const stat = fs.lstatSync(filename); assert.ok(stat.isFile() && !stat.isSymbolicLink());
-  const bytes = fs.readFileSync(filename); assert.equal(bytes.readUInt16BE(6), 53, 'Natural release9 ClassEntry output');
+  const bytes = fs.readFileSync(filename); assert.equal(bytes.readUInt16BE(6), 61, 'Natural Java 17 ClassEntry output');
   unit = {bytes, layout: readStructureLayout(bytes)};
 });
 after(() => { if (temporary) fs.rmSync(temporary, {recursive: true, force: true}); });

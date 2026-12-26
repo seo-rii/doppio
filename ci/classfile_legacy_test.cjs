@@ -30,10 +30,10 @@ test('all three genuine legacy facade interfaces expose native parents and exact
   ['$RetInstruction',prefix,[['slot','()I',1025],['of','(Ljava/lang/classfile/Opcode;I)L'+prefix+'$RetInstruction;',9],['of','(I)L'+prefix+'$RetInstruction;',9]]]
  ]){
   const bytes=fs.readFileSync(path.join(output,prefix+suffix+'.class')),layout=readStructureLayout(bytes),pool=layout.pool;
-  assert.equal(bytes.readUInt16BE(6),53,'Natural release9 compiler output');assert.equal(layout.flags,1537);
+  assert.equal(bytes.readUInt16BE(6),61,'Natural Java 17 compiler output');assert.equal(layout.flags,1537);
   assert.equal(layout.interfaceCount,1);const entry=pool[bytes.readUInt16BE(layout.interfacesOffset)];assert.equal(pool[entry.first].value,parent);
   assert.deepEqual(layout.methods.entries.map(method=>[method.name,method.descriptor,method.flags]),methods);
-  assert.equal(layout.attributes.entries.some(attribute=>attribute.name==='PermittedSubclasses'),false,'Sealing remains independent and unproved');
+  assert.equal(layout.attributes.entries.some(attribute=>attribute.name==='PermittedSubclasses'),true,'All three discontinued declarations are sealed');
   assert.equal(layout.attributes.entries.some(attribute=>attribute.name==='Deprecated'),false,'Discontinued is not deprecation');
   for(const method of layout.methods.entries)if(method.flags&8)assert.ok(method.code,'Actual forwarding factory body');
  }

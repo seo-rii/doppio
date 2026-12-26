@@ -1,4 +1,6 @@
-package java.lang.classfile;
+package jdk.internal.doppio.classfile;
+
+import java.lang.classfile.*;
 
 import java.lang.classfile.constantpool.DoubleEntry;
 import java.lang.classfile.constantpool.FloatEntry;
@@ -12,7 +14,7 @@ import java.util.List;
 import java.util.Objects;
 
 /** Immutable, entry-preserving annotation models; encoding belongs to the attribute codec. */
-final class DoppioAnnotations {
+public final class DoppioAnnotations {
   private DoppioAnnotations() { }
 
   private static <T> List<T> copyList(List<T> values) {
@@ -21,29 +23,29 @@ final class DoppioAnnotations {
     return Collections.unmodifiableList(copy);
   }
 
-  static Annotation annotation(Utf8Entry type, List<AnnotationElement> elements) {
+  public static Annotation annotation(Utf8Entry type, List<AnnotationElement> elements) {
     return new AnnotationModel(Objects.requireNonNull(type), copyList(elements));
   }
-  static AnnotationElement element(Utf8Entry name, AnnotationValue value) {
+  public static AnnotationElement element(Utf8Entry name, AnnotationValue value) {
     return new ElementModel(Objects.requireNonNull(name), Objects.requireNonNull(value));
   }
-  static AnnotationValue.OfString string(Utf8Entry value) { return new StringValue(Objects.requireNonNull(value)); }
-  static AnnotationValue.OfDouble doubleValue(DoubleEntry value) { return new DoubleValue(Objects.requireNonNull(value)); }
-  static AnnotationValue.OfFloat floatValue(FloatEntry value) { return new FloatValue(Objects.requireNonNull(value)); }
-  static AnnotationValue.OfLong longValue(LongEntry value) { return new LongValue(Objects.requireNonNull(value)); }
-  static AnnotationValue.OfInt intValue(IntegerEntry value) { return new IntValue(Objects.requireNonNull(value)); }
-  static AnnotationValue.OfShort shortValue(IntegerEntry value) { return new ShortValue(Objects.requireNonNull(value)); }
-  static AnnotationValue.OfChar charValue(IntegerEntry value) { return new CharValue(Objects.requireNonNull(value)); }
-  static AnnotationValue.OfByte byteValue(IntegerEntry value) { return new ByteValue(Objects.requireNonNull(value)); }
-  static AnnotationValue.OfBoolean booleanValue(IntegerEntry value) { return new BooleanValue(Objects.requireNonNull(value)); }
-  static AnnotationValue.OfClass classValue(Utf8Entry type) { return new ClassValue(Objects.requireNonNull(type)); }
-  static AnnotationValue.OfEnum enumValue(Utf8Entry type, Utf8Entry name) {
+  public static AnnotationValue.OfString string(Utf8Entry value) { return new StringValue(Objects.requireNonNull(value)); }
+  public static AnnotationValue.OfDouble doubleValue(DoubleEntry value) { return new DoubleValue(Objects.requireNonNull(value)); }
+  public static AnnotationValue.OfFloat floatValue(FloatEntry value) { return new FloatValue(Objects.requireNonNull(value)); }
+  public static AnnotationValue.OfLong longValue(LongEntry value) { return new LongValue(Objects.requireNonNull(value)); }
+  public static AnnotationValue.OfInt intValue(IntegerEntry value) { return new IntValue(Objects.requireNonNull(value)); }
+  public static AnnotationValue.OfShort shortValue(IntegerEntry value) { return new ShortValue(Objects.requireNonNull(value)); }
+  public static AnnotationValue.OfChar charValue(IntegerEntry value) { return new CharValue(Objects.requireNonNull(value)); }
+  public static AnnotationValue.OfByte byteValue(IntegerEntry value) { return new ByteValue(Objects.requireNonNull(value)); }
+  public static AnnotationValue.OfBoolean booleanValue(IntegerEntry value) { return new BooleanValue(Objects.requireNonNull(value)); }
+  public static AnnotationValue.OfClass classValue(Utf8Entry type) { return new ClassValue(Objects.requireNonNull(type)); }
+  public static AnnotationValue.OfEnum enumValue(Utf8Entry type, Utf8Entry name) {
     return new EnumValue(Objects.requireNonNull(type), Objects.requireNonNull(name));
   }
-  static AnnotationValue.OfAnnotation nested(Annotation value) { return new NestedValue(Objects.requireNonNull(value)); }
-  static AnnotationValue.OfArray array(List<AnnotationValue> values) { return new ArrayValue(copyList(values)); }
+  public static AnnotationValue.OfAnnotation nested(Annotation value) { return new NestedValue(Objects.requireNonNull(value)); }
+  public static AnnotationValue.OfArray array(List<AnnotationValue> values) { return new ArrayValue(copyList(values)); }
 
-  static AnnotationValue of(Object value) {
+  public static AnnotationValue of(Object value) {
     if (value instanceof String) return AnnotationValue.ofString((String) value);
     if (value instanceof Byte) return AnnotationValue.ofByte(((Byte) value).byteValue());
     if (value instanceof Boolean) return AnnotationValue.ofBoolean(((Boolean) value).booleanValue());
@@ -82,7 +84,7 @@ final class DoppioAnnotations {
     return array(values);
   }
 
-  private static final class AnnotationModel implements Annotation {
+  public static final class AnnotationModel implements Annotation {
     final Utf8Entry type;
     final List<AnnotationElement> elements;
     AnnotationModel(Utf8Entry type, List<AnnotationElement> elements) { this.type = type; this.elements = elements; }
@@ -95,7 +97,7 @@ final class DoppioAnnotations {
     public int hashCode() { return 31 * type.hashCode() + elements.hashCode(); }
     public String toString() { return "Annotation[" + type.stringValue() + (elements.isEmpty() ? "" : " " + elements) + "]"; }
   }
-  private static final class ElementModel implements AnnotationElement {
+  public static final class ElementModel implements AnnotationElement {
     final Utf8Entry name;
     final AnnotationValue value;
     ElementModel(Utf8Entry name, AnnotationValue value) { this.name = name; this.value = value; }
@@ -108,7 +110,7 @@ final class DoppioAnnotations {
     public String toString() { return name + "=" + value; }
   }
 
-  private abstract static class SingleValue<T> implements AnnotationValue {
+  public abstract static sealed class SingleValue<T> implements AnnotationValue {
     final T value;
     SingleValue(T value) { this.value = value; }
     public final boolean equals(Object other) {
@@ -121,77 +123,77 @@ final class DoppioAnnotations {
         + "=" + value + "]";
     }
   }
-  private static final class StringValue extends SingleValue<Utf8Entry> implements AnnotationValue.OfString {
+  public static final class StringValue extends SingleValue<Utf8Entry> implements AnnotationValue.OfString {
     StringValue(Utf8Entry value) { super(value); }
     public int tag() { return TAG_STRING; }
     public Utf8Entry constant() { return value; }
     public String stringValue() { return value.stringValue(); }
   }
-  private static final class DoubleValue extends SingleValue<DoubleEntry> implements AnnotationValue.OfDouble {
+  public static final class DoubleValue extends SingleValue<DoubleEntry> implements AnnotationValue.OfDouble {
     DoubleValue(DoubleEntry value) { super(value); }
     public int tag() { return TAG_DOUBLE; }
     public DoubleEntry constant() { return value; }
     public double doubleValue() { return value.doubleValue(); }
   }
-  private static final class FloatValue extends SingleValue<FloatEntry> implements AnnotationValue.OfFloat {
+  public static final class FloatValue extends SingleValue<FloatEntry> implements AnnotationValue.OfFloat {
     FloatValue(FloatEntry value) { super(value); }
     public int tag() { return TAG_FLOAT; }
     public FloatEntry constant() { return value; }
     public float floatValue() { return value.floatValue(); }
   }
-  private static final class LongValue extends SingleValue<LongEntry> implements AnnotationValue.OfLong {
+  public static final class LongValue extends SingleValue<LongEntry> implements AnnotationValue.OfLong {
     LongValue(LongEntry value) { super(value); }
     public int tag() { return TAG_LONG; }
     public LongEntry constant() { return value; }
     public long longValue() { return value.longValue(); }
   }
-  private static final class IntValue extends SingleValue<IntegerEntry> implements AnnotationValue.OfInt {
+  public static final class IntValue extends SingleValue<IntegerEntry> implements AnnotationValue.OfInt {
     IntValue(IntegerEntry value) { super(value); }
     public int tag() { return TAG_INT; }
     public IntegerEntry constant() { return value; }
     public int intValue() { return value.intValue(); }
   }
-  private static final class ShortValue extends SingleValue<IntegerEntry> implements AnnotationValue.OfShort {
+  public static final class ShortValue extends SingleValue<IntegerEntry> implements AnnotationValue.OfShort {
     ShortValue(IntegerEntry value) { super(value); }
     public int tag() { return TAG_SHORT; }
     public IntegerEntry constant() { return value; }
     public short shortValue() { return (short) value.intValue(); }
   }
-  private static final class CharValue extends SingleValue<IntegerEntry> implements AnnotationValue.OfChar {
+  public static final class CharValue extends SingleValue<IntegerEntry> implements AnnotationValue.OfChar {
     CharValue(IntegerEntry value) { super(value); }
     public int tag() { return TAG_CHAR; }
     public IntegerEntry constant() { return value; }
     public char charValue() { return (char) value.intValue(); }
   }
-  private static final class ByteValue extends SingleValue<IntegerEntry> implements AnnotationValue.OfByte {
+  public static final class ByteValue extends SingleValue<IntegerEntry> implements AnnotationValue.OfByte {
     ByteValue(IntegerEntry value) { super(value); }
     public int tag() { return TAG_BYTE; }
     public IntegerEntry constant() { return value; }
     public byte byteValue() { return (byte) value.intValue(); }
   }
-  private static final class BooleanValue extends SingleValue<IntegerEntry> implements AnnotationValue.OfBoolean {
+  public static final class BooleanValue extends SingleValue<IntegerEntry> implements AnnotationValue.OfBoolean {
     BooleanValue(IntegerEntry value) { super(value); }
     public int tag() { return TAG_BOOLEAN; }
     public IntegerEntry constant() { return value; }
     public boolean booleanValue() { return value.intValue() != 0; }
   }
-  private static final class ClassValue extends SingleValue<Utf8Entry> implements AnnotationValue.OfClass {
+  public static final class ClassValue extends SingleValue<Utf8Entry> implements AnnotationValue.OfClass {
     ClassValue(Utf8Entry value) { super(value); }
     public int tag() { return TAG_CLASS; }
     public Utf8Entry className() { return value; }
   }
-  private static final class NestedValue extends SingleValue<Annotation> implements AnnotationValue.OfAnnotation {
+  public static final class NestedValue extends SingleValue<Annotation> implements AnnotationValue.OfAnnotation {
     NestedValue(Annotation value) { super(value); }
     public int tag() { return TAG_ANNOTATION; }
     public Annotation annotation() { return value; }
     public String toString() { return "OfAnnotationImpl[annotation=" + value + "]"; }
   }
-  private static final class ArrayValue extends SingleValue<List<AnnotationValue>> implements AnnotationValue.OfArray {
+  public static final class ArrayValue extends SingleValue<List<AnnotationValue>> implements AnnotationValue.OfArray {
     ArrayValue(List<AnnotationValue> value) { super(value); }
     public int tag() { return TAG_ARRAY; }
     public List<AnnotationValue> values() { return value; }
   }
-  private static final class EnumValue implements AnnotationValue.OfEnum {
+  public static final class EnumValue implements AnnotationValue.OfEnum {
     final Utf8Entry type, name;
     EnumValue(Utf8Entry type, Utf8Entry name) { this.type = type; this.name = name; }
     public int tag() { return TAG_ENUM; }

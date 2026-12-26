@@ -1,13 +1,13 @@
 package java.lang.classfile.attribute;
 
-import java.lang.classfile.DoppioClassReader;
+import jdk.internal.doppio.classfile.DoppioClassReader;
 import java.lang.classfile.Label;
 import java.lang.classfile.constantpool.ClassEntry;
 import java.lang.constant.ClassDesc;
 import java.util.List;
 
 /** Expanded verification entries: a long/double occupies one entry, but two JVM slots. */
-public interface StackMapFrameInfo {
+public sealed interface StackMapFrameInfo permits DoppioClassReader.FrameValue {
   int frameType();
   Label target();
   List<VerificationTypeInfo> locals();
@@ -16,7 +16,9 @@ public interface StackMapFrameInfo {
     return DoppioClassReader.stackMapFrame(target, locals, stack);
   }
 
-  interface VerificationTypeInfo {
+  sealed interface VerificationTypeInfo permits
+      StackMapFrameInfo.ObjectVerificationTypeInfo, StackMapFrameInfo.SimpleVerificationTypeInfo,
+      StackMapFrameInfo.UninitializedVerificationTypeInfo {
     int ITEM_TOP = 0;
     int ITEM_INTEGER = 1;
     int ITEM_FLOAT = 2;
@@ -37,14 +39,15 @@ public interface StackMapFrameInfo {
     public int tag() { return tag; }
   }
 
-  interface ObjectVerificationTypeInfo extends VerificationTypeInfo {
+  sealed interface ObjectVerificationTypeInfo extends VerificationTypeInfo permits DoppioClassReader.ObjectTypeValue {
     static ObjectVerificationTypeInfo of(ClassEntry className) { return DoppioClassReader.objectVerificationType(className); }
     static ObjectVerificationTypeInfo of(ClassDesc classDesc) { return DoppioClassReader.objectVerificationType(classDesc); }
     ClassEntry className();
     default ClassDesc classSymbol() { return className().asSymbol(); }
   }
 
-  interface UninitializedVerificationTypeInfo extends VerificationTypeInfo {
+  sealed interface UninitializedVerificationTypeInfo extends VerificationTypeInfo permits
+      DoppioClassReader.UninitializedTypeValue {
     Label newTarget();
     static UninitializedVerificationTypeInfo of(Label newTarget) {
       return DoppioClassReader.uninitializedVerificationType(newTarget);

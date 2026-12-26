@@ -1,11 +1,12 @@
 package java.lang.classfile;
 
-import java.lang.classfile.constantpool.DoppioConstantPool;
+import jdk.internal.doppio.classfile.DoppioAnnotations;
+import jdk.internal.doppio.classfile.DoppioConstantPool;
 import java.lang.classfile.constantpool.Utf8Entry;
 import java.lang.constant.ClassDesc;
 
 /** A named annotation element value. */
-public interface AnnotationElement {
+public sealed interface AnnotationElement permits DoppioAnnotations.ElementModel {
   Utf8Entry name();
   AnnotationValue value();
 

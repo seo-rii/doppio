@@ -1,4 +1,6 @@
-package java.lang.classfile;
+package jdk.internal.doppio.classfile;
+
+import java.lang.classfile.*;
 
 import java.lang.classfile.attribute.CodeAttribute;
 import java.lang.classfile.attribute.LocalVariableInfo;
@@ -21,18 +23,18 @@ import java.util.Objects;
 import java.util.function.Function;
 
 /** Library verification: no class definition, initialization or host verifier as a verdict. */
-final class DoppioClassFileVerifier {
+public final class DoppioClassFileVerifier {
   private DoppioClassFileVerifier() {}
 
-  static List<VerifyError> verify(byte[] bytes) {
+  public static List<VerifyError> verify(byte[] bytes) {
     return verify(bytes, name -> null);
   }
 
-  static List<VerifyError> verify(byte[] bytes, Function<Utf8Entry, AttributeMapper<?>> customAttributes) {
+  public static List<VerifyError> verify(byte[] bytes, Function<Utf8Entry, AttributeMapper<?>> customAttributes) {
     return verify(bytes, customAttributes, ClassHierarchyResolver.defaultResolver());
   }
 
-  static List<VerifyError> verify(byte[] bytes, Function<Utf8Entry, AttributeMapper<?>> customAttributes,
+  public static List<VerifyError> verify(byte[] bytes, Function<Utf8Entry, AttributeMapper<?>> customAttributes,
       ClassHierarchyResolver resolver) {
     Objects.requireNonNull(bytes);
     Objects.requireNonNull(customAttributes);
@@ -41,11 +43,11 @@ final class DoppioClassFileVerifier {
     catch (IllegalArgumentException malformed) { return error(malformed.getMessage()); }
   }
 
-  static List<VerifyError> verify(ClassModel model) {
+  public static List<VerifyError> verify(ClassModel model) {
     return verify(model, ClassHierarchyResolver.defaultResolver());
   }
 
-  static List<VerifyError> verify(ClassModel model, ClassHierarchyResolver resolver) {
+  public static List<VerifyError> verify(ClassModel model, ClassHierarchyResolver resolver) {
     Objects.requireNonNull(model);
     Objects.requireNonNull(resolver);
     List<VerifyError> errors = new ArrayList<>();

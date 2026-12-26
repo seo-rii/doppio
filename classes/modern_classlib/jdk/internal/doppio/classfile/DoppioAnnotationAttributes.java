@@ -1,4 +1,6 @@
-package java.lang.classfile;
+package jdk.internal.doppio.classfile;
+
+import java.lang.classfile.*;
 
 import java.lang.classfile.AttributeMapper.AttributeStability;
 import java.lang.classfile.attribute.*;
@@ -49,13 +51,13 @@ public final class DoppioAnnotationAttributes {
     }
     abstract void payload(BufWriter writer, A value);
   }
-  static AttributeMapper<RuntimeVisibleAnnotationsAttribute> runtimeVisibleAnnotationsMapper() { return VISIBLE; }
-  static AttributeMapper<RuntimeInvisibleAnnotationsAttribute> runtimeInvisibleAnnotationsMapper() { return INVISIBLE; }
-  static AttributeMapper<RuntimeVisibleParameterAnnotationsAttribute> runtimeVisibleParameterAnnotationsMapper() { return VISIBLE_PARAMETERS; }
-  static AttributeMapper<RuntimeInvisibleParameterAnnotationsAttribute> runtimeInvisibleParameterAnnotationsMapper() { return INVISIBLE_PARAMETERS; }
-  static AttributeMapper<AnnotationDefaultAttribute> annotationDefaultMapper() { return DEFAULT; }
+  public static AttributeMapper<RuntimeVisibleAnnotationsAttribute> runtimeVisibleAnnotationsMapper() { return VISIBLE; }
+  public static AttributeMapper<RuntimeInvisibleAnnotationsAttribute> runtimeInvisibleAnnotationsMapper() { return INVISIBLE; }
+  public static AttributeMapper<RuntimeVisibleParameterAnnotationsAttribute> runtimeVisibleParameterAnnotationsMapper() { return VISIBLE_PARAMETERS; }
+  public static AttributeMapper<RuntimeInvisibleParameterAnnotationsAttribute> runtimeInvisibleParameterAnnotationsMapper() { return INVISIBLE_PARAMETERS; }
+  public static AttributeMapper<AnnotationDefaultAttribute> annotationDefaultMapper() { return DEFAULT; }
 
-  static Attribute<?> read(AttributedElement owner, ClassReader reader, Utf8Entry name, int start, byte[] payload) {
+  public static Attribute<?> read(AttributedElement owner, ClassReader reader, Utf8Entry name, int start, byte[] payload) {
     String key = name.stringValue();
     boolean visible = "RuntimeVisibleAnnotations".equals(key);
     boolean invisible = "RuntimeInvisibleAnnotations".equals(key);
@@ -87,7 +89,7 @@ public final class DoppioAnnotationAttributes {
 
   // Shared with type-annotation codecs: one framed cursor consumes a semantic
   // annotation suffix, never rereads bytes outside its containing attribute.
-  static final class Cursor {
+  public static final class Cursor {
     final ClassReader reader; final int end; int at;
     Cursor(ClassReader reader, int start, int end) {
       this.reader = Objects.requireNonNull(reader); this.at = start; this.end = end;
@@ -101,19 +103,19 @@ public final class DoppioAnnotationAttributes {
     }
     void finish() { require(at == end, "Trailing annotation attribute data"); }
   }
-  static List<Annotation> readAnnotations(Cursor cursor) {
+  public static List<Annotation> readAnnotations(Cursor cursor) {
     int count = cursor.u2(); List<Annotation> annotations = new ArrayList<Annotation>();
     for (int index = 0; index < count; index++) annotations.add(readAnnotation(cursor));
     return annotations;
   }
-  static Annotation readAnnotation(Cursor cursor) {
+  public static Annotation readAnnotation(Cursor cursor) {
     Utf8Entry className = cursor.entry(Utf8Entry.class); int count = cursor.u2();
     List<AnnotationElement> elements = new ArrayList<AnnotationElement>();
     for (int index = 0; index < count; index++)
       elements.add(AnnotationElement.of(cursor.entry(Utf8Entry.class), readValue(cursor)));
     return Annotation.of(className, elements);
   }
-  static AnnotationValue readValue(Cursor cursor) {
+  public static AnnotationValue readValue(Cursor cursor) {
     int tagAt = cursor.at, tag = cursor.u1();
     switch (tag) {
       case AnnotationValue.TAG_BYTE: return AnnotationValue.ofByte(cursor.entry(IntegerEntry.class));
@@ -136,17 +138,17 @@ public final class DoppioAnnotationAttributes {
       default: throw new IllegalArgumentException("Unexpected tag '" + (char) tag + "' in AnnotationValue, pos = " + tagAt);
     }
   }
-  static void writeAnnotations(BufWriter writer, List<Annotation> annotations) {
+  public static void writeAnnotations(BufWriter writer, List<Annotation> annotations) {
     writer.writeU2(annotations.size());
     for (Annotation annotation : annotations) writeAnnotation(writer, annotation);
   }
-  static void writeAnnotation(BufWriter writer, Annotation annotation) {
+  public static void writeAnnotation(BufWriter writer, Annotation annotation) {
     writer.writeIndex(annotation.className()); writer.writeU2(annotation.elements().size());
     for (AnnotationElement element : annotation.elements()) {
       writer.writeIndex(element.name()); writeValue(writer, element.value());
     }
   }
-  static void writeValue(BufWriter writer, AnnotationValue value) {
+  public static void writeValue(BufWriter writer, AnnotationValue value) {
     int tag = value.tag(); writer.writeU1(tag);
     switch (tag) {
       case AnnotationValue.TAG_BYTE: case AnnotationValue.TAG_CHAR: case AnnotationValue.TAG_DOUBLE:
@@ -171,10 +173,10 @@ public final class DoppioAnnotationAttributes {
     writer.writeU1(parameters.size());
     for (List<Annotation> annotations : parameters) writeAnnotations(writer, annotations);
   }
-  static byte[] retainedPayload(Attribute<?> attribute) {
+  public static byte[] retainedPayload(Attribute<?> attribute) {
     return attribute instanceof Base && ((Base<?>) attribute).payload != null ? ((Base<?>) attribute).payload.clone() : null;
   }
-  static ConstantPool sourcePool(Attribute<?> attribute) { return attribute instanceof Base ? ((Base<?>) attribute).pool : null; }
+  public static ConstantPool sourcePool(Attribute<?> attribute) { return attribute instanceof Base ? ((Base<?>) attribute).pool : null; }
   public static RuntimeVisibleAnnotationsAttribute visibleAnnotations(List<Annotation> annotations) {
     return new VisibleValue(name("RuntimeVisibleAnnotations"), annotations, null, null);
   }
@@ -202,44 +204,44 @@ public final class DoppioAnnotationAttributes {
     for (List<Annotation> annotations : Objects.requireNonNull(parameters)) copy.add(immutable(annotations));
     return Collections.unmodifiableList(copy);
   }
-  private abstract static class Base<A extends Attribute<A>> implements Attribute<A> {
+  public abstract static sealed class Base<A extends Attribute<A>> implements Attribute<A> {
     final Utf8Entry name; final ConstantPool pool; final byte[] payload;
     Base(Utf8Entry name, ConstantPool pool, byte[] payload) {
       this.name = name; this.pool = pool; this.payload = payload == null ? null : payload.clone();
     }
     public Utf8Entry attributeName() { return name; }
   }
-  private abstract static class AnnotationsValue<A extends Attribute<A>> extends Base<A> {
+  private abstract static sealed class AnnotationsValue<A extends Attribute<A>> extends Base<A> {
     final List<Annotation> annotations;
     AnnotationsValue(Utf8Entry name, List<Annotation> annotations, ConstantPool pool, byte[] payload) {
       super(name, pool, payload); this.annotations = immutable(annotations);
     }
     public List<Annotation> annotations() { return annotations; }
   }
-  private static final class VisibleValue extends AnnotationsValue<RuntimeVisibleAnnotationsAttribute> implements RuntimeVisibleAnnotationsAttribute {
+  public static final class VisibleValue extends AnnotationsValue<RuntimeVisibleAnnotationsAttribute> implements RuntimeVisibleAnnotationsAttribute {
     VisibleValue(Utf8Entry name, List<Annotation> annotations, ConstantPool pool, byte[] payload) { super(name, annotations, pool, payload); }
     public AttributeMapper<RuntimeVisibleAnnotationsAttribute> attributeMapper() { return VISIBLE; }
   }
-  private static final class InvisibleValue extends AnnotationsValue<RuntimeInvisibleAnnotationsAttribute> implements RuntimeInvisibleAnnotationsAttribute {
+  public static final class InvisibleValue extends AnnotationsValue<RuntimeInvisibleAnnotationsAttribute> implements RuntimeInvisibleAnnotationsAttribute {
     InvisibleValue(Utf8Entry name, List<Annotation> annotations, ConstantPool pool, byte[] payload) { super(name, annotations, pool, payload); }
     public AttributeMapper<RuntimeInvisibleAnnotationsAttribute> attributeMapper() { return INVISIBLE; }
   }
-  private abstract static class ParametersValue<A extends Attribute<A>> extends Base<A> {
+  private abstract static sealed class ParametersValue<A extends Attribute<A>> extends Base<A> {
     final List<List<Annotation>> parameters;
     ParametersValue(Utf8Entry name, List<List<Annotation>> parameters, ConstantPool pool, byte[] payload) {
       super(name, pool, payload); this.parameters = immutableParameters(parameters);
     }
     public List<List<Annotation>> parameterAnnotations() { return parameters; }
   }
-  private static final class VisibleParametersValue extends ParametersValue<RuntimeVisibleParameterAnnotationsAttribute> implements RuntimeVisibleParameterAnnotationsAttribute {
+  public static final class VisibleParametersValue extends ParametersValue<RuntimeVisibleParameterAnnotationsAttribute> implements RuntimeVisibleParameterAnnotationsAttribute {
     VisibleParametersValue(Utf8Entry name, List<List<Annotation>> annotations, ConstantPool pool, byte[] payload) { super(name, annotations, pool, payload); }
     public AttributeMapper<RuntimeVisibleParameterAnnotationsAttribute> attributeMapper() { return VISIBLE_PARAMETERS; }
   }
-  private static final class InvisibleParametersValue extends ParametersValue<RuntimeInvisibleParameterAnnotationsAttribute> implements RuntimeInvisibleParameterAnnotationsAttribute {
+  public static final class InvisibleParametersValue extends ParametersValue<RuntimeInvisibleParameterAnnotationsAttribute> implements RuntimeInvisibleParameterAnnotationsAttribute {
     InvisibleParametersValue(Utf8Entry name, List<List<Annotation>> annotations, ConstantPool pool, byte[] payload) { super(name, annotations, pool, payload); }
     public AttributeMapper<RuntimeInvisibleParameterAnnotationsAttribute> attributeMapper() { return INVISIBLE_PARAMETERS; }
   }
-  private static final class DefaultValue extends Base<AnnotationDefaultAttribute> implements AnnotationDefaultAttribute {
+  public static final class DefaultValue extends Base<AnnotationDefaultAttribute> implements AnnotationDefaultAttribute {
     final AnnotationValue value;
     DefaultValue(Utf8Entry name, AnnotationValue value, ConstantPool pool, byte[] payload) {
       super(name, pool, payload); this.value = Objects.requireNonNull(value);

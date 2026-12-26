@@ -1,4 +1,6 @@
-package java.lang.classfile;
+package jdk.internal.doppio.classfile;
+
+import java.lang.classfile.*;
 
 import java.lang.classfile.AttributeMapper.AttributeStability;
 import java.lang.classfile.attribute.*;
@@ -67,14 +69,14 @@ public final class DoppioMetadataAttributes {
     }
     abstract void payload(BufWriter writer, A value);
   }
-  static AttributeMapper<RecordAttribute> recordMapper() { return RECORD; }
-  static AttributeMapper<PermittedSubclassesAttribute> permittedSubclassesMapper() { return PERMITTED; }
-  static AttributeMapper<EnclosingMethodAttribute> enclosingMethodMapper() { return ENCLOSING; }
-  static AttributeMapper<MethodParametersAttribute> methodParametersMapper() { return PARAMETERS; }
-  static AttributeMapper<SourceIDAttribute> sourceIdMapper() { return SOURCE; }
-  static AttributeMapper<CompilationIDAttribute> compilationIdMapper() { return COMPILATION; }
+  public static AttributeMapper<RecordAttribute> recordMapper() { return RECORD; }
+  public static AttributeMapper<PermittedSubclassesAttribute> permittedSubclassesMapper() { return PERMITTED; }
+  public static AttributeMapper<EnclosingMethodAttribute> enclosingMethodMapper() { return ENCLOSING; }
+  public static AttributeMapper<MethodParametersAttribute> methodParametersMapper() { return PARAMETERS; }
+  public static AttributeMapper<SourceIDAttribute> sourceIdMapper() { return SOURCE; }
+  public static AttributeMapper<CompilationIDAttribute> compilationIdMapper() { return COMPILATION; }
 
-  static Attribute<?> read(AttributedElement owner, ClassReader reader, Utf8Entry name, int start, byte[] payload) {
+  public static Attribute<?> read(AttributedElement owner, ClassReader reader, Utf8Entry name, int start, byte[] payload) {
     String key = name.stringValue(); ConstantPool pool = DoppioClassReader.readerPool(reader);
     if ("Record".equals(key)) {
       require(owner instanceof ClassModel, "Invalid Record location");
@@ -121,10 +123,10 @@ public final class DoppioMetadataAttributes {
     }
     return null;
   }
-  static byte[] retainedPayload(Attribute<?> attribute) {
+  public static byte[] retainedPayload(Attribute<?> attribute) {
     return attribute instanceof Base && ((Base<?>) attribute).payload != null ? ((Base<?>) attribute).payload.clone() : null;
   }
-  static ConstantPool sourcePool(Attribute<?> attribute) { return attribute instanceof Base ? ((Base<?>) attribute).pool : null; }
+  public static ConstantPool sourcePool(Attribute<?> attribute) { return attribute instanceof Base ? ((Base<?>) attribute).pool : null; }
   public static RecordAttribute record(List<RecordComponentInfo> components) { return new RecordValue(name("Record"), components, null, null); }
   public static RecordComponentInfo recordComponent(Utf8Entry name, Utf8Entry descriptor, List<Attribute<?>> attributes) {
     return new UnboundComponent(name, descriptor, attributes);
@@ -173,49 +175,49 @@ public final class DoppioMetadataAttributes {
     for (T value : copy) Objects.requireNonNull(value);
     return Collections.unmodifiableList(copy);
   }
-  private abstract static class Base<A extends Attribute<A>> implements Attribute<A> {
+  public abstract static sealed class Base<A extends Attribute<A>> implements Attribute<A> {
     final Utf8Entry name; final ConstantPool pool; final byte[] payload;
     Base(Utf8Entry name, ConstantPool pool, byte[] payload) { this.name = name; this.pool = pool; this.payload = payload == null ? null : payload.clone(); }
     public Utf8Entry attributeName() { return name; }
   }
-  private static final class RecordValue extends Base<RecordAttribute> implements RecordAttribute {
+  public static final class RecordValue extends Base<RecordAttribute> implements RecordAttribute {
     final List<RecordComponentInfo> components;
     RecordValue(Utf8Entry name, List<RecordComponentInfo> components, ConstantPool pool, byte[] payload) { super(name, pool, payload); this.components = immutable(components); }
     public AttributeMapper<RecordAttribute> attributeMapper() { return RECORD; }
     public List<RecordComponentInfo> components() { return components; }
   }
-  private static final class PermittedValue extends Base<PermittedSubclassesAttribute> implements PermittedSubclassesAttribute {
+  public static final class PermittedValue extends Base<PermittedSubclassesAttribute> implements PermittedSubclassesAttribute {
     final List<ClassEntry> subclasses;
     PermittedValue(Utf8Entry name, List<ClassEntry> subclasses, ConstantPool pool, byte[] payload) { super(name, pool, payload); this.subclasses = immutable(subclasses); }
     public AttributeMapper<PermittedSubclassesAttribute> attributeMapper() { return PERMITTED; }
     public List<ClassEntry> permittedSubclasses() { return subclasses; }
   }
-  private static final class EnclosingValue extends Base<EnclosingMethodAttribute> implements EnclosingMethodAttribute {
+  public static final class EnclosingValue extends Base<EnclosingMethodAttribute> implements EnclosingMethodAttribute {
     final ClassEntry owner; final NameAndTypeEntry method;
     EnclosingValue(Utf8Entry name, ClassEntry owner, NameAndTypeEntry method, ConstantPool pool, byte[] payload) { super(name, pool, payload); this.owner = Objects.requireNonNull(owner); this.method = method; }
     public AttributeMapper<EnclosingMethodAttribute> attributeMapper() { return ENCLOSING; }
     public ClassEntry enclosingClass() { return owner; }
     public Optional<NameAndTypeEntry> enclosingMethod() { return Optional.ofNullable(method); }
   }
-  private static final class ParametersValue extends Base<MethodParametersAttribute> implements MethodParametersAttribute {
+  public static final class ParametersValue extends Base<MethodParametersAttribute> implements MethodParametersAttribute {
     final List<MethodParameterInfo> parameters;
     ParametersValue(Utf8Entry name, List<MethodParameterInfo> parameters, ConstantPool pool, byte[] payload) { super(name, pool, payload); this.parameters = immutable(parameters); }
     public AttributeMapper<MethodParametersAttribute> attributeMapper() { return PARAMETERS; }
     public List<MethodParameterInfo> parameters() { return parameters; }
   }
-  private static final class SourceValue extends Base<SourceIDAttribute> implements SourceIDAttribute {
+  public static final class SourceValue extends Base<SourceIDAttribute> implements SourceIDAttribute {
     final Utf8Entry value;
     SourceValue(Utf8Entry name, Utf8Entry value, ConstantPool pool, byte[] payload) { super(name, pool, payload); this.value = Objects.requireNonNull(value); }
     public AttributeMapper<SourceIDAttribute> attributeMapper() { return SOURCE; }
     public Utf8Entry sourceId() { return value; }
   }
-  private static final class CompilationValue extends Base<CompilationIDAttribute> implements CompilationIDAttribute {
+  public static final class CompilationValue extends Base<CompilationIDAttribute> implements CompilationIDAttribute {
     final Utf8Entry value;
     CompilationValue(Utf8Entry name, Utf8Entry value, ConstantPool pool, byte[] payload) { super(name, pool, payload); this.value = Objects.requireNonNull(value); }
     public AttributeMapper<CompilationIDAttribute> attributeMapper() { return COMPILATION; }
     public Utf8Entry compilationId() { return value; }
   }
-  private abstract static class ComponentBase implements RecordComponentInfo {
+  public abstract static sealed class ComponentBase implements RecordComponentInfo {
     final Utf8Entry name, descriptor;
     ComponentBase(Utf8Entry name, Utf8Entry descriptor) { this.name = Objects.requireNonNull(name); this.descriptor = Objects.requireNonNull(descriptor); }
     public Utf8Entry name() { return name; }
@@ -236,7 +238,7 @@ public final class DoppioMetadataAttributes {
     BoundComponent(Utf8Entry name, Utf8Entry descriptor) { super(name, descriptor); }
     public List<Attribute<?>> attributes() { return attributes; }
   }
-  private static final class ParameterValue implements MethodParameterInfo {
+  public static final class ParameterValue implements MethodParameterInfo {
     final Optional<Utf8Entry> name; final int flags;
     ParameterValue(Optional<Utf8Entry> name, int flags) { this.name = Objects.requireNonNull(name); this.flags = flags; }
     public Optional<Utf8Entry> name() { return name; }

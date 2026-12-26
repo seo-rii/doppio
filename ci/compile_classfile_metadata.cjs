@@ -7,9 +7,6 @@ const path = require('node:path');
 
 const special = new Set(['java/lang/System$Logger.java', 'java/lang/System$DoppioLogger.java',
   'sun/invoke/util/VerifyAccess.java']);
-const covarianceSources = ['java/lang/classfile/instruction/ConstantInstruction.java',
-  'java/lang/classfile/instruction/DoppioConstantInstructions.java',
-  'java/lang/classfile/AnnotationValue.java', 'java/lang/classfile/DoppioAnnotations.java'];
 const supportEntries = ['java/nio/file/FileTreeIterator.class', 'java/nio/file/FileTreeWalker.class',
   'java/nio/file/FileTreeWalker$1.class', 'java/nio/file/FileTreeWalker$DirectoryNode.class',
   'java/nio/file/FileTreeWalker$Event.class', 'java/nio/file/FileTreeWalker$EventType.class'];
@@ -28,49 +25,62 @@ function sourceFiles(directory) {
   return files;
 }
 
-/** Genuine source compilation with the same two phases as production.
- * Only these four exact covariance declarations see system boxed/String nominal types.
- * Every remaining classlib source retains the release-9 API compilation floor.
- */
-function compileClassFileMetadata({root, classlib, output, support, inputs, checked}) {
-  const expected = sourceFiles(classlib).filter(file => !special.has(slash(path.relative(classlib, file))));
+// Keep the sealed language level local to the Class-File API and its implementation.
+// Release 17 supplies the actual boxed/String nominal interfaces for compiler bridges.
+const implementation = 'jdk/internal/doppio/classfile';
+const isFacade = relative => relative.startsWith('java/lang/classfile/') ||
+  relative.startsWith(implementation + '/');
+
+function facadeFile(output, relative, prefix = 'java/lang/classfile') {
+  const name = path.posix.basename(relative);
+  return name.startsWith('Doppio') ? path.join(output, implementation, name + '.class') :
+    path.join(output, prefix, relative + '.class');
+}
+
+/** Shared production and diagnostic compiler. Tests omit the three host-only declarations. */
+function compileClassFileMetadata({root, classlib, output, support, inputs, checked, includeSpecial = false}) {
+  const relative = file => slash(path.relative(classlib, file));
+  const expected = sourceFiles(classlib).filter(file => includeSpecial || !special.has(relative(file)));
   if (inputs === undefined) inputs = expected;
   assert.deepEqual([...inputs].sort(), [...expected].sort(), 'Exact retained source closure, not a hand-picked substitute');
   assert.equal(new Set(inputs).size, inputs.length, 'Source closure contains no duplicates');
+  assert.deepEqual(fs.readdirSync(output), [], 'Compilation starts without stale implementation classes');
   const sourceHashes = inputs.map(file => [file, sha(fs.readFileSync(file))]);
   const runtime = path.join(root, 'vendor/java_home/lib/rt.jar'), runtimeHash = sha(fs.readFileSync(runtime));
-  const narrow = covarianceSources.map(relative => path.join(classlib, relative));
-  assert.ok(narrow.every(file => inputs.includes(file)));
-  const normal = inputs.filter(file => !narrow.includes(file));
+  const shims = inputs.filter(file => !special.has(relative(file)) && !isFacade(relative(file)));
+  const facade = inputs.filter(file => isFacade(relative(file)));
+  const host = inputs.filter(file => special.has(relative(file)));
+  assert.ok(shims.length && facade.some(file => relative(file).startsWith(implementation + '/')));
+  assert.equal(host.length, includeSpecial ? special.size : 0);
   const operations = [
     {command: 'jar', arguments: ['--extract', '--file', runtime, ...supportEntries], cwd: support},
-    {command: 'javac', arguments: ['-J-Dfile.encoding=UTF8', '-source', '9', '-target', '9', '-implicit:none',
-      '--patch-module', 'java.base=' + classlib, '-d', output, ...narrow], cwd: root},
-    {command: 'javac', arguments: ['-J-Dfile.encoding=UTF8', '--release', '9', '--patch-module',
-      'java.base=' + output + path.delimiter + classlib + path.delimiter + support,
-      '-d', output, ...normal], cwd: root}
+    {command: 'javac', arguments: ['-J-Dfile.encoding=UTF8', '--release', '9', '-implicit:none',
+      '--patch-module', 'java.base=' + classlib + path.delimiter + support, '-d', output, ...shims], cwd: root},
+    {command: 'javac', arguments: ['-J-Dfile.encoding=UTF8', '--release', '17', '-implicit:none',
+      '--patch-module', 'java.base=' + output + path.delimiter + classlib, '-d', output, ...facade], cwd: root}
   ];
+  if (includeSpecial) operations.push({command: 'javac', arguments: [
+    '-J-Dfile.encoding=UTF8', '-source', '9', '-target', '9', '-implicit:none',
+    '--patch-module', 'java.base=' + classlib, '-d', output, ...host], cwd: root});
   for (const operation of operations) checked(operation.command, operation.arguments, operation.cwd);
   assert.deepEqual(inputs.map(file => [file, sha(fs.readFileSync(file))]), sourceHashes,
     'Source declarations were not rewritten to force a compiler ABI');
   assert.equal(sha(fs.readFileSync(runtime)), runtimeHash, 'Retained SDK/runtime JAR was not modified');
-  for (const relative of ['ConstantInstruction', 'ConstantInstruction$ArgumentConstantInstruction',
-    'DoppioConstantInstructions', 'DoppioConstantInstructions$ArgumentValue']) {
-    const filename = path.join(output, 'java/lang/classfile/instruction', relative + '.class');
-    const stat = fs.lstatSync(filename); assert.ok(stat.isFile() && !stat.isSymbolicLink());
+  const emitted = new Set();
+  for (const item of fs.readdirSync(output, {recursive: true})) {
+    const filename = path.join(output, item), stat = fs.lstatSync(filename);
+    assert.ok(!stat.isSymbolicLink());
+    if (stat.isDirectory()) continue;
+    assert.ok(stat.isFile() && item.endsWith('.class'));
     const bytes = fs.readFileSync(filename);
-    assert.equal(bytes.readUInt32BE(0), 0xcafebabe);
-    assert.equal(bytes.readUInt16BE(6), 53, 'Naturally target-9 bytecode, not a rewritten class header');
+    assert.equal(bytes.readUInt32BE(0), 0xcafebabe, item);
+    assert.equal(bytes.readUInt32BE(4), isFacade(slash(item)) ? 61 : 53, item);
+    emitted.add(slash(item));
   }
-  for (const relative of ['AnnotationValue', 'AnnotationValue$OfConstant', 'AnnotationValue$OfString', 'DoppioAnnotations']) {
-    const filename = path.join(output, 'java/lang/classfile', relative + '.class');
-    const stat = fs.lstatSync(filename); assert.ok(stat.isFile() && !stat.isSymbolicLink());
-    const bytes = fs.readFileSync(filename);
-    assert.equal(bytes.readUInt32BE(0), 0xcafebabe);
-    assert.equal(bytes.readUInt16BE(6), 53, 'Natural annotation covariance target9 output');
-  }
+  for (const file of inputs) assert.ok(emitted.has(relative(file).replace(/\.java$/, '.class')), file);
   return {inputs, sourceHashes, runtimeHash, operations};
 }
+
 
 /** Run the real CLI/JVM API and check its actual successful-definition providers.
  * Class.getResource is a separate resource path, not proof of a loaded class's
@@ -80,7 +90,7 @@ function runClassFileMetadataGuest({root, output, diagnostic, className, checked
   timeout = 60000, requiredPackages = ['java/lang/classfile']}) {
   assert.ok(path.isAbsolute(output) && path.isAbsolute(diagnostic));
   assert.ok(requiredPackages.length > 0);
-  assert.ok(requiredPackages.every(name => name === 'java/lang/constant' || name === 'java/lang/classfile' || name.startsWith('java/lang/classfile/')));
+  assert.ok(requiredPackages.every(name => name === implementation || name === 'java/lang/constant' || name === 'java/lang/classfile' || name.startsWith('java/lang/classfile/')));
   const options = {runtime: path.join(root, 'build/release-cli'), output, diagnostic, className, requiredPackages};
   const script = `
     'use strict';
@@ -106,4 +116,4 @@ function runClassFileMetadataGuest({root, output, diagnostic, className, checked
   return checked(process.execPath, ['--no-deprecation', '-e', script], root, timeout);
 }
 
-module.exports = {compileClassFileMetadata, runClassFileMetadataGuest};
+module.exports = {facadeFile, compileClassFileMetadata, runClassFileMetadataGuest};

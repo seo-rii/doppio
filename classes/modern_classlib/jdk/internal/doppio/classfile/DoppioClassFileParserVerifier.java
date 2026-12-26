@@ -1,9 +1,10 @@
-package java.lang.classfile;
+package jdk.internal.doppio.classfile;
+
+import java.lang.classfile.*;
 
 import java.lang.classfile.attribute.CodeAttribute;
 import java.lang.classfile.attribute.ConstantValueAttribute;
 import java.lang.classfile.attribute.SourceFileAttribute;
-import java.lang.classfile.constantpool.DoppioConstantPool;
 import java.lang.classfile.constantpool.PoolEntry;
 import java.lang.classfile.constantpool.ClassEntry;
 import java.lang.classfile.constantpool.ConstantValueEntry;
@@ -21,10 +22,10 @@ import java.util.List;
 import java.util.Set;
 
 /** Structural collection is independent of bytecode applicability and failover. */
-final class DoppioClassFileParserVerifier {
+public final class DoppioClassFileParserVerifier {
   private DoppioClassFileParserVerifier() {}
 
-  static List<VerifyError> verify(ClassModel model) {
+  public static List<VerifyError> verify(ClassModel model) {
     List<VerifyError> errors = new ArrayList<>();
     // Parsing itself leaves unresolved indices untouched. Verification must
     // also visit unused pool entries, including malformed UTF constants.

@@ -1,8 +1,8 @@
 package java.lang.classfile.attribute;
 
+import jdk.internal.doppio.classfile.DoppioMetadataAttributes;
 import java.lang.classfile.Attribute;
 import java.lang.classfile.ClassElement;
-import java.lang.classfile.DoppioMetadataAttributes;
 import java.lang.classfile.constantpool.ClassEntry;
 import java.lang.classfile.constantpool.NameAndTypeEntry;
 import java.lang.classfile.constantpool.Utf8Entry;
@@ -10,7 +10,8 @@ import java.lang.constant.ClassDesc;
 import java.lang.constant.MethodTypeDesc;
 import java.util.Optional;
 
-public interface EnclosingMethodAttribute extends Attribute<EnclosingMethodAttribute>, ClassElement {
+public sealed interface EnclosingMethodAttribute extends Attribute<EnclosingMethodAttribute>, ClassElement permits
+    DoppioMetadataAttributes.EnclosingValue {
   ClassEntry enclosingClass();
   Optional<NameAndTypeEntry> enclosingMethod();
   default Optional<Utf8Entry> enclosingMethodName() { return enclosingMethod().map(NameAndTypeEntry::name); }

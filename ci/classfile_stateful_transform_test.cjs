@@ -18,7 +18,7 @@ after(()=>{if(temporary)fs.rmSync(temporary,{recursive:true,force:true});});
 test('all four public ofStateful factories have exact native Supplier descriptors and actual Java bodies',()=>{
   for(const owner of ['Class','Field','Method','Code']){
     const bytes=fs.readFileSync(path.join(output,'java/lang/classfile/'+owner+'Transform.class')),layout=readStructureLayout(bytes);
-    assert.equal(bytes.readUInt16BE(6),53);
+    assert.equal(bytes.readUInt16BE(6),61);
     const found=layout.methods.entries.find(method=>method.name==='ofStateful'&&method.descriptor===
       '(Ljava/util/function/Supplier;)Ljava/lang/classfile/'+owner+'Transform;');
     assert.ok(found?.code);assert.equal(found.flags,9);

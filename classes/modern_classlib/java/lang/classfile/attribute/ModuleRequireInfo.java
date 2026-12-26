@@ -1,6 +1,6 @@
 package java.lang.classfile.attribute;
 
-import java.lang.classfile.DoppioModuleAttributes;
+import jdk.internal.doppio.classfile.DoppioModuleAttributes;
 import java.lang.classfile.constantpool.ModuleEntry;
 import java.lang.classfile.constantpool.Utf8Entry;
 import java.lang.constant.ModuleDesc;
@@ -9,7 +9,7 @@ import java.util.Collection;
 import java.util.Optional;
 import java.util.Set;
 
-public interface ModuleRequireInfo {
+public sealed interface ModuleRequireInfo permits DoppioModuleAttributes.RequireValue {
   ModuleEntry requires();
   int requiresFlagsMask();
   default Set<AccessFlag> requiresFlags() { return AccessFlag.maskToAccessFlags(requiresFlagsMask(), AccessFlag.Location.MODULE_REQUIRES); }

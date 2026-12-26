@@ -1,4 +1,6 @@
-package java.lang.classfile;
+package jdk.internal.doppio.classfile;
+
+import java.lang.classfile.*;
 
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
@@ -7,7 +9,6 @@ import java.lang.classfile.attribute.StackMapFrameInfo;
 import java.lang.classfile.attribute.StackMapFrameInfo.SimpleVerificationTypeInfo;
 import java.lang.classfile.attribute.StackMapFrameInfo.VerificationTypeInfo;
 import java.lang.classfile.attribute.StackMapTableAttribute;
-import java.lang.classfile.constantpool.DoppioConstantPool;
 import java.lang.classfile.constantpool.LoadableConstantEntry;
 import java.lang.classfile.constantpool.ClassEntry;
 import java.lang.classfile.constantpool.FieldRefEntry;
@@ -56,11 +57,11 @@ import java.util.IdentityHashMap;
 import java.util.List;
 
 /** Label-identity Code layout with monotonic short-branch widening. */
-final class DoppioCodeAssembler {
+public final class DoppioCodeAssembler {
   private DoppioCodeAssembler() {}
   private static final byte[] NOP_BYTES = {0};
 
-  static final class Result {
+  public static final class Result {
     final byte[] bytes;
     final int maxStack, maxLocals;
     final boolean controlFlow, legacySubroutines;
@@ -89,7 +90,7 @@ final class DoppioCodeAssembler {
     }
   }
 
-  static Result assemble(DoppioConstantPool pool, List<CodeElement> elements,
+  public static Result assemble(DoppioConstantPool pool, List<CodeElement> elements,
       int initialLocals, Label start, Label end, ClassFile.DeadLabelsOption deadLabels,
       ClassFile.ShortJumpsOption shortJumps, boolean countOnly, StackMapTableAttribute frames) {
     try {

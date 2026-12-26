@@ -1,10 +1,10 @@
 package java.lang.classfile.attribute;
 
-import java.lang.classfile.DoppioModuleAttributes;
+import jdk.internal.doppio.classfile.DoppioModuleAttributes;
 import java.lang.classfile.constantpool.ModuleEntry;
 import java.lang.constant.ModuleDesc;
 
-public interface ModuleHashInfo {
+public sealed interface ModuleHashInfo permits DoppioModuleAttributes.HashValue {
   ModuleEntry moduleName();
   byte[] hash();
   static ModuleHashInfo of(ModuleEntry name, byte[] hash) { return DoppioModuleAttributes.hash(name, hash); }

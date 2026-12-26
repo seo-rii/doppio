@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {before, after, test} = require('node:test');
-const {compileClassFileMetadata, runClassFileMetadataGuest} = require('./compile_classfile_metadata.cjs');
+const {facadeFile, compileClassFileMetadata, runClassFileMetadataGuest} = require('./compile_classfile_metadata.cjs');
 const root = path.resolve(__dirname, '..'), classlib = path.join(root, 'classes/modern_classlib');
 const prefix = 'java/lang/classfile/', units = new Map();
 const tables = ['LineNumberTable', 'LocalVariableTable', 'LocalVariableTypeTable', 'CharacterRangeTable'];
@@ -24,14 +24,14 @@ before(async () => {
   output = path.join(temporary, 'compiled'); const support = path.join(temporary, 'support');
   fs.mkdirSync(output); fs.mkdirSync(support);
   compileClassFileMetadata({root, classlib, output, support, checked});
-  const readers = fs.readdirSync(path.join(output, prefix)).filter(name => /^DoppioClassReader\$.*\.class$/.test(name))
+  const readers = fs.readdirSync(path.join(output, 'jdk/internal/doppio/classfile')).filter(name => /^DoppioClassReader\$.*\.class$/.test(name))
     .map(name => name.slice(0, -6));
   for (const name of ['ClassFile$DebugElementsOption', 'ClassFile$LineNumbersOption', 'DoppioClassFile', 'DoppioClassReader',
     'DoppioDebugAttributes', ...readers, ...tables.map(name => 'attribute/' + name + 'Attribute'),
     'attribute/SourceDebugExtensionAttribute', ...infos.map(name => 'attribute/' + name + 'Info')]) {
-    const filename = path.join(output, prefix, name + '.class'), stat = fs.lstatSync(filename);
+    const filename = facadeFile(output, name, prefix), stat = fs.lstatSync(filename);
     assert.ok(stat.isFile() && !stat.isSymbolicLink()); const bytes = fs.readFileSync(filename);
-    assert.equal(bytes.readUInt16BE(6), 53, 'Genuine release9 output, not a changed version header');
+    assert.equal(bytes.readUInt16BE(6), 61, 'Genuine Java 17 output, not a changed version header');
     units.set(name, {bytes, layout: readStructureLayout(bytes)});
   }
 });
@@ -67,7 +67,7 @@ test('four raw Code debug tables are Attribute-only with genuine list factory bo
     assert.deepEqual(parents(owner), [prefix + 'Attribute']);
     const descriptor = '(Ljava/util/List;)Ljava/lang/classfile/attribute/' + name + 'Attribute;';
     assert.equal(method(owner, 'of', descriptor).flags, 9);
-    assert.ok(calls(owner, 'of', descriptor).some(entry => entry.cp.owner === 'java.lang.classfile.DoppioDebugAttributes'));
+    assert.ok(calls(owner, 'of', descriptor).some(entry => entry.cp.owner === 'jdk.internal.doppio.classfile.DoppioDebugAttributes'));
     const getter = ['lineNumbers', 'localVariables', 'localVariableTypes', 'characterRangeTable'][index];
     assert.equal(method(owner, getter, '()Ljava/util/List;').flags, 0x401);
   }
@@ -92,14 +92,14 @@ test('ClassFile parse and legacy reader overloads use the configured independent
   const selected = '([BLjava/util/function/Function;Ljava/lang/classfile/ClassFile$DebugElementsOption;' +
     'Ljava/lang/classfile/ClassFile$LineNumbersOption;)Ljava/lang/classfile/ClassModel;';
   assert.ok(calls('DoppioClassFile', 'parse', '([B)Ljava/lang/classfile/ClassModel;').some(entry =>
-    entry.cp.owner === 'java.lang.classfile.DoppioClassReader' && entry.cp.name === 'parse' && entry.cp.descriptor === selected));
+    entry.cp.owner === 'jdk.internal.doppio.classfile.DoppioClassReader' && entry.cp.name === 'parse' && entry.cp.descriptor === selected));
   assert.ok(calls('DoppioClassReader', 'parse', '([BLjava/util/function/Function;)Ljava/lang/classfile/ClassModel;').some(entry =>
-    entry.cp.owner === 'java.lang.classfile.DoppioClassReader' && entry.cp.name === 'parse' && entry.cp.descriptor === selected));
+    entry.cp.owner === 'jdk.internal.doppio.classfile.DoppioClassReader' && entry.cp.name === 'parse' && entry.cp.descriptor === selected));
 });
 test('manual StackMap mapper delegates final-label serialization without defining or initializing classes', () => {
   assert.ok([...units.keys()].filter(name => name.startsWith('DoppioClassReader$')).some(owner =>
     units.get(owner).layout.methods.entries.filter(entry => entry.name === 'writeAttribute' && entry.code)
-      .some(entry => instructions(owner, entry).some(call => call.cp?.owner === 'java.lang.classfile.DoppioBuilders' &&
+      .some(entry => instructions(owner, entry).some(call => call.cp?.owner === 'jdk.internal.doppio.classfile.DoppioBuilders' &&
         call.cp.name === 'writeStackMapAttribute' && call.cp.descriptor === '(Ljava/lang/classfile/BufWriter;' +
           'Ljava/lang/classfile/attribute/StackMapTableAttribute;)V'))));
   for (const owner of ['DoppioClassReader', 'DoppioDebugAttributes']) {

@@ -16,11 +16,11 @@ before(async()=>{
 });
 after(()=>{if(temporary)fs.rmSync(temporary,{recursive:true,force:true});});
 test('fresh compiled flow keeps a separate verification purpose with real class-version input',()=>{
-  const bytes=fs.readFileSync(path.join(output,'java/lang/classfile/DoppioCodeFlow.class')),layout=readStructureLayout(bytes);
-  assert.equal(bytes.readUInt16BE(6),53);
+  const bytes=fs.readFileSync(path.join(output,'jdk/internal/doppio/classfile/DoppioCodeFlow.class')),layout=readStructureLayout(bytes);
+  assert.equal(bytes.readUInt16BE(6),61);
   const found=layout.methods.entries.find(method=>method.name==='analyzeForVerification'&&method.descriptor===
-    '(Ljava/lang/constant/ClassDesc;Ljava/lang/constant/ClassDesc;Ljava/util/List;Ljava/lang/classfile/constantpool/ConstantPool;Ljava/lang/String;Ljava/lang/constant/MethodTypeDesc;I[BIILjava/util/List;Ljava/util/Map;ZLjava/lang/classfile/ClassHierarchyResolver;II)Ljava/lang/classfile/DoppioCodeFlow$Result;');
-  assert.ok(found?.code);assert.equal(found.flags,8);
+    '(Ljava/lang/constant/ClassDesc;Ljava/lang/constant/ClassDesc;Ljava/util/List;Ljava/lang/classfile/constantpool/ConstantPool;Ljava/lang/String;Ljava/lang/constant/MethodTypeDesc;I[BIILjava/util/List;Ljava/util/Map;ZLjava/lang/classfile/ClassHierarchyResolver;II)Ljdk/internal/doppio/classfile/DoppioCodeFlow$Result;');
+  assert.ok(found?.code);assert.equal(found.flags,9);
 });
 test('fresh-source guest reproduces all14 native nonconstructor special owner, receiver, version and generator checks',()=>{
   const diagnostic=path.join(temporary,'diagnostic');fs.mkdirSync(diagnostic);

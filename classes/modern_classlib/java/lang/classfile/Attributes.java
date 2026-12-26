@@ -1,5 +1,12 @@
 package java.lang.classfile;
 
+import jdk.internal.doppio.classfile.DoppioAnnotationAttributes;
+import jdk.internal.doppio.classfile.DoppioAttributes;
+import jdk.internal.doppio.classfile.DoppioClassReader;
+import jdk.internal.doppio.classfile.DoppioDebugAttributes;
+import jdk.internal.doppio.classfile.DoppioMetadataAttributes;
+import jdk.internal.doppio.classfile.DoppioModuleAttributes;
+import jdk.internal.doppio.classfile.DoppioTypeAnnotationAttributes;
 import java.lang.classfile.attribute.*;
 
 public final class Attributes {

@@ -1,8 +1,8 @@
 package java.lang.classfile.attribute;
 
+import jdk.internal.doppio.classfile.DoppioModuleAttributes;
 import java.lang.classfile.Attribute;
 import java.lang.classfile.ClassElement;
-import java.lang.classfile.DoppioModuleAttributes;
 import java.lang.classfile.constantpool.ClassEntry;
 import java.lang.classfile.constantpool.ModuleEntry;
 import java.lang.classfile.constantpool.Utf8Entry;
@@ -17,7 +17,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
 
-public interface ModuleAttribute extends Attribute<ModuleAttribute>, ClassElement {
+public sealed interface ModuleAttribute extends Attribute<ModuleAttribute>, ClassElement permits
+    DoppioModuleAttributes.ModuleValue {
   ModuleEntry moduleName();
   int moduleFlagsMask();
   default Set<AccessFlag> moduleFlags() { return AccessFlag.maskToAccessFlags(moduleFlagsMask(), AccessFlag.Location.MODULE); }
@@ -35,7 +36,7 @@ public interface ModuleAttribute extends Attribute<ModuleAttribute>, ClassElemen
   }
   static ModuleAttribute of(ModuleDesc name, Consumer<ModuleAttributeBuilder> handler) { return DoppioModuleAttributes.module(name, handler); }
   static ModuleAttribute of(ModuleEntry name, Consumer<ModuleAttributeBuilder> handler) { return DoppioModuleAttributes.module(name, handler); }
-  interface ModuleAttributeBuilder {
+  sealed interface ModuleAttributeBuilder permits DoppioModuleAttributes.Builder {
     ModuleAttributeBuilder moduleName(ModuleDesc name);
     ModuleAttributeBuilder moduleFlags(int flags);
     default ModuleAttributeBuilder moduleFlags(AccessFlag... flags) { return moduleFlags(DoppioModuleAttributes.flags(AccessFlag.Location.MODULE, Arrays.asList(flags))); }

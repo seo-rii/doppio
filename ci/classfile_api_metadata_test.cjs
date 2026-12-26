@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {after, before, test} = require('node:test');
-const {compileClassFileMetadata} = require('./compile_classfile_metadata.cjs');
+const {facadeFile, compileClassFileMetadata} = require('./compile_classfile_metadata.cjs');
 const root = path.resolve(__dirname, '..');
 const classlib = path.join(root, 'classes/modern_classlib');
 const prefix = 'java/lang/classfile/';
@@ -48,8 +48,7 @@ before(async () => {
   const original = inputs.map(filename => [filename, sha(fs.readFileSync(filename))]);
   const runtime = path.join(root, 'vendor/java_home/lib/rt.jar');
   const originalRuntime = sha(fs.readFileSync(runtime));
-  // Fresh production-shaped compilation: exact covariance files use system
-  // nominal boxed declarations, every remaining file retains --release 9.
+  // Fresh production-shaped compilation: only the facade and its implementation use release 17.
   // No compiled modern_classlib/out input is read.
   compileClassFileMetadata({root, classlib, output, support, inputs, checked});
   assert.deepEqual(inputs.map(filename => [filename, sha(fs.readFileSync(filename))]), original, 'Source bytes stayed fixed');
@@ -76,11 +75,11 @@ before(async () => {
     'DoppioClassFileVerifier', 'DoppioCodeFlow', 'DoppioCodeAssembler',
     'DoppioClassReader', 'DoppioBuilders$ClassSink', 'DoppioBuilders$FieldSink',
     'DoppioBuilders$MethodSink', 'DoppioBuilders$CodeSink']) {
-    const filename = path.join(output, prefix, relative + '.class');
+    const filename = facadeFile(output, relative, prefix);
     const stat = fs.lstatSync(filename);
     assert.ok(stat.isFile() && !stat.isSymbolicLink(), 'Genuine fresh compiled output ' + relative);
     const bytes = fs.readFileSync(filename);
-    assert.equal(bytes.readUInt16BE(6), 53, 'Actual release-9 classfile, not a rewritten header');
+    assert.equal(bytes.readUInt16BE(6), 61, 'Actual Java 17 classfile, not a rewritten header');
     units.set(relative, {bytes, layout: readStructureLayout(bytes)});
   }
   assert.ok(fs.existsSync(path.join(output, prefix, 'instruction/ConstantInstruction$ArgumentConstantInstruction.class')));
@@ -167,13 +166,13 @@ test('real pool indexing preserves the exact generic typed-entry erasure and err
 
 test('actual public factory bodies execute checked Java engine calls', () => {
   const factory = calls('constantpool/ConstantPoolBuilder', 'of', '()Ljava/lang/classfile/constantpool/ConstantPoolBuilder;');
-  assert.ok(factory.some(value => value.cp.owner === 'java.lang.classfile.constantpool.DoppioConstantPool' && value.cp.name === '<init>'));
+  assert.ok(factory.some(value => value.cp.owner === 'jdk.internal.doppio.classfile.DoppioConstantPool' && value.cp.name === '<init>'));
   const api = calls('ClassFile', 'of', '()Ljava/lang/classfile/ClassFile;');
-  assert.ok(api.some(value => value.cp.owner === 'java.lang.classfile.DoppioClassFile' && value.cp.name === '<init>'));
+  assert.ok(api.some(value => value.cp.owner === 'jdk.internal.doppio.classfile.DoppioClassFile' && value.cp.name === '<init>'));
 });
 
 test('fresh Java pool decode and encode use true modified-UTF and byte writers', () => {
-  const decode = calls('constantpool/DoppioConstantPool', 'decode', '([B[I)Ljava/lang/classfile/constantpool/DoppioConstantPool;');
+  const decode = calls('constantpool/DoppioConstantPool', 'decode', '([B[I)Ljdk/internal/doppio/classfile/DoppioConstantPool;');
   assert.ok(decode.some(value => value.cp.owner === 'java.io.DataInputStream' && value.cp.name === 'readUTF'));
   const encode = calls('constantpool/DoppioConstantPool', 'encode', '()[B');
   assert.ok(encode.some(value => value.cp.owner === 'java.io.DataOutputStream' && value.cp.name === 'writeShort'));
@@ -182,17 +181,17 @@ test('fresh Java pool decode and encode use true modified-UTF and byte writers',
 
 test('fresh class reader is independent Java Code with the actual pool decoder call', () => {
   const entry = calls('DoppioClassReader', 'parse', '([B)Ljava/lang/classfile/ClassModel;');
-  assert.ok(entry.some(value => value.cp.owner === 'java.lang.classfile.DoppioClassReader' && value.cp.name === 'parse' &&
+  assert.ok(entry.some(value => value.cp.owner === 'jdk.internal.doppio.classfile.DoppioClassReader' && value.cp.name === 'parse' &&
     value.cp.descriptor === '([BLjava/util/function/Function;)Ljava/lang/classfile/ClassModel;'));
   const mapped = calls('DoppioClassReader', 'parse', '([BLjava/util/function/Function;)Ljava/lang/classfile/ClassModel;');
   const configured = '([BLjava/util/function/Function;Ljava/lang/classfile/ClassFile$DebugElementsOption;' +
     'Ljava/lang/classfile/ClassFile$LineNumbersOption;)Ljava/lang/classfile/ClassModel;';
-  assert.ok(mapped.some(value => value.cp.owner === 'java.lang.classfile.DoppioClassReader' && value.cp.name === 'parse' &&
+  assert.ok(mapped.some(value => value.cp.owner === 'jdk.internal.doppio.classfile.DoppioClassReader' && value.cp.name === 'parse' &&
     value.cp.descriptor === configured));
   assert.ok(!mapped.some(value => /DoppioClassFileVerifier|ClassLoader|Doppio\.VM/.test(value.cp.owner)));
   const invoke = calls('DoppioClassReader', 'parse', configured);
-  assert.ok(invoke.some(value => value.cp.owner === 'java.lang.classfile.constantpool.DoppioConstantPool' && value.cp.name === 'decode' &&
-    value.cp.descriptor === '([B[I)Ljava/lang/classfile/constantpool/DoppioConstantPool;'));
+  assert.ok(invoke.some(value => value.cp.owner === 'jdk.internal.doppio.classfile.DoppioConstantPool' && value.cp.name === 'decode' &&
+    value.cp.descriptor === '([B[I)Ljdk/internal/doppio/classfile/DoppioConstantPool;'));
   assert.ok(!invoke.some(value => /DoppioClassFileVerifier|ClassLoader|Doppio\.VM/.test(value.cp.owner)));
   assert.ok(!invoke.some(value => /^(?:verify|defineClass|defineHiddenClass|initialize|ensureClassInitialized)$/.test(value.cp.name)));
 });
@@ -276,7 +275,7 @@ test('compiled CFG operand models preserve native public descriptors and real fa
     ['attribute/StackMapFrameInfo', '(Ljava/lang/classfile/Label;Ljava/util/List;Ljava/util/List;)Ljava/lang/classfile/attribute/StackMapFrameInfo;'],
   ]) {
     assert.equal(method(owner, 'of', descriptor).flags, 9);
-    assert.ok(calls(owner, 'of', descriptor).some(value => value.cp.owner === 'java.lang.classfile.DoppioClassReader'));
+    assert.ok(calls(owner, 'of', descriptor).some(value => value.cp.owner === 'jdk.internal.doppio.classfile.DoppioClassReader'));
   }
   assert.ok(!units.get('instruction/LabelTarget').layout.methods.entries.some(value => value.name === 'of'),
     'Native LabelTarget has no public static factory');
@@ -287,7 +286,7 @@ test('compiled CFG operand models preserve native public descriptors and real fa
 
 test('public code conveniences link to actual branch and label bodies', () => {
   assert.ok(calls('CodeBuilder', 'labelBinding', '(Ljava/lang/classfile/Label;)Ljava/lang/classfile/CodeBuilder;')
-    .some(value => value.cp.owner === 'java.lang.classfile.DoppioClassReader' && value.cp.name === 'labelTarget'));
+    .some(value => value.cp.owner === 'jdk.internal.doppio.classfile.DoppioClassReader' && value.cp.name === 'labelTarget'));
   for (const name of ['goto_', 'goto_w', 'ifeq', 'ifne', 'iflt', 'ifge', 'ifgt', 'ifle', 'if_icmpeq', 'if_acmpne', 'ifnull', 'ifnonnull'])
     assert.ok(calls('CodeBuilder', name, '(Ljava/lang/classfile/Label;)Ljava/lang/classfile/CodeBuilder;').some(value => value.cp.name === 'branch'));
 });

@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {before, after, test} = require('node:test');
-const {compileClassFileMetadata, runClassFileMetadataGuest} = require('./compile_classfile_metadata.cjs');
+const {facadeFile, compileClassFileMetadata, runClassFileMetadataGuest} = require('./compile_classfile_metadata.cjs');
 const root = path.resolve(__dirname, '..'), classlib = path.join(root, 'classes/modern_classlib');
 const units = new Map(), prefix = 'java/lang/classfile/';
 const nested = ['BaseTypeSig', 'RefTypeSig', 'ThrowableSig', 'ClassTypeSig', 'TypeVarSig', 'ArrayTypeSig',
@@ -27,9 +27,9 @@ before(async () => {
   compileClassFileMetadata({root, classlib, output, support, checked});
   for (const relative of ['Signature', ...nested.map(name => 'Signature$' + name), 'DoppioSignatures',
     ...pseudo.map(name => 'instruction/' + name), 'instruction/DoppioDebugInstructions', 'CodeBuilder', 'DoppioClassReader']) {
-    const filename = path.join(output, prefix, relative + '.class'), stat = fs.lstatSync(filename);
+    const filename = facadeFile(output, relative, prefix), stat = fs.lstatSync(filename);
     assert.ok(stat.isFile() && !stat.isSymbolicLink()); const bytes = fs.readFileSync(filename);
-    assert.equal(bytes.readUInt16BE(6), 53, 'Genuine release9 output, not an altered class header');
+    assert.equal(bytes.readUInt16BE(6), 61, 'Genuine Java 17 output, not an altered class header');
     units.set(relative, {bytes, layout: readStructureLayout(bytes)});
   }
 });
@@ -91,7 +91,7 @@ test('typed Signature getters and enum wildcards are concrete native-shaped cont
   const fields = units.get('Signature$TypeArg$Bounded$WildcardIndicator').layout.fields.entries;
   assert.deepEqual(fields.filter(entry => entry.flags === 0x4019).map(entry => entry.name), ['NONE', 'EXTENDS', 'SUPER']);
   assert.ok(calls('Signature', 'parseFrom', '(Ljava/lang/String;)Ljava/lang/classfile/Signature;').some(value =>
-    value.cp.owner === 'java.lang.classfile.DoppioSignatures' && value.cp.name === 'parse'));
+    value.cp.owner === 'jdk.internal.doppio.classfile.DoppioSignatures' && value.cp.name === 'parse'));
 });
 test('debug pseudo models expose exact native label/UTF/getter and nominal factory ABI', () => {
   for (const name of pseudo) {
@@ -138,7 +138,7 @@ test('all six CodeBuilder debug aliases execute actual native typed factories an
 test('LineNumber factories and reader share the real cache helper rather than unrelated carrier models', () => {
   const descriptor = '(I)Ljava/lang/classfile/instruction/LineNumber;';
   for (const [owner, name] of [['instruction/LineNumber', 'of'], ['DoppioClassReader', 'lineNumber']])
-    assert.ok(calls(owner, name, descriptor).some(value => value.cp.owner === 'java.lang.classfile.instruction.DoppioDebugInstructions' && value.cp.name === 'lineNumber'));
+    assert.ok(calls(owner, name, descriptor).some(value => value.cp.owner === 'jdk.internal.doppio.classfile.DoppioDebugInstructions' && value.cp.name === 'lineNumber'));
   assert.ok(instructions('instruction/DoppioDebugInstructions', 'lineNumber', descriptor).some(value => value.name === 'aaload'));
   assert.ok(instructions('instruction/DoppioDebugInstructions', 'lineNumber', descriptor).some(value => value.name === 'new'));
 });

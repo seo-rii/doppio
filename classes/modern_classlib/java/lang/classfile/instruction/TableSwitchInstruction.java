@@ -1,9 +1,10 @@
 package java.lang.classfile.instruction;
 
+import jdk.internal.doppio.classfile.DoppioClassReader;
 import java.lang.classfile.*;
 import java.util.List;
 
-public interface TableSwitchInstruction extends Instruction {
+public sealed interface TableSwitchInstruction extends Instruction permits DoppioClassReader.TableSwitchValue {
   int lowValue();
   int highValue();
   Label defaultTarget();

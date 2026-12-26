@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict'), cp = require('node:child_process');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const {before, after, test} = require('node:test');
-const {compileClassFileMetadata, runClassFileMetadataGuest} = require('./compile_classfile_metadata.cjs');
+const {facadeFile, compileClassFileMetadata, runClassFileMetadataGuest} = require('./compile_classfile_metadata.cjs');
 const root = path.resolve(__dirname, '..'), classlib = path.join(root, 'classes/modern_classlib'), prefix = 'java/lang/classfile/';
 const units = new Map(); let temporary, output, decodeCoreCode;
 function checked(command, args, cwd = root, timeout = 60000) {
@@ -22,8 +22,8 @@ before(async () => {
     'attribute/ModuleResolutionAttribute', 'attribute/ModuleHashesAttribute', 'Attributes', 'ClassFile',
     'DoppioModuleAttributes', 'DoppioModuleAttributes$Builder', 'DoppioModuleAttributes$Mapper', 'DoppioModuleAttributes$Cursor',
     ...Array.from({length: 6}, (_, index) => 'DoppioModuleAttributes$' + (index + 1))]) {
-    const filename = path.join(output, prefix, name + '.class'), stat = fs.lstatSync(filename); assert.ok(stat.isFile() && !stat.isSymbolicLink());
-    const bytes = fs.readFileSync(filename); assert.equal(bytes.readUInt16BE(6), 53, 'Genuine release9 module metadata output');
+    const filename = facadeFile(output, name, prefix), stat = fs.lstatSync(filename); assert.ok(stat.isFile() && !stat.isSymbolicLink());
+    const bytes = fs.readFileSync(filename); assert.equal(bytes.readUInt16BE(6), 61, 'Genuine Java 17 module metadata output');
     units.set(name, {bytes, layout: readStructureLayout(bytes)});
   }
 });
@@ -62,7 +62,7 @@ test('module factory families preserve native counts and static List/varargs fla
 test('module getter delegation reaches six actual typed semantic mappers', () => {
   for (const name of ['module', 'modulePackages', 'moduleMainClass', 'moduleTarget', 'moduleResolution', 'moduleHashes'])
     assert.ok(calls('Attributes', name, '()Ljava/lang/classfile/AttributeMapper;').some(value =>
-      value.cp.owner === 'java.lang.classfile.DoppioModuleAttributes' && value.cp.name === name + 'Mapper'));
+      value.cp.owner === 'jdk.internal.doppio.classfile.DoppioModuleAttributes' && value.cp.name === name + 'Mapper'));
 });
 test('module codecs import actual CP entries and frame every nested vector and raw hash length', () => {
   const indices = calls('DoppioModuleAttributes', 'writeEntries', '(Ljava/lang/classfile/BufWriter;Ljava/util/List;)V');
@@ -80,7 +80,7 @@ test('module builder owns five real insertion-ordered sets and unbound factories
   const builder = calls('DoppioModuleAttributes$Builder', '<init>', '(Ljava/lang/classfile/constantpool/ModuleEntry;)V');
   assert.equal(builder.filter(value => value.cp.owner === 'java.util.LinkedHashSet' && value.cp.name === '<init>').length, 5);
   assert.ok(calls('DoppioModuleAttributes', 'temporaryPool', '()Ljava/lang/classfile/constantpool/ConstantPoolBuilder;')
-    .some(value => value.cp.owner === 'java.lang.classfile.constantpool.DoppioConstantPool' && value.cp.name === 'temporaryPool'));
+    .some(value => value.cp.owner === 'jdk.internal.doppio.classfile.DoppioConstantPool' && value.cp.name === 'temporaryPool'));
   const header = calls('DoppioModuleAttributes$Mapper', 'writeAttribute', '(Ljava/lang/classfile/BufWriter;Ljava/lang/classfile/Attribute;)V');
   assert.ok(header.some(value => value.cp.owner === 'java.lang.classfile.BufWriter' && value.cp.name === 'patchInt'));
 });

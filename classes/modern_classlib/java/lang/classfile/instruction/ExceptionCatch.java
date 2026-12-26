@@ -1,9 +1,10 @@
 package java.lang.classfile.instruction;
 
+import jdk.internal.doppio.classfile.DoppioClassReader;
 import java.lang.classfile.*;
 import java.lang.classfile.constantpool.ClassEntry;
 import java.util.Optional;
-public interface ExceptionCatch extends PseudoInstruction {
+public sealed interface ExceptionCatch extends PseudoInstruction permits DoppioClassReader.CatchValue {
   Label handler();
   Label tryStart();
   Label tryEnd();

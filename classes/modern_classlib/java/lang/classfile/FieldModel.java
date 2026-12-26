@@ -1,10 +1,13 @@
 package java.lang.classfile;
 
+import jdk.internal.doppio.classfile.DoppioBuilders;
+import jdk.internal.doppio.classfile.DoppioClassReader;
 import java.lang.classfile.constantpool.Utf8Entry;
 import java.lang.constant.ClassDesc;
 import java.util.Optional;
 
-public interface FieldModel extends CompoundElement<FieldElement>, AttributedElement, ClassElement {
+public sealed interface FieldModel extends CompoundElement<FieldElement>, AttributedElement, ClassElement permits
+    DoppioBuilders.FieldValue, DoppioClassReader.FieldValue {
   AccessFlags flags();
   Optional<ClassModel> parent();
   Utf8Entry fieldName();

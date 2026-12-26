@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict'), cp = require('node:child_process');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const {before, after, test} = require('node:test');
-const {compileClassFileMetadata, runClassFileMetadataGuest} = require('./compile_classfile_metadata.cjs');
+const {facadeFile, compileClassFileMetadata, runClassFileMetadataGuest} = require('./compile_classfile_metadata.cjs');
 const root = path.resolve(__dirname, '..'), classlib = path.join(root, 'classes/modern_classlib'), prefix = 'java/lang/classfile/';
 const units = new Map(); let temporary, output, decodeCoreCode;
 function checked(command, args, cwd = root, timeout = 60000) {
@@ -18,8 +18,8 @@ before(async () => {
   compileClassFileMetadata({root, classlib, output, support, checked});
   for (const name of ['attribute/RuntimeVisibleTypeAnnotationsAttribute', 'attribute/RuntimeInvisibleTypeAnnotationsAttribute',
     'Attributes', 'DoppioTypeAnnotationAttributes', 'DoppioClassReader']) {
-    const filename = path.join(output, prefix, name + '.class'), stat = fs.lstatSync(filename); assert.ok(stat.isFile() && !stat.isSymbolicLink());
-    const bytes = fs.readFileSync(filename); assert.equal(bytes.readUInt16BE(6), 53, 'Genuine release9 output');
+    const filename = facadeFile(output, name, prefix), stat = fs.lstatSync(filename); assert.ok(stat.isFile() && !stat.isSymbolicLink());
+    const bytes = fs.readFileSync(filename); assert.equal(bytes.readUInt16BE(6), 61, 'Genuine Java 17 output');
     units.set(name, {bytes, layout: readStructureLayout(bytes)});
   }
 });
@@ -56,17 +56,17 @@ test('type attribute factories retain native List/varargs descriptors and typed 
 test('both Attributes getters delegate to actual typed type-annotation codecs', () => {
   for (const name of ['runtimeVisibleTypeAnnotations', 'runtimeInvisibleTypeAnnotations'])
     assert.ok(calls('Attributes', name, '()Ljava/lang/classfile/AttributeMapper;').some(value =>
-      value.cp.owner === 'java.lang.classfile.DoppioTypeAnnotationAttributes' && value.cp.name === name + 'Mapper'));
+      value.cp.owner === 'jdk.internal.doppio.classfile.DoppioTypeAnnotationAttributes' && value.cp.name === name + 'Mapper'));
 });
 test('type decoder handles all twenty-two real TargetInfo factories and recursive annotation suffix', () => {
   const instructions = calls('DoppioTypeAnnotationAttributes', 'readAnnotation',
-    '(Ljava/lang/classfile/AttributedElement;Ljava/lang/classfile/DoppioAnnotationAttributes$Cursor;)Ljava/lang/classfile/TypeAnnotation;');
+    '(Ljava/lang/classfile/AttributedElement;Ljdk/internal/doppio/classfile/DoppioAnnotationAttributes$Cursor;)Ljava/lang/classfile/TypeAnnotation;');
   for (const name of ['ClassTypeParameter', 'MethodTypeParameter', 'ClassExtends', 'ClassTypeParameterBound', 'MethodTypeParameterBound',
     'Field', 'MethodReturn', 'MethodReceiver', 'MethodFormalParameter', 'Throws', 'LocalVariable', 'ResourceVariable', 'ExceptionParameter',
     'InstanceofExpr', 'NewExpr', 'ConstructorReference', 'MethodReference', 'CastExpr', 'ConstructorInvocationTypeArgument',
     'MethodInvocationTypeArgument', 'ConstructorReferenceTypeArgument', 'MethodReferenceTypeArgument'])
     assert.ok(instructions.some(value => value.cp.owner === 'java.lang.classfile.TypeAnnotation$TargetInfo' && value.cp.name === 'of' + name), name);
-  assert.ok(instructions.some(value => value.cp.owner === 'java.lang.classfile.DoppioAnnotationAttributes' && value.cp.name === 'readAnnotation'));
+  assert.ok(instructions.some(value => value.cp.owner === 'jdk.internal.doppio.classfile.DoppioAnnotationAttributes' && value.cp.name === 'readAnnotation'));
 });
 test('Code remapping changes real label-bearing targets without rewriting caller catch indices', () => {
   const instructions = calls('DoppioTypeAnnotationAttributes', 'remapCodeAttribute', '(Ljava/lang/classfile/Attribute;Ljava/util/function/UnaryOperator;)Ljava/lang/classfile/Attribute;');
@@ -77,12 +77,12 @@ test('Code remapping changes real label-bearing targets without rewriting caller
 });
 test('type writer imports semantic suffix values and resolves labels through final Code layout context', () => {
   const label = calls('DoppioTypeAnnotationAttributes', 'labelToBci', '(Ljava/lang/classfile/BufWriter;Ljava/lang/classfile/Label;)I');
-  assert.ok(label.some(value => value.cp.owner === 'java.lang.classfile.DoppioBufWriter' && value.cp.name === 'annotationLabelToBci'));
+  assert.ok(label.some(value => value.cp.owner === 'jdk.internal.doppio.classfile.DoppioBufWriter' && value.cp.name === 'annotationLabelToBci'));
   const writer = calls('DoppioTypeAnnotationAttributes', 'writeAnnotation', '(Ljava/lang/classfile/BufWriter;Ljava/lang/classfile/TypeAnnotation;)V');
-  assert.ok(writer.some(value => value.cp.owner === 'java.lang.classfile.DoppioAnnotationAttributes' && value.cp.name === 'writeAnnotation'));
+  assert.ok(writer.some(value => value.cp.owner === 'jdk.internal.doppio.classfile.DoppioAnnotationAttributes' && value.cp.name === 'writeAnnotation'));
   assert.equal(writer.some(value => value.cp.name === 'writeBytes' || value.cp.name === 'retainedPayload'), false);
   assert.ok(calls('DoppioClassReader', 'annotationLabel', '(Ljava/lang/classfile/AttributedElement;I)Ljava/lang/classfile/Label;')
-    .some(value => value.cp.owner === 'java.lang.classfile.DoppioClassReader$CodeValue' && value.cp.name === 'debugLabel'));
+    .some(value => value.cp.owner === 'jdk.internal.doppio.classfile.DoppioClassReader$CodeValue' && value.cp.name === 'debugLabel'));
 });
 test('fresh-source actual guest executes all target layouts, Code relocation and native policy boundaries', () => {
   const diagnostic = path.join(temporary, 'diagnostic'); fs.mkdirSync(diagnostic);

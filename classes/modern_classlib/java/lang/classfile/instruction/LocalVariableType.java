@@ -1,12 +1,13 @@
 package java.lang.classfile.instruction;
 
+import jdk.internal.doppio.classfile.DoppioConstantPool;
+import jdk.internal.doppio.classfile.DoppioDebugInstructions;
 import java.lang.classfile.Label;
 import java.lang.classfile.PseudoInstruction;
 import java.lang.classfile.Signature;
-import java.lang.classfile.constantpool.DoppioConstantPool;
 import java.lang.classfile.constantpool.Utf8Entry;
 
-public interface LocalVariableType extends PseudoInstruction {
+public sealed interface LocalVariableType extends PseudoInstruction permits DoppioDebugInstructions.LocalTypeValue {
   int slot();
   Utf8Entry name();
   Utf8Entry signature();

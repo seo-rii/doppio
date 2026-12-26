@@ -6,7 +6,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
-public interface AttributedElement extends ClassFileElement {
+public sealed interface AttributedElement extends ClassFileElement permits
+    ClassModel, CodeModel, FieldModel, MethodModel, java.lang.classfile.attribute.RecordComponentInfo {
   List<Attribute<?>> attributes();
   default <T extends Attribute<T>> Optional<T> findAttribute(AttributeMapper<T> mapper) {
     Objects.requireNonNull(mapper);

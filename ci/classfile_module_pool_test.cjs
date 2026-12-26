@@ -8,7 +8,7 @@ const path = require('node:path');
 const {before,after,test} = require('node:test');
 const {compileClassFileMetadata,runClassFileMetadataGuest} = require('./compile_classfile_metadata.cjs');
 const root=path.resolve(__dirname,'..'),classlib=path.join(root,'classes/modern_classlib');
-const poolPrefix='java/lang/classfile/constantpool/',constantPrefix='java/lang/constant/',units=new Map();
+const implPrefix='jdk/internal/doppio/classfile/',poolPrefix='java/lang/classfile/constantpool/',constantPrefix='java/lang/constant/',units=new Map();
 let temporary,output,receipt,decodeCoreCode;
 function checked(command,args,cwd=root,timeout=60000) {
   const result=cp.spawnSync(command,args,{cwd,encoding:'utf8',timeout,maxBuffer:16*1024*1024});
@@ -23,10 +23,10 @@ before(async()=>{
   receipt=compileClassFileMetadata({root,classlib,output,support,checked});
   for(const name of [constantPrefix+'ModuleDesc',constantPrefix+'PackageDesc',constantPrefix+'DoppioModuleDescriptors',
     constantPrefix+'DoppioModuleDescriptors$ModuleValue',constantPrefix+'DoppioModuleDescriptors$PackageValue',
-    poolPrefix+'ModuleEntry',poolPrefix+'PackageEntry',poolPrefix+'ConstantPoolBuilder',poolPrefix+'DoppioConstantPool',
-    poolPrefix+'DoppioConstantPool$ModuleValue',poolPrefix+'DoppioConstantPool$PackageValue']) {
+    poolPrefix+'ModuleEntry',poolPrefix+'PackageEntry',poolPrefix+'ConstantPoolBuilder',implPrefix+'DoppioConstantPool',
+    implPrefix+'DoppioConstantPool$ModuleValue',implPrefix+'DoppioConstantPool$PackageValue']) {
     const filename=path.join(output,name+'.class'),stat=fs.lstatSync(filename);assert.ok(stat.isFile()&&!stat.isSymbolicLink());
-    const bytes=fs.readFileSync(filename);assert.equal(bytes.readUInt16BE(6),53,'Naturally release9 output, no rewritten SDK/compiler headers');
+    const bytes=fs.readFileSync(filename);assert.equal(bytes.readUInt16BE(6),name.startsWith(constantPrefix) ? 53 : 61,'Exact source tier');
     units.set(name,{bytes,layout:readStructureLayout(bytes)});
   }
 });
@@ -80,27 +80,30 @@ test('all four constant pool builder overloads retain native abstract/default de
 });
 test('genuine typed module/package implementations serialize native child-index hash and parse symbols lazily',()=>{
   for(const [kind,entry,descriptor,factory] of [['ModuleValue','ModuleEntry','ModuleDesc','of'],['PackageValue','PackageEntry','PackageDesc','ofInternalName']]) {
-    const owner=poolPrefix+'DoppioConstantPool$'+kind;assert.deepEqual(interfaces(owner),[poolPrefix+entry]);
+    const owner=implPrefix+'DoppioConstantPool$'+kind;assert.deepEqual(interfaces(owner),[poolPrefix+entry]);
     assert.equal(method(owner,'name','()L'+poolPrefix+'Utf8Entry;').flags,1);
     assert.equal(method(owner,'equals','(Ljava/lang/Object;)Z').flags,1);
     assert.equal(method(owner,'hashCode','()I').flags,1);
     assert.ok(instructions(owner,'hashCode','()I').some(item=>item.name==='invokeinterface'&&item.cp.name==='index'));
     assert.ok(instructions(owner,'asSymbol','()L'+constantPrefix+descriptor+';').some(item=>item.name==='invokestatic'&&item.cp.owner==='java.lang.constant.'+descriptor&&item.cp.name===factory));
   }
-  const pool=poolPrefix+'DoppioConstantPool';
+  const pool=implPrefix+'DoppioConstantPool';
   for(const [name,kind] of [['moduleEntry','ModuleEntry'],['packageEntry','PackageEntry']]) {
     const body=instructions(pool,name,'(L'+poolPrefix+'Utf8Entry;)L'+poolPrefix+kind+';');
     assert.ok(body.some(item=>['invokevirtual','invokespecial'].includes(item.name)&&
-      item.cp.owner==='java.lang.classfile.constantpool.DoppioConstantPool'&&item.cp.name==='intern'&&
-      item.cp.descriptor==='(IIILjava/lang/Object;)Ljava/lang/classfile/constantpool/DoppioConstantPool$Entry;'));
+      item.cp.owner==='jdk.internal.doppio.classfile.DoppioConstantPool'&&item.cp.name==='intern'&&
+      item.cp.descriptor==='(IIILjava/lang/Object;)Ljdk/internal/doppio/classfile/DoppioConstantPool$Entry;'));
     assert.ok(!body.some(item=>item.cp?.owner?.startsWith('java.lang.constant.')),'Raw factory does not prematurely validate nominal names');
   }
 });
-test('module/package sources remain ordinary release9 and fresh provider checks admit only the selected constant namespace',()=>{
-  const [,narrow,normal]=receipt.operations;assert.deepEqual(normal.arguments.slice(0,4),['-J-Dfile.encoding=UTF8','--release','9','--patch-module']);
-  for(const name of [constantPrefix+'ModuleDesc',constantPrefix+'PackageDesc',constantPrefix+'DoppioModuleDescriptors',
-    poolPrefix+'ModuleEntry',poolPrefix+'PackageEntry',poolPrefix+'ConstantPoolBuilder',poolPrefix+'DoppioConstantPool']) {
-    const source=path.join(classlib,name+'.java');assert.ok(normal.arguments.includes(source));assert.ok(!narrow.arguments.includes(source));
+test('module/package descriptors retain release 9 while their pool implementation uses release 17', () => {
+  const [, shims, facade] = receipt.operations;
+  assert.deepEqual(shims.arguments.slice(0, 3), ['-J-Dfile.encoding=UTF8', '--release', '9']);
+  for (const name of [constantPrefix+'ModuleDesc',constantPrefix+'PackageDesc',constantPrefix+'DoppioModuleDescriptors',
+    poolPrefix+'ModuleEntry',poolPrefix+'PackageEntry',poolPrefix+'ConstantPoolBuilder',implPrefix+'DoppioConstantPool']) {
+    const source = path.join(classlib, name + '.java');
+    assert.equal(shims.arguments.includes(source), name.startsWith(constantPrefix));
+    assert.equal(facade.arguments.includes(source), !name.startsWith(constantPrefix));
   }
   assert.equal(receipt.inputs.length,receipt.sourceHashes.length);
   assert.throws(()=>runClassFileMetadataGuest({root,output,diagnostic:temporary,className:'never.run',checked,

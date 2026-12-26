@@ -1,10 +1,11 @@
 package java.lang.classfile;
 
+import jdk.internal.doppio.classfile.DoppioBufWriter;
 import java.lang.classfile.constantpool.ConstantPool;
 import java.lang.classfile.constantpool.ConstantPoolBuilder;
 import java.lang.classfile.constantpool.PoolEntry;
 
-public interface BufWriter {
+public sealed interface BufWriter permits DoppioBufWriter {
   ConstantPoolBuilder constantPool();
   boolean canWriteDirect(ConstantPool pool);
   void reserveSpace(int length);

@@ -1,10 +1,11 @@
 package java.lang.classfile;
 
+import jdk.internal.doppio.classfile.DoppioSignatures;
 import java.util.Collections;
 import java.util.List;
 
 /** Generic class/interface signatures with declared type parameters and supertypes. */
-public interface ClassSignature {
+public sealed interface ClassSignature permits DoppioSignatures.ClassSignatureValue {
   List<Signature.TypeParam> typeParameters();
   Signature.ClassTypeSig superclassSignature();
   List<Signature.ClassTypeSig> superinterfaceSignatures();

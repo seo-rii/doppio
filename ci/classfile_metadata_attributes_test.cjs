@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict'), cp = require('node:child_process');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const {before, after, test} = require('node:test');
-const {compileClassFileMetadata, runClassFileMetadataGuest} = require('./compile_classfile_metadata.cjs');
+const {facadeFile, compileClassFileMetadata, runClassFileMetadataGuest} = require('./compile_classfile_metadata.cjs');
 const root = path.resolve(__dirname, '..'), classlib = path.join(root, 'classes/modern_classlib'), prefix = 'java/lang/classfile/';
 const units = new Map(); let temporary, output, decodeCoreCode;
 function checked(command, args, cwd = root, timeout = 60000) {
@@ -19,8 +19,8 @@ before(async () => {
   for (const name of ['RecordAttribute', 'RecordComponentInfo', 'PermittedSubclassesAttribute', 'EnclosingMethodAttribute',
     'MethodParametersAttribute', 'MethodParameterInfo', 'SourceIDAttribute', 'CompilationIDAttribute'].map(name => 'attribute/' + name)
     .concat(['Attributes', 'DoppioMetadataAttributes', 'DoppioClassReader'])) {
-    const filename = path.join(output, prefix, name + '.class'), stat = fs.lstatSync(filename); assert.ok(stat.isFile() && !stat.isSymbolicLink());
-    const bytes = fs.readFileSync(filename); assert.equal(bytes.readUInt16BE(6), 53, 'Genuine release9 output');
+    const filename = facadeFile(output, name, prefix), stat = fs.lstatSync(filename); assert.ok(stat.isFile() && !stat.isSymbolicLink());
+    const bytes = fs.readFileSync(filename); assert.equal(bytes.readUInt16BE(6), 61, 'Genuine Java 17 output');
     units.set(name, {bytes, layout: readStructureLayout(bytes)});
   }
 });
@@ -81,12 +81,12 @@ test('enclosing defaults, optional factories and parameter raw/flag factories ma
 test('all six public mapper getters return the actual typed semantic codecs', () => {
   for (const name of ['record', 'permittedSubclasses', 'enclosingMethod', 'methodParameters', 'sourceId', 'compilationId'])
     assert.ok(calls('Attributes', name, '()Ljava/lang/classfile/AttributeMapper;').some(value =>
-      value.cp.owner === 'java.lang.classfile.DoppioMetadataAttributes' && value.cp.name === name + 'Mapper'));
+      value.cp.owner === 'jdk.internal.doppio.classfile.DoppioMetadataAttributes' && value.cp.name === name + 'Mapper'));
 });
 test('record decoder uses actual nested reader framing rather than an opaque payload adapter', () => {
   assert.ok(calls('DoppioMetadataAttributes', 'read', '(Ljava/lang/classfile/AttributedElement;Ljava/lang/classfile/ClassReader;' +
     'Ljava/lang/classfile/constantpool/Utf8Entry;I[B)Ljava/lang/classfile/Attribute;').some(value =>
-      value.cp.owner === 'java.lang.classfile.DoppioClassReader' && value.cp.name === 'readNestedAttributes' &&
+      value.cp.owner === 'jdk.internal.doppio.classfile.DoppioClassReader' && value.cp.name === 'readNestedAttributes' &&
       value.cp.descriptor === '(Ljava/lang/classfile/AttributedElement;Ljava/lang/classfile/ClassReader;[II)Ljava/util/List;'));
 });
 test('fresh-source actual guest executes typed metadata and recursive fresh-pool record imports', () => {

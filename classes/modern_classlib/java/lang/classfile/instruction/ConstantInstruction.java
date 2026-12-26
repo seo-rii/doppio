@@ -1,5 +1,6 @@
 package java.lang.classfile.instruction;
 
+import jdk.internal.doppio.classfile.DoppioConstantInstructions;
 import java.lang.classfile.Instruction;
 import java.lang.classfile.Opcode;
 import java.lang.classfile.TypeKind;
@@ -7,17 +8,21 @@ import java.lang.classfile.constantpool.LoadableConstantEntry;
 import java.lang.constant.ConstantDesc;
 
 /** Typed intrinsic, immediate, and constant-pool load instructions. */
-public interface ConstantInstruction extends Instruction {
+public sealed interface ConstantInstruction extends Instruction permits
+    ConstantInstruction.ArgumentConstantInstruction, ConstantInstruction.IntrinsicConstantInstruction,
+    ConstantInstruction.LoadConstantInstruction, DoppioConstantInstructions.Value {
   ConstantDesc constantValue();
   TypeKind typeKind();
-  interface IntrinsicConstantInstruction extends ConstantInstruction {
+  sealed interface IntrinsicConstantInstruction extends ConstantInstruction permits
+      DoppioConstantInstructions.IntrinsicValue {
     default TypeKind typeKind() { return DoppioConstantInstructions.intrinsicKind(opcode()); }
   }
-  interface ArgumentConstantInstruction extends ConstantInstruction {
+  sealed interface ArgumentConstantInstruction extends ConstantInstruction permits
+      DoppioConstantInstructions.ArgumentValue {
     Integer constantValue();
     default TypeKind typeKind() { return TypeKind.INT; }
   }
-  interface LoadConstantInstruction extends ConstantInstruction {
+  sealed interface LoadConstantInstruction extends ConstantInstruction permits DoppioConstantInstructions.LoadValue {
     LoadableConstantEntry constantEntry();
     default TypeKind typeKind() { return constantEntry().typeKind(); }
   }

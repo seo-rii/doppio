@@ -1,4 +1,6 @@
-package java.lang.classfile;
+package jdk.internal.doppio.classfile;
+
+import java.lang.classfile.*;
 
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
@@ -15,7 +17,6 @@ import java.lang.classfile.attribute.BootstrapMethodsAttribute;
 import java.lang.classfile.constantpool.ClassEntry;
 import java.lang.classfile.constantpool.ConstantPool;
 import java.lang.classfile.constantpool.ConstantPoolBuilder;
-import java.lang.classfile.constantpool.DoppioConstantPool;
 import java.lang.classfile.constantpool.LoadableConstantEntry;
 import java.lang.classfile.constantpool.Utf8Entry;
 import java.lang.classfile.instruction.ConstantInstruction;
@@ -45,10 +46,10 @@ import java.util.Set;
 import java.util.function.Consumer;
 
 /** Internal element sinks and selected control-flow class-file serialization. */
-final class DoppioBuilders {
+public final class DoppioBuilders {
   private DoppioBuilders() {}
 
-  static int flags(AccessFlag[] flags, AccessFlag.Location location) {
+  public static int flags(AccessFlag[] flags, AccessFlag.Location location) {
     Objects.requireNonNull(flags); Objects.requireNonNull(location);
     int result = 0;
     for (AccessFlag flag : flags) {
@@ -59,10 +60,10 @@ final class DoppioBuilders {
     return result;
   }
 
-  static ConstantInstruction intrinsic(Opcode opcode) { return DoppioClassReader.intrinsic(opcode); }
-  static ConstantInstruction argument(Opcode opcode, int value) { return DoppioClassReader.argument(opcode, value); }
+  public static ConstantInstruction intrinsic(Opcode opcode) { return DoppioClassReader.intrinsic(opcode); }
+  public static ConstantInstruction argument(Opcode opcode, int value) { return DoppioClassReader.argument(opcode, value); }
 
-  static ConstantInstruction constant(ConstantPoolBuilder pool, Object value) {
+  public static ConstantInstruction constant(ConstantPoolBuilder pool, Object value) {
     Objects.requireNonNull(pool); Objects.requireNonNull(value);
     if (value instanceof Integer) {
       int number = ((Integer) value).intValue();
@@ -89,7 +90,7 @@ final class DoppioBuilders {
     return ConstantInstruction.ofLoad(opcode, entry);
   }
 
-  static byte[] build(ClassEntry name, DoppioConstantPool pool, Consumer<? super ClassBuilder> handler,
+  public static byte[] build(ClassEntry name, DoppioConstantPool pool, Consumer<? super ClassBuilder> handler,
       ClassFile.StackMapsOption stackMaps, ClassFile.AttributesProcessingOption attributesProcessing,
       ClassHierarchyResolver hierarchyResolver, ClassFile.DeadCodeOption deadCode,
       ClassFile.DeadLabelsOption deadLabels, ClassFile.ShortJumpsOption shortJumps,
@@ -100,7 +101,7 @@ final class DoppioBuilders {
     return builder.bytes();
   }
 
-  static byte[] transform(ClassModel model, ClassEntry name, DoppioConstantPool pool, ClassTransform transform,
+  public static byte[] transform(ClassModel model, ClassEntry name, DoppioConstantPool pool, ClassTransform transform,
       ClassFile.StackMapsOption stackMaps, ClassFile.AttributesProcessingOption attributesProcessing, boolean remapBound,
       ClassHierarchyResolver hierarchyResolver, ClassFile.DeadCodeOption deadCode,
       ClassFile.DeadLabelsOption deadLabels, ClassFile.ShortJumpsOption shortJumps,
@@ -111,7 +112,7 @@ final class DoppioBuilders {
     return builder.bytes();
   }
 
-  static CodeBuilder transforming(CodeBuilder parent, CodeTransform transform, Consumer<CodeBuilder> handler) {
+  public static CodeBuilder transforming(CodeBuilder parent, CodeTransform transform, Consumer<CodeBuilder> handler) {
     DoppioStatefulTransforms.Resolved<CodeElement> resolved = DoppioStatefulTransforms.resolve(transform, parent);
     resolved.start.run();
     handler.accept(new ForwardCode(parent, (ignored, element) -> resolved.consumer.accept(element)));
@@ -119,14 +120,14 @@ final class DoppioBuilders {
     return parent;
   }
 
-  static CodeBuilder block(CodeBuilder parent, Consumer<CodeBuilder.BlockCodeBuilder> handler) {
+  public static CodeBuilder block(CodeBuilder parent, Consumer<CodeBuilder.BlockCodeBuilder> handler) {
     Label exit = parent.newLabel();
     BlockCode child = new BlockCode(parent, exit);
     child.begin(); handler.accept(child); child.finish();
     return parent.labelBinding(exit);
   }
 
-  static CodeBuilder ifThen(CodeBuilder parent, Opcode opcode, Consumer<CodeBuilder.BlockCodeBuilder> handler) {
+  public static CodeBuilder ifThen(CodeBuilder parent, Opcode opcode, Consumer<CodeBuilder.BlockCodeBuilder> handler) {
     Opcode opposite = oppositeConditional(opcode);
     Label exit = parent.newLabel();
     BlockCode child = new BlockCode(parent, exit);
@@ -135,7 +136,7 @@ final class DoppioBuilders {
     return parent.labelBinding(exit);
   }
 
-  static CodeBuilder ifThenElse(CodeBuilder parent, Opcode opcode,
+  public static CodeBuilder ifThenElse(CodeBuilder parent, Opcode opcode,
       Consumer<CodeBuilder.BlockCodeBuilder> thenHandler, Consumer<CodeBuilder.BlockCodeBuilder> elseHandler) {
     Opcode opposite = oppositeConditional(opcode);
     Label exit = parent.newLabel();
@@ -147,7 +148,7 @@ final class DoppioBuilders {
     return parent.labelBinding(exit);
   }
 
-  static CodeBuilder trying(CodeBuilder parent, Consumer<CodeBuilder.BlockCodeBuilder> tryHandler,
+  public static CodeBuilder trying(CodeBuilder parent, Consumer<CodeBuilder.BlockCodeBuilder> tryHandler,
       Consumer<CodeBuilder.CatchBuilder> catchesHandler) {
     Label exit = parent.newLabel();
     BlockCode body = new BlockCode(parent, exit);
@@ -173,7 +174,7 @@ final class DoppioBuilders {
   }
 
   /** A lexical scope owns its local cursor without consuming its parent's slots. */
-  private static final class BlockCode implements CodeBuilder.BlockCodeBuilder {
+  public static final class BlockCode implements CodeBuilder.BlockCodeBuilder {
     final CodeBuilder parent;
     final CodeSink terminal;
     final Label start, end, exit;
@@ -218,7 +219,7 @@ final class DoppioBuilders {
     }
   }
 
-  private static final class CatchBlocks implements CodeBuilder.CatchBuilder {
+  public static final class CatchBlocks implements CodeBuilder.CatchBuilder {
     final CodeBuilder parent;
     final BlockCode body;
     final Label exit;
@@ -291,24 +292,24 @@ final class DoppioBuilders {
     return (ClassContext) builder;
   }
 
-  static ClassBuilder forward(ClassBuilder target, ClassTransform transform) {
+  public static ClassBuilder forward(ClassBuilder target, ClassTransform transform) {
     Objects.requireNonNull(target); Objects.requireNonNull(transform);
     return new ForwardClass(target, transform);
   }
-  static MethodBuilder forward(MethodBuilder target, MethodTransform transform) {
+  public static MethodBuilder forward(MethodBuilder target, MethodTransform transform) {
     Objects.requireNonNull(target); Objects.requireNonNull(transform);
     return new ForwardMethod(target, transform);
   }
-  static FieldBuilder forward(FieldBuilder target, FieldTransform transform) {
+  public static FieldBuilder forward(FieldBuilder target, FieldTransform transform) {
     Objects.requireNonNull(target); Objects.requireNonNull(transform);
     return new ForwardField(target, transform);
   }
-  static CodeBuilder forward(CodeBuilder target, CodeTransform transform) {
+  public static CodeBuilder forward(CodeBuilder target, CodeTransform transform) {
     Objects.requireNonNull(target); Objects.requireNonNull(transform);
     return new ForwardCode(target, transform);
   }
 
-  private static final class ForwardClass implements ClassBuilder, ClassContext {
+  public static final class ForwardClass implements ClassBuilder, ClassContext {
     final ClassBuilder target;
     final ClassTransform transform;
     final ClassContext context;
@@ -356,7 +357,7 @@ final class DoppioBuilders {
     }
   }
 
-  private static final class ForwardField implements FieldBuilder, Context {
+  public static final class ForwardField implements FieldBuilder, Context {
     final FieldBuilder target;
     final FieldTransform transform;
     final Context context;
@@ -369,7 +370,7 @@ final class DoppioBuilders {
     public FieldBuilder with(FieldElement element) { transform.accept(target, Objects.requireNonNull(element)); return this; }
   }
 
-  private static final class ForwardMethod implements MethodBuilder, MethodContext {
+  public static final class ForwardMethod implements MethodBuilder, MethodContext {
     final MethodBuilder target;
     final MethodTransform transform;
     final MethodContext context;
@@ -396,7 +397,7 @@ final class DoppioBuilders {
     }
   }
 
-  private static final class ForwardCode implements CodeBuilder {
+  public static final class ForwardCode implements CodeBuilder {
     final CodeBuilder target;
     final CodeTransform transform;
     ForwardCode(CodeBuilder target, CodeTransform transform) { this.target = target; this.transform = transform; }
@@ -410,7 +411,7 @@ final class DoppioBuilders {
     public int allocateLocal(TypeKind kind) { return target.allocateLocal(kind); }
   }
 
-  private static final class ClassSink implements ClassBuilder, ClassContext {
+  public static final class ClassSink implements ClassBuilder, ClassContext {
     final DoppioConstantPool pool;
     final ClassFile.StackMapsOption stackMaps;
     final ClassEntry name;
@@ -532,7 +533,7 @@ final class DoppioBuilders {
     }
   }
 
-  private static final class FieldSink implements FieldBuilder, Context {
+  public static final class FieldSink implements FieldBuilder, Context {
     final DoppioConstantPool pool;
     final ClassFile.StackMapsOption stackMaps;
     final Utf8Entry name, type;
@@ -556,7 +557,7 @@ final class DoppioBuilders {
     FieldValue value() { return new FieldValue(pool, name, type, flags, attributes); }
   }
 
-  private static final class FieldValue implements FieldModel {
+  public static final class FieldValue implements FieldModel {
     final DoppioConstantPool pool;
     final Utf8Entry name, type;
     final AccessFlags flags;
@@ -576,7 +577,7 @@ final class DoppioBuilders {
     }
   }
 
-  private static final class MethodSink implements MethodBuilder, MethodContext {
+  public static final class MethodSink implements MethodBuilder, MethodContext {
     final ClassContext owner;
     final DoppioConstantPool pool;
     final ClassFile.StackMapsOption stackMaps;
@@ -620,7 +621,7 @@ final class DoppioBuilders {
     MethodValue value() { return new MethodValue(pool, name, type, flags, code, attributes); }
   }
 
-  private static final class MethodValue implements MethodModel {
+  public static final class MethodValue implements MethodModel {
     final DoppioConstantPool pool;
     final Utf8Entry name, type;
     final AccessFlags flags;
@@ -648,12 +649,12 @@ final class DoppioBuilders {
     }
   }
 
-  private static final class OwnedLabel implements Label {
+  public static final class OwnedLabel implements Label {
     final CodeSink owner;
     OwnedLabel(CodeSink owner) { this.owner = owner; }
   }
 
-  private static final class CodeSink implements CodeBuilder {
+  public static final class CodeSink implements CodeBuilder {
     final DoppioConstantPool pool;
     final ClassFile.StackMapsOption stackMaps;
     final ClassContext owner;
@@ -808,7 +809,7 @@ final class DoppioBuilders {
     CodeValue value() { return new CodeValue(owner, name, type, flags, elements, attributes, initialLocals, start, end); }
   }
 
-  private static final class CodeValue implements CodeAttribute {
+  public static final class CodeValue implements CodeAttribute {
     final DoppioConstantPool pool;
     final ClassContext owner;
     final Utf8Entry name, type;
@@ -861,7 +862,7 @@ final class DoppioBuilders {
     attributes.add(value);
   }
 
-  static void requireSharedPool(DoppioConstantPool destination, ConstantPool source) {
+  public static void requireSharedPool(DoppioConstantPool destination, ConstantPool source) {
     if (!destination.canWriteDirect(Objects.requireNonNull(source)))
       throw new IllegalArgumentException("Opaque bound data cannot be remapped to another constant pool");
   }
@@ -1015,7 +1016,7 @@ final class DoppioBuilders {
     output.writeShort(value);
   }
 
-  static int fieldSlots(String descriptor) {
+  public static int fieldSlots(String descriptor) {
     Objects.requireNonNull(descriptor);
     if (descriptor.length() == 0) throw new IllegalArgumentException("Missing type descriptor");
     char type = descriptor.charAt(0);
@@ -1024,7 +1025,7 @@ final class DoppioBuilders {
     return 1;
   }
 
-  static int argumentSlots(String descriptor) {
+  public static int argumentSlots(String descriptor) {
     MethodTypeDesc type = MethodTypeDesc.ofDescriptor(descriptor);
     int slots = 0;
     for (int index = 0; index < type.parameterCount(); index++) slots += fieldSlots(type.parameterType(index).descriptorString());
@@ -1162,7 +1163,7 @@ final class DoppioBuilders {
     } catch (IOException error) { throw new IllegalArgumentException("Stack-map serialization failed", error); }
   }
 
-  static void writeStackMapAttribute(BufWriter target, StackMapTableAttribute attribute) {
+  public static void writeStackMapAttribute(BufWriter target, StackMapTableAttribute attribute) {
     Objects.requireNonNull(target); Objects.requireNonNull(attribute);
     byte[] payload;
     if (target instanceof DoppioBufWriter && ((DoppioBufWriter) target).hasCodeLabels())

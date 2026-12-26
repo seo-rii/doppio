@@ -9,14 +9,14 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
-public interface Interfaces extends ClassElement {
+public sealed interface Interfaces extends ClassElement permits DoppioInterfacesValue {
   List<ClassEntry> interfaces();
   static Interfaces of(List<ClassEntry> entries) {
     Objects.requireNonNull(entries);
     List<ClassEntry> copy = new ArrayList<ClassEntry>(entries);
     for (ClassEntry entry : copy) Objects.requireNonNull(entry);
     final List<ClassEntry> values = Collections.unmodifiableList(copy);
-    return new Interfaces() { public List<ClassEntry> interfaces() { return values; } };
+    return new DoppioInterfacesValue(values);
   }
   static Interfaces of(ClassEntry... entries) { return of(Arrays.asList(Objects.requireNonNull(entries).clone())); }
   static Interfaces ofSymbols(List<ClassDesc> symbols) {
@@ -27,4 +27,10 @@ public interface Interfaces extends ClassElement {
     return of(entries);
   }
   static Interfaces ofSymbols(ClassDesc... symbols) { return ofSymbols(Arrays.asList(Objects.requireNonNull(symbols).clone())); }
+}
+
+final class DoppioInterfacesValue implements java.lang.classfile.Interfaces {
+  private final List<ClassEntry> values;
+  DoppioInterfacesValue(List<ClassEntry> values) { this.values = values; }
+  public List<ClassEntry> interfaces() { return values; }
 }

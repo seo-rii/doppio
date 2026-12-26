@@ -1,4 +1,6 @@
-package java.lang.classfile;
+package jdk.internal.doppio.classfile;
+
+import java.lang.classfile.*;
 
 import java.lang.classfile.AttributeMapper.AttributeStability;
 import java.lang.classfile.attribute.*;
@@ -18,22 +20,22 @@ import java.util.Set;
 public final class DoppioAttributes {
   private DoppioAttributes() {}
 
-  static final AttributeMapper<ConstantValueAttribute> CONSTANT_VALUE = new Mapper<ConstantValueAttribute>("ConstantValue", false) {
+  public static final AttributeMapper<ConstantValueAttribute> CONSTANT_VALUE = new Mapper<ConstantValueAttribute>("ConstantValue", false) {
     void payload(BufWriter writer, ConstantValueAttribute value) { writer.writeIndex(value.constant()); }
   };
-  static final AttributeMapper<SignatureAttribute> SIGNATURE = new Mapper<SignatureAttribute>("Signature", false) {
+  public static final AttributeMapper<SignatureAttribute> SIGNATURE = new Mapper<SignatureAttribute>("Signature", false) {
     void payload(BufWriter writer, SignatureAttribute value) { writer.writeIndex(value.signature()); }
   };
-  static final AttributeMapper<ExceptionsAttribute> EXCEPTIONS = new Mapper<ExceptionsAttribute>("Exceptions", false) {
+  public static final AttributeMapper<ExceptionsAttribute> EXCEPTIONS = new Mapper<ExceptionsAttribute>("Exceptions", false) {
     void payload(BufWriter writer, ExceptionsAttribute value) { writeClassList(writer, value.exceptions()); }
   };
-  static final AttributeMapper<NestHostAttribute> NEST_HOST = new Mapper<NestHostAttribute>("NestHost", false) {
+  public static final AttributeMapper<NestHostAttribute> NEST_HOST = new Mapper<NestHostAttribute>("NestHost", false) {
     void payload(BufWriter writer, NestHostAttribute value) { writer.writeIndex(value.nestHost()); }
   };
-  static final AttributeMapper<NestMembersAttribute> NEST_MEMBERS = new Mapper<NestMembersAttribute>("NestMembers", false) {
+  public static final AttributeMapper<NestMembersAttribute> NEST_MEMBERS = new Mapper<NestMembersAttribute>("NestMembers", false) {
     void payload(BufWriter writer, NestMembersAttribute value) { writeClassList(writer, value.nestMembers()); }
   };
-  static final AttributeMapper<InnerClassesAttribute> INNER_CLASSES = new Mapper<InnerClassesAttribute>("InnerClasses", false) {
+  public static final AttributeMapper<InnerClassesAttribute> INNER_CLASSES = new Mapper<InnerClassesAttribute>("InnerClasses", false) {
     void payload(BufWriter writer, InnerClassesAttribute value) {
       count(writer, value.classes().size());
       for (InnerClassInfo entry : value.classes()) {
@@ -42,15 +44,15 @@ public final class DoppioAttributes {
       }
     }
   };
-  static final AttributeMapper<DeprecatedAttribute> DEPRECATED = new Mapper<DeprecatedAttribute>("Deprecated", true) {
+  public static final AttributeMapper<DeprecatedAttribute> DEPRECATED = new Mapper<DeprecatedAttribute>("Deprecated", true) {
     public AttributeStability stability() { return AttributeStability.STATELESS; }
     void payload(BufWriter writer, DeprecatedAttribute value) {}
   };
-  static final AttributeMapper<SyntheticAttribute> SYNTHETIC = new Mapper<SyntheticAttribute>("Synthetic", true) {
+  public static final AttributeMapper<SyntheticAttribute> SYNTHETIC = new Mapper<SyntheticAttribute>("Synthetic", true) {
     public AttributeStability stability() { return AttributeStability.STATELESS; }
     void payload(BufWriter writer, SyntheticAttribute value) {}
   };
-  static final AttributeMapper<BootstrapMethodsAttribute> BOOTSTRAPS = new Mapper<BootstrapMethodsAttribute>("BootstrapMethods", false) {
+  public static final AttributeMapper<BootstrapMethodsAttribute> BOOTSTRAPS = new Mapper<BootstrapMethodsAttribute>("BootstrapMethods", false) {
     void payload(BufWriter writer, BootstrapMethodsAttribute value) {
       if (!(value instanceof BootstrapValue) || !writer.canWriteDirect(((BootstrapValue) value).pool))
         throw new UnsupportedOperationException("BootstrapMethods is generated from the destination constant pool");
@@ -185,7 +187,7 @@ public final class DoppioAttributes {
       "CompilationID", "EnclosingMethod", "MethodParameters", "ModuleMainClass", "ModulePackages",
       "PermittedSubclasses", "RuntimeInvisibleAnnotations", "RuntimeInvisibleParameterAnnotations",
       "RuntimeVisibleParameterAnnotations", "SourceID"));
-  static AttributeStability opaqueStability(String name) {
+  public static AttributeStability opaqueStability(String name) {
     if (KNOWN_CP.contains(name)) return AttributeStability.CP_REFS;
     if ("CharacterRangeTable".equals(name) || "LineNumberTable".equals(name) ||
         "LocalVariableTable".equals(name) || "LocalVariableTypeTable".equals(name)) return AttributeStability.LABELS;
@@ -194,12 +196,12 @@ public final class DoppioAttributes {
     if ("SourceDebugExtension".equals(name) || "ModuleResolution".equals(name)) return AttributeStability.STATELESS;
     return AttributeStability.UNKNOWN;
   }
-  static boolean opaqueAllowMultiple(String name) {
+  public static boolean opaqueAllowMultiple(String name) {
     return opaqueStability(name) == AttributeStability.UNKNOWN ||
         "CharacterRangeTable".equals(name) || "LineNumberTable".equals(name) ||
         "LocalVariableTable".equals(name) || "LocalVariableTypeTable".equals(name);
   }
-  static byte[] retainedPayload(Attribute<?> attribute) {
+  public static byte[] retainedPayload(Attribute<?> attribute) {
     if (attribute instanceof Base && ((Base<?>) attribute).payload != null) return ((Base<?>) attribute).payload.clone();
     byte[] debug = DoppioDebugAttributes.retainedPayload(attribute);
     if (debug != null) return debug;
@@ -210,7 +212,7 @@ public final class DoppioAttributes {
     byte[] typeAnnotation = DoppioTypeAnnotationAttributes.retainedPayload(attribute);
     return typeAnnotation != null ? typeAnnotation : DoppioModuleAttributes.retainedPayload(attribute);
   }
-  static ConstantPool sourcePool(Attribute<?> attribute) {
+  public static ConstantPool sourcePool(Attribute<?> attribute) {
     if (attribute instanceof Base) return ((Base<?>) attribute).pool;
     ConstantPool debug = DoppioDebugAttributes.sourcePool(attribute);
     if (debug != null) return debug;
@@ -283,7 +285,7 @@ public final class DoppioAttributes {
   public static DeprecatedAttribute deprecatedAttribute() { return new DeprecatedValue(new DoppioConstantPool().utf8Entry("Deprecated"), null, null); }
   public static SyntheticAttribute synthetic() { return new SyntheticValue(new DoppioConstantPool().utf8Entry("Synthetic"), null, null); }
 
-  private abstract static class Base<A extends Attribute<A>> implements Attribute<A> {
+  public abstract static sealed class Base<A extends Attribute<A>> implements Attribute<A> {
     final Utf8Entry name;
     final ConstantPool pool;
     final byte[] payload;
@@ -292,43 +294,43 @@ public final class DoppioAttributes {
     }
     public Utf8Entry attributeName() { return name; }
   }
-  private static final class ConstantValue extends Base<ConstantValueAttribute> implements ConstantValueAttribute {
+  public static final class ConstantValue extends Base<ConstantValueAttribute> implements ConstantValueAttribute {
     final ConstantValueEntry constant;
     ConstantValue(Utf8Entry name, ConstantValueEntry constant, ConstantPool pool, byte[] payload) { super(name, pool, payload); this.constant = constant; }
     public AttributeMapper<ConstantValueAttribute> attributeMapper() { return CONSTANT_VALUE; }
     public ConstantValueEntry constant() { return constant; }
   }
-  private static final class SignatureValue extends Base<SignatureAttribute> implements SignatureAttribute {
+  public static final class SignatureValue extends Base<SignatureAttribute> implements SignatureAttribute {
     final Utf8Entry signature;
     SignatureValue(Utf8Entry name, Utf8Entry signature, ConstantPool pool, byte[] payload) { super(name, pool, payload); this.signature = signature; }
     public AttributeMapper<SignatureAttribute> attributeMapper() { return SIGNATURE; }
     public Utf8Entry signature() { return signature; }
   }
-  private static final class ExceptionsValue extends Base<ExceptionsAttribute> implements ExceptionsAttribute {
+  public static final class ExceptionsValue extends Base<ExceptionsAttribute> implements ExceptionsAttribute {
     final List<ClassEntry> entries;
     ExceptionsValue(Utf8Entry name, List<ClassEntry> entries, ConstantPool pool, byte[] payload) { super(name, pool, payload); this.entries = immutable(entries); }
     public AttributeMapper<ExceptionsAttribute> attributeMapper() { return EXCEPTIONS; }
     public List<ClassEntry> exceptions() { return entries; }
   }
-  private static final class NestHostValue extends Base<NestHostAttribute> implements NestHostAttribute {
+  public static final class NestHostValue extends Base<NestHostAttribute> implements NestHostAttribute {
     final ClassEntry host;
     NestHostValue(Utf8Entry name, ClassEntry host, ConstantPool pool, byte[] payload) { super(name, pool, payload); this.host = host; }
     public AttributeMapper<NestHostAttribute> attributeMapper() { return NEST_HOST; }
     public ClassEntry nestHost() { return host; }
   }
-  private static final class NestMembersValue extends Base<NestMembersAttribute> implements NestMembersAttribute {
+  public static final class NestMembersValue extends Base<NestMembersAttribute> implements NestMembersAttribute {
     final List<ClassEntry> entries;
     NestMembersValue(Utf8Entry name, List<ClassEntry> entries, ConstantPool pool, byte[] payload) { super(name, pool, payload); this.entries = immutable(entries); }
     public AttributeMapper<NestMembersAttribute> attributeMapper() { return NEST_MEMBERS; }
     public List<ClassEntry> nestMembers() { return entries; }
   }
-  private static final class InnerClassesValue extends Base<InnerClassesAttribute> implements InnerClassesAttribute {
+  public static final class InnerClassesValue extends Base<InnerClassesAttribute> implements InnerClassesAttribute {
     final List<InnerClassInfo> entries;
     InnerClassesValue(Utf8Entry name, List<InnerClassInfo> entries, ConstantPool pool, byte[] payload) { super(name, pool, payload); this.entries = immutable(entries); }
     public AttributeMapper<InnerClassesAttribute> attributeMapper() { return INNER_CLASSES; }
     public List<InnerClassInfo> classes() { return entries; }
   }
-  private static final class InnerValue implements InnerClassInfo {
+  public static final class InnerValue implements InnerClassInfo {
     final ClassEntry inner;
     final Optional<ClassEntry> outer;
     final Optional<Utf8Entry> name;
@@ -339,15 +341,15 @@ public final class DoppioAttributes {
     public Optional<Utf8Entry> innerName() { return name; }
     public int flagsMask() { return flags; }
   }
-  private static final class DeprecatedValue extends Base<DeprecatedAttribute> implements DeprecatedAttribute {
+  public static final class DeprecatedValue extends Base<DeprecatedAttribute> implements DeprecatedAttribute {
     DeprecatedValue(Utf8Entry name, ConstantPool pool, byte[] payload) { super(name, pool, payload); }
     public AttributeMapper<DeprecatedAttribute> attributeMapper() { return DEPRECATED; }
   }
-  private static final class SyntheticValue extends Base<SyntheticAttribute> implements SyntheticAttribute {
+  public static final class SyntheticValue extends Base<SyntheticAttribute> implements SyntheticAttribute {
     SyntheticValue(Utf8Entry name, ConstantPool pool, byte[] payload) { super(name, pool, payload); }
     public AttributeMapper<SyntheticAttribute> attributeMapper() { return SYNTHETIC; }
   }
-  private static final class BootstrapValue extends Base<BootstrapMethodsAttribute> implements BootstrapMethodsAttribute {
+  public static final class BootstrapValue extends Base<BootstrapMethodsAttribute> implements BootstrapMethodsAttribute {
     final List<BootstrapMethodEntry> entries;
     BootstrapValue(Utf8Entry name, List<BootstrapMethodEntry> entries, ConstantPool pool, byte[] payload) { super(name, pool, payload); this.entries = immutable(entries); }
     public AttributeMapper<BootstrapMethodsAttribute> attributeMapper() { return BOOTSTRAPS; }

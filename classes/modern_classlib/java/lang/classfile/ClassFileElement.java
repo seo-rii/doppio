@@ -1,3 +1,4 @@
 package java.lang.classfile;
 
-public interface ClassFileElement {}
+public sealed interface ClassFileElement permits
+    Attribute, AttributedElement, ClassElement, CodeElement, CompoundElement, FieldElement, MethodElement {}

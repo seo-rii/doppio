@@ -1,5 +1,6 @@
 package java.lang.classfile;
 
+import jdk.internal.doppio.classfile.DoppioClassReader;
 import java.lang.classfile.constantpool.ClassEntry;
 import java.lang.classfile.constantpool.ConstantPool;
 import java.lang.classfile.constantpool.PoolEntry;
@@ -7,7 +8,7 @@ import java.lang.classfile.constantpool.Utf8Entry;
 import java.util.Optional;
 import java.util.function.Function;
 
-public interface ClassReader extends ConstantPool {
+public sealed interface ClassReader extends ConstantPool permits DoppioClassReader.Input {
   Function<Utf8Entry, AttributeMapper<?>> customAttributes();
   int flags();
   ClassEntry thisClassEntry();

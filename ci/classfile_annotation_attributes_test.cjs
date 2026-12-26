@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict'), cp = require('node:child_process');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const {before, after, test} = require('node:test');
-const {compileClassFileMetadata, runClassFileMetadataGuest} = require('./compile_classfile_metadata.cjs');
+const {facadeFile, compileClassFileMetadata, runClassFileMetadataGuest} = require('./compile_classfile_metadata.cjs');
 const root = path.resolve(__dirname, '..'), classlib = path.join(root, 'classes/modern_classlib'), prefix = 'java/lang/classfile/';
 const units = new Map(); let temporary, output, decodeCoreCode;
 function checked(command, args, cwd = root, timeout = 60000) {
@@ -19,8 +19,8 @@ before(async () => {
   for (const name of ['RuntimeVisibleAnnotationsAttribute', 'RuntimeInvisibleAnnotationsAttribute',
     'RuntimeVisibleParameterAnnotationsAttribute', 'RuntimeInvisibleParameterAnnotationsAttribute', 'AnnotationDefaultAttribute']
     .map(name => 'attribute/' + name).concat(['Attributes', 'DoppioAnnotationAttributes'])) {
-    const filename = path.join(output, prefix, name + '.class'), stat = fs.lstatSync(filename); assert.ok(stat.isFile() && !stat.isSymbolicLink());
-    const bytes = fs.readFileSync(filename); assert.equal(bytes.readUInt16BE(6), 53, 'Genuine release9 output');
+    const filename = facadeFile(output, name, prefix), stat = fs.lstatSync(filename); assert.ok(stat.isFile() && !stat.isSymbolicLink());
+    const bytes = fs.readFileSync(filename); assert.equal(bytes.readUInt16BE(6), 61, 'Genuine Java 17 output');
     units.set(name, {bytes, layout: readStructureLayout(bytes)});
   }
 });
@@ -68,11 +68,11 @@ test('five Attributes getters delegate to genuine typed semantic annotation code
   for (const name of ['runtimeVisibleAnnotations', 'runtimeInvisibleAnnotations', 'runtimeVisibleParameterAnnotations',
     'runtimeInvisibleParameterAnnotations', 'annotationDefault'])
     assert.ok(calls('Attributes', name, '()Ljava/lang/classfile/AttributeMapper;').some(value =>
-      value.cp.owner === 'java.lang.classfile.DoppioAnnotationAttributes' && value.cp.name === name + 'Mapper'));
+      value.cp.owner === 'jdk.internal.doppio.classfile.DoppioAnnotationAttributes' && value.cp.name === name + 'Mapper'));
 });
 test('annotation decoder uses raw-entry factories for all thirteen value forms', () => {
   const instructions = calls('DoppioAnnotationAttributes', 'readValue',
-    '(Ljava/lang/classfile/DoppioAnnotationAttributes$Cursor;)Ljava/lang/classfile/AnnotationValue;');
+    '(Ljdk/internal/doppio/classfile/DoppioAnnotationAttributes$Cursor;)Ljava/lang/classfile/AnnotationValue;');
   for (const name of ['Byte', 'Char', 'Double', 'Float', 'Int', 'Long', 'Short', 'Boolean', 'String', 'Enum', 'Class', 'Annotation', 'Array'])
     assert.ok(instructions.some(value => value.cp.owner === 'java.lang.classfile.AnnotationValue' && value.cp.name === 'of' + name), name);
   for (const name of ['Byte', 'Char', 'Short', 'Boolean'])
@@ -82,8 +82,8 @@ test('annotation decoder uses raw-entry factories for all thirteen value forms',
 test('semantic annotation writer traverses raw tagged values and imports through destination BufWriter', () => {
   const instructions = calls('DoppioAnnotationAttributes', 'writeValue', '(Ljava/lang/classfile/BufWriter;Ljava/lang/classfile/AnnotationValue;)V');
   assert.ok(instructions.some(value => value.cp.owner === 'java.lang.classfile.BufWriter' && value.cp.name === 'writeIndex'));
-  assert.ok(instructions.some(value => value.cp.owner === 'java.lang.classfile.DoppioAnnotationAttributes' && value.cp.name === 'writeAnnotation'));
-  assert.ok(instructions.some(value => value.cp.owner === 'java.lang.classfile.DoppioAnnotationAttributes' && value.cp.name === 'writeValue'));
+  assert.ok(instructions.some(value => value.cp.owner === 'jdk.internal.doppio.classfile.DoppioAnnotationAttributes' && value.cp.name === 'writeAnnotation'));
+  assert.ok(instructions.some(value => value.cp.owner === 'jdk.internal.doppio.classfile.DoppioAnnotationAttributes' && value.cp.name === 'writeValue'));
   assert.equal(instructions.some(value => value.cp.name === 'retainedPayload' || value.cp.name === 'writeBytes'), false);
 });
 test('fresh-source actual guest executes recursive typed annotations and genuine NEW_POOL imports', () => {

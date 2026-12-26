@@ -1,8 +1,10 @@
 package java.lang.classfile.constantpool;
 
+import jdk.internal.doppio.classfile.DoppioConstantPool;
 import java.lang.classfile.BootstrapMethodEntry;
 
-public interface DynamicConstantPoolEntry extends PoolEntry {
+public sealed interface DynamicConstantPoolEntry extends PoolEntry permits
+    ConstantDynamicEntry, DoppioConstantPool.DynamicValue, InvokeDynamicEntry {
   BootstrapMethodEntry bootstrap();
   int bootstrapMethodIndex();
   NameAndTypeEntry nameAndType();

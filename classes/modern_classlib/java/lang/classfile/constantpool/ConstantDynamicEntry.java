@@ -1,12 +1,14 @@
 package java.lang.classfile.constantpool;
 
+import jdk.internal.doppio.classfile.DoppioConstantPool;
 import java.lang.classfile.TypeKind;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDesc;
 import java.lang.constant.DynamicConstantDesc;
 import java.util.List;
 
-public interface ConstantDynamicEntry extends DynamicConstantPoolEntry, LoadableConstantEntry {
+public sealed interface ConstantDynamicEntry extends DynamicConstantPoolEntry, LoadableConstantEntry permits
+    DoppioConstantPool.ConstantDynamicValue {
   default ClassDesc typeSymbol() { return ClassDesc.ofDescriptor(type().stringValue()); }
   default ConstantDesc constantValue() { return asSymbol(); }
   default DynamicConstantDesc<?> asSymbol() {

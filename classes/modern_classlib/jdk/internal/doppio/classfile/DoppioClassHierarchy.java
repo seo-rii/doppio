@@ -1,4 +1,6 @@
-package java.lang.classfile;
+package jdk.internal.doppio.classfile;
+
+import java.lang.classfile.*;
 
 import java.io.BufferedInputStream;
 import java.io.DataInputStream;
@@ -9,18 +11,18 @@ import java.lang.constant.ClassDesc;
 import java.util.Set;
 
 /** Metadata only: resolver lookup never defines or initializes a generated class. */
-final class DoppioClassHierarchy {
+public final class DoppioClassHierarchy {
   private static final String OBJECT = "Ljava/lang/Object;";
   private static final String CLONEABLE = "Ljava/lang/Cloneable;";
   private static final String SERIALIZABLE = "Ljava/io/Serializable;";
-  static final Info UNKNOWN = new Info(null, true);
-  static final ClassHierarchyResolver DEFAULT_RESOLVER =
+  public static final Info UNKNOWN = new Info(null, true);
+  public static final ClassHierarchyResolver DEFAULT_RESOLVER =
       ClassHierarchyResolver.ofClassLoading(ClassLoader.getSystemClassLoader());
 
-  static final class Info implements ClassHierarchyResolver.ClassHierarchyInfo {
+  public static final class Info implements ClassHierarchyResolver.ClassHierarchyInfo {
     final ClassDesc superclass;
     final boolean isInterface;
-    Info(ClassDesc superclass, boolean isInterface) {
+    public Info(ClassDesc superclass, boolean isInterface) {
       this.superclass = superclass; this.isInterface = isInterface;
     }
   }
@@ -29,26 +31,26 @@ final class DoppioClassHierarchy {
   private final String owner;
   private final Info ownerInfo;
 
-  DoppioClassHierarchy(ClassHierarchyResolver resolver, ClassDesc owner,
+  public DoppioClassHierarchy(ClassHierarchyResolver resolver, ClassDesc owner,
       ClassDesc superclass, int flags) {
     this.resolver = resolver.cached();
     this.owner = owner.descriptorString();
     this.ownerInfo = new Info(superclass, (flags & ClassFile.ACC_INTERFACE) != 0);
   }
 
-  static String binaryName(ClassDesc descriptor) {
+  public static String binaryName(ClassDesc descriptor) {
     if (!descriptor.isClassOrInterface()) throw new IllegalArgumentException("Expected a class or interface descriptor");
     String name = descriptor.descriptorString();
     return name.substring(1, name.length() - 1).replace('/', '.');
   }
 
-  static Info fromClass(Class<?> type) {
+  public static Info fromClass(Class<?> type) {
     if (type.isInterface()) return new Info(ClassDesc.of("java.lang.Object"), true);
     Class<?> parent = type.getSuperclass();
     return new Info(parent == null ? null : ClassDesc.of(parent.getName()), false);
   }
 
-  static Info read(InputStream stream) {
+  public static Info read(InputStream stream) {
     if (stream == null) return null;
     try (DataInputStream input = new DataInputStream(new BufferedInputStream(stream))) {
       if (input.readInt() != 0xcafebabe) throw new IllegalArgumentException("Invalid hierarchy class-file header");

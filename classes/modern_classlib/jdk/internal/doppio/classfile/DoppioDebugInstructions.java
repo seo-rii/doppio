@@ -1,4 +1,6 @@
-package java.lang.classfile.instruction;
+package jdk.internal.doppio.classfile;
+
+import java.lang.classfile.instruction.*;
 
 import java.lang.classfile.Label;
 import java.lang.classfile.constantpool.Utf8Entry;
@@ -20,7 +22,7 @@ public final class DoppioDebugInstructions {
     return new RangeValue(start, end, rangeStart, rangeEnd, flags);
   }
 
-  private static final class LineValue implements LineNumber {
+  public static final class LineValue implements LineNumber {
     final int line;
     LineValue(int line) { this.line = line; }
     public int line() { return line; }
@@ -44,18 +46,18 @@ public final class DoppioDebugInstructions {
     public Label startScope() { return start; }
     public Label endScope() { return end; }
   }
-  private static final class LocalValue extends LocalBase implements LocalVariable {
+  public static final class LocalValue extends LocalBase implements LocalVariable {
     LocalValue(int slot, Utf8Entry name, Utf8Entry descriptor, Label start, Label end) { super(slot, name, descriptor, start, end); }
     public Utf8Entry type() { return descriptor; }
     public String toString() { return "LocalVariable[Slot=" + slot + ", name=" + name.stringValue() + ", descriptor='" + descriptor.stringValue() + "']"; }
   }
-  private static final class LocalTypeValue extends LocalBase implements LocalVariableType {
+  public static final class LocalTypeValue extends LocalBase implements LocalVariableType {
     LocalTypeValue(int slot, Utf8Entry name, Utf8Entry signature, Label start, Label end) { super(slot, name, signature, start, end); }
     public Utf8Entry signature() { return descriptor; }
     public String toString() { return "LocalVariableType[Slot=" + slot + ", name=" + name.stringValue() + ", signature='" + descriptor.stringValue() + "']"; }
   }
 
-  private static final class RangeValue implements CharacterRange {
+  public static final class RangeValue implements CharacterRange {
     final Label start, end;
     final int rangeStart, rangeEnd, flags;
     RangeValue(Label start, Label end, int rangeStart, int rangeEnd, int flags) {

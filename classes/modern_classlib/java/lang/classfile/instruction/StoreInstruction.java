@@ -1,7 +1,8 @@
 package java.lang.classfile.instruction;
 
+import jdk.internal.doppio.classfile.DoppioClassReader;
 import java.lang.classfile.*;
-public interface StoreInstruction extends Instruction {
+public sealed interface StoreInstruction extends Instruction permits DoppioClassReader.StoreValue {
   int slot();
   TypeKind typeKind();
   static StoreInstruction of(TypeKind kind, int slot) { return DoppioClassReader.store(kind, slot); }

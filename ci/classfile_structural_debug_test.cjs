@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {before, after, test} = require('node:test');
-const {compileClassFileMetadata, runClassFileMetadataGuest} = require('./compile_classfile_metadata.cjs');
+const {facadeFile, compileClassFileMetadata, runClassFileMetadataGuest} = require('./compile_classfile_metadata.cjs');
 const root = path.resolve(__dirname, '..'), prefix = 'java/lang/classfile/', units = new Map();
 let temporary, output, decodeCoreCode;
 function checked(command, args, cwd = root, timeout = 60000) {
@@ -22,8 +22,8 @@ before(async () => {
   fs.mkdirSync(output); fs.mkdirSync(support);
   compileClassFileMetadata({root, classlib: path.join(root, 'classes/modern_classlib'), output, support, checked});
   for (const name of ['DoppioClassFile', 'DoppioClassFileVerifier', 'DoppioClassReader', 'DoppioClassReader$CodeValue', 'DoppioCodeFlow']) {
-    const filename = path.join(output, prefix, name + '.class'), bytes = fs.readFileSync(filename);
-    assert.equal(bytes.readUInt16BE(6), 53, 'Natural release9/target9 facade output, not rewritten headers');
+    const filename = facadeFile(output, name, prefix), bytes = fs.readFileSync(filename);
+    assert.equal(bytes.readUInt16BE(6), 61, 'Natural Java 17 facade output, not rewritten headers');
     units.set(name, {bytes, layout: readStructureLayout(bytes)});
   }
 });
@@ -41,20 +41,20 @@ function method(owner, name, descriptor) {
 test('byte verification preserves configured parse options before structural verification', () => {
   const entry = method('DoppioClassFile', 'verify', '([B)Ljava/util/List;');
   const calls = instructions('DoppioClassFile', entry).filter(value => value.cp && value.name.startsWith('invoke'));
-  assert.ok(calls.some(value => value.cp.owner === 'java.lang.classfile.DoppioClassFile' && value.cp.name === 'parse' &&
+  assert.ok(calls.some(value => value.cp.owner === 'jdk.internal.doppio.classfile.DoppioClassFile' && value.cp.name === 'parse' &&
     value.cp.descriptor === '([B)Ljava/lang/classfile/ClassModel;'));
-  assert.ok(calls.some(value => value.cp.owner === 'java.lang.classfile.DoppioClassFileVerifier' && value.cp.name === 'verify' &&
+  assert.ok(calls.some(value => value.cp.owner === 'jdk.internal.doppio.classfile.DoppioClassFileVerifier' && value.cp.name === 'verify' &&
     value.cp.descriptor === '(Ljava/lang/classfile/ClassModel;Ljava/lang/classfile/ClassHierarchyResolver;)Ljava/util/List;'));
-  assert.ok(!calls.some(value => value.cp.owner === 'java.lang.classfile.DoppioClassFileVerifier' &&
+  assert.ok(!calls.some(value => value.cp.owner === 'jdk.internal.doppio.classfile.DoppioClassFileVerifier' &&
     value.cp.name === 'verify' && value.cp.descriptor.startsWith('([B')));
 });
 test('selected verifier uses held instruction boundaries and verify-purpose flow, never class definition', () => {
   const descriptor = '(Ljava/lang/classfile/ClassModel;Ljava/lang/classfile/MethodModel;' +
     'Ljava/lang/classfile/ClassHierarchyResolver;)V';
   const calls = instructions('DoppioClassFileVerifier', method('DoppioClassFileVerifier', 'verifyMethod', descriptor));
-  assert.ok(calls.some(value => value.cp?.owner === 'java.lang.classfile.DoppioClassReader' &&
+  assert.ok(calls.some(value => value.cp?.owner === 'jdk.internal.doppio.classfile.DoppioClassReader' &&
     value.cp.name === 'isInstructionBoundary' && value.cp.descriptor === '(Ljava/lang/classfile/CodeModel;I)Z'));
-  assert.ok(calls.some(value => value.cp?.owner === 'java.lang.classfile.DoppioCodeFlow' && value.cp.name === 'analyzeForVerification'));
+  assert.ok(calls.some(value => value.cp?.owner === 'jdk.internal.doppio.classfile.DoppioCodeFlow' && value.cp.name === 'analyzeForVerification'));
   for (const entry of units.get('DoppioClassFileVerifier').layout.methods.entries.filter(value => value.code))
     assert.ok(!instructions('DoppioClassFileVerifier', entry).some(value => value.cp &&
       /^(?:defineClass|defineHiddenClass|initialize|ensureClassInitialized)$/.test(value.cp.name)));
@@ -91,22 +91,17 @@ test('verification-only raw NOP compaction preserves full public traversal and53
   assert.ok(!seam.some(value => value.name === 'putfield' && value.cp?.name === 'elements'),
     'The temporary compact list is never published as the public element cache');
   const full = instructions('DoppioClassReader$CodeValue', method('DoppioClassReader$CodeValue', 'forEach', '(Ljava/util/function/Consumer;)V'));
-  const fullDescriptor = '(Ljava/lang/classfile/DoppioClassReader$CodeValue;)Ljava/util/List;';
-  const routes = full.filter(value => value.cp?.owner === 'java.lang.classfile.DoppioClassReader' && value.cp.descriptor === fullDescriptor);
+  const fullDescriptor = '(Ljdk/internal/doppio/classfile/DoppioClassReader$CodeValue;)Ljava/util/List;';
+  const routes = full.filter(value => value.cp?.owner === 'jdk.internal.doppio.classfile.DoppioClassReader' && value.cp.descriptor === fullDescriptor);
   assert.equal(routes.length, 1);
-  if (routes[0].cp.name !== 'instructions') {
-    const bridge = method('DoppioClassReader', routes[0].cp.name, fullDescriptor);
-    assert.equal(bridge.flags & 0x1008, 0x1008, 'Genuine target9 private-access compiler bridge');
-    assert.ok(instructions('DoppioClassReader', bridge).some(value => value.cp?.owner === 'java.lang.classfile.DoppioClassReader' &&
-      value.cp.name === 'instructions' && value.cp.descriptor === fullDescriptor));
-  }
+  assert.equal(routes[0].cp.name, 'instructions', 'Genuine Java 17 nestmate access');
   const factories = instructions('DoppioClassReader', method('DoppioClassReader', 'instructions',
-    '(Ljava/lang/classfile/DoppioClassReader$CodeValue;Z)Ljava/util/List;'));
+    '(Ljdk/internal/doppio/classfile/DoppioClassReader$CodeValue;Z)Ljava/util/List;'));
   assert.ok(factories.some(value => value.cp?.owner === 'java.lang.classfile.TypeKind' && value.cp.name === 'fromNewarrayCode'));
   assert.ok(factories.some(value => value.cp?.name === 'entryByIndex' && value.cp.descriptor.includes('Ljava/lang/Class;')));
   const verifier = instructions('DoppioClassFileVerifier', method('DoppioClassFileVerifier', 'verify',
     '(Ljava/lang/classfile/ClassModel;Ljava/lang/classfile/ClassHierarchyResolver;)Ljava/util/List;'));
-  assert.ok(verifier.some(value => value.cp?.owner === 'java.lang.classfile.DoppioClassReader' && value.cp.name === 'forEachForVerification'));
+  assert.ok(verifier.some(value => value.cp?.owner === 'jdk.internal.doppio.classfile.DoppioClassReader' && value.cp.name === 'forEachForVerification'));
   const diagnostic = path.join(temporary, 'traversal-probe'); fs.mkdirSync(diagnostic);
   checked('javac', ['--release', '9', '--patch-module', 'java.base=' + output + path.delimiter + path.join(root, 'ci') +
     path.delimiter + path.join(root, 'classes/modern_fixture'), '-d', diagnostic,

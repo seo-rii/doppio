@@ -1,25 +1,27 @@
 package java.lang.classfile;
 
+import jdk.internal.doppio.classfile.DoppioSignatures;
 import java.lang.constant.ClassDesc;
 import java.util.List;
 import java.util.Optional;
 
 /** Generic field-type signatures, including parameterized and nested reference types. */
-public interface Signature {
+public sealed interface Signature permits Signature.BaseTypeSig, Signature.RefTypeSig, Signature.ThrowableSig {
   String signatureString();
   static Signature parseFrom(String signature) { return DoppioSignatures.parse(signature); }
   static Signature of(ClassDesc descriptor) { return DoppioSignatures.of(descriptor); }
 
-  interface BaseTypeSig extends Signature {
+  sealed interface BaseTypeSig extends Signature permits DoppioSignatures.BaseValue {
     char baseType();
     static BaseTypeSig of(ClassDesc descriptor) { return DoppioSignatures.base(descriptor); }
     static BaseTypeSig of(char descriptor) { return DoppioSignatures.base(descriptor); }
   }
 
-  interface RefTypeSig extends Signature { }
-  interface ThrowableSig extends Signature { }
+  sealed interface RefTypeSig extends Signature permits
+      Signature.ArrayTypeSig, Signature.ClassTypeSig, Signature.TypeVarSig { }
+  sealed interface ThrowableSig extends Signature permits Signature.ClassTypeSig, Signature.TypeVarSig { }
 
-  interface ClassTypeSig extends RefTypeSig, ThrowableSig {
+  sealed interface ClassTypeSig extends RefTypeSig, ThrowableSig permits DoppioSignatures.ClassValue {
     Optional<ClassTypeSig> outerType();
     String className();
     List<TypeArg> typeArgs();
@@ -37,20 +39,20 @@ public interface Signature {
     }
   }
 
-  interface TypeVarSig extends RefTypeSig, ThrowableSig {
+  sealed interface TypeVarSig extends RefTypeSig, ThrowableSig permits DoppioSignatures.VariableValue {
     String identifier();
     static TypeVarSig of(String identifier) { return DoppioSignatures.variable(identifier); }
   }
 
-  interface ArrayTypeSig extends RefTypeSig {
+  sealed interface ArrayTypeSig extends RefTypeSig permits DoppioSignatures.ArrayValue {
     Signature componentSignature();
     static ArrayTypeSig of(Signature component) { return of(1, component); }
     static ArrayTypeSig of(int dimensions, Signature component) { return DoppioSignatures.array(dimensions, component); }
   }
 
-  interface TypeArg {
-    interface Unbounded extends TypeArg { }
-    interface Bounded extends TypeArg {
+  sealed interface TypeArg permits Signature.TypeArg.Bounded, Signature.TypeArg.Unbounded {
+    sealed interface Unbounded extends TypeArg permits DoppioSignatures.UnboundedValue { }
+    sealed interface Bounded extends TypeArg permits DoppioSignatures.BoundedValue {
       enum WildcardIndicator { NONE, EXTENDS, SUPER }
       WildcardIndicator wildcardIndicator();
       RefTypeSig boundType();
@@ -64,7 +66,7 @@ public interface Signature {
     }
   }
 
-  interface TypeParam {
+  sealed interface TypeParam permits DoppioSignatures.ParameterValue {
     String identifier();
     Optional<RefTypeSig> classBound();
     List<RefTypeSig> interfaceBounds();

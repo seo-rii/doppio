@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {after, before, test} = require('node:test');
-const {compileClassFileMetadata, runClassFileMetadataGuest} = require('./compile_classfile_metadata.cjs');
+const {facadeFile, compileClassFileMetadata, runClassFileMetadataGuest} = require('./compile_classfile_metadata.cjs');
 const root = path.resolve(__dirname, '..'), classlib = path.join(root, 'classes/modern_classlib');
 const units = new Map(), prefix = 'java/lang/classfile/';
 let temporary, output, receipt, readStructureLayout, decodeCoreCode;
@@ -33,10 +33,10 @@ before(async () => {
     'instruction/DoppioConstantInstructions', 'instruction/DoppioConstantInstructions$Value',
     'instruction/DoppioConstantInstructions$IntrinsicValue', 'instruction/DoppioConstantInstructions$ArgumentValue',
     'instruction/DoppioConstantInstructions$LoadValue', 'DoppioClassReader']) {
-    const filename = path.join(output, prefix, relative + '.class'), stat = fs.lstatSync(filename);
+    const filename = facadeFile(output, relative, prefix), stat = fs.lstatSync(filename);
     assert.ok(stat.isFile() && !stat.isSymbolicLink());
     const bytes = fs.readFileSync(filename);
-    assert.equal(bytes.readUInt16BE(6), 53, 'Natural source/target-9 output, never rewritten');
+    assert.equal(bytes.readUInt16BE(6), 61, 'Natural Java 17 output, never rewritten');
     units.set(relative, {bytes, layout: readStructureLayout(bytes)});
   }
 });
@@ -80,7 +80,7 @@ test('constant factories preserve exact native result descriptors and execute re
     const descriptor = parameters + 'Ljava/lang/classfile/instruction/ConstantInstruction$' + result + ';';
     assert.equal(method('instruction/ConstantInstruction', name, descriptor).flags, 9);
     assert.ok(calls('instruction/ConstantInstruction', name, descriptor).some(value =>
-      value.cp.owner === 'java.lang.classfile.instruction.DoppioConstantInstructions' && value.cp.name === helper &&
+      value.cp.owner === 'jdk.internal.doppio.classfile.DoppioConstantInstructions' && value.cp.name === helper &&
       value.cp.descriptor === descriptor));
   }
 });
@@ -128,16 +128,17 @@ test('reader returns the same real typed constants rather than untyped private c
   }
 });
 
-test('source compiler uses exactly the boxed-covariance files then retains the release9 API floor', () => {
-  const [extract, narrow, normal] = receipt.operations;
-  assert.equal(extract.command, 'jar'); assert.equal(narrow.command, 'javac'); assert.equal(normal.command, 'javac');
-  assert.deepEqual(narrow.arguments.slice(0, 7), ['-J-Dfile.encoding=UTF8', '-source', '9', '-target', '9', '-implicit:none', '--patch-module']);
-  assert.deepEqual(narrow.arguments.slice(-4).map(file => path.relative(classlib, file).split(path.sep).join('/')),
-    ['java/lang/classfile/instruction/ConstantInstruction.java', 'java/lang/classfile/instruction/DoppioConstantInstructions.java',
-      'java/lang/classfile/AnnotationValue.java', 'java/lang/classfile/DoppioAnnotations.java']);
-  assert.deepEqual(normal.arguments.slice(0, 4), ['-J-Dfile.encoding=UTF8', '--release', '9', '--patch-module']);
-  assert.equal(normal.arguments[4].split(path.delimiter)[0], 'java.base=' + output);
-  assert.ok(narrow.arguments.slice(-4).every(file => !normal.arguments.includes(file)));
+test('only the Class-File API and its implementations use the Java 17 compiler tier', () => {
+  const [extract, shims, facade] = receipt.operations;
+  assert.deepEqual(receipt.operations.map(op => op.command), ['jar', 'javac', 'javac']);
+  assert.deepEqual(shims.arguments.slice(0, 5), ['-J-Dfile.encoding=UTF8', '--release', '9', '-implicit:none', '--patch-module']);
+  assert.deepEqual(facade.arguments.slice(0, 8), ['-J-Dfile.encoding=UTF8', '--release', '17', '-implicit:none',
+    '--patch-module', 'java.base=' + output + path.delimiter + classlib, '-d', output]);
+  assert.equal(shims.arguments[5], 'java.base=' + classlib + path.delimiter + extract.cwd);
+  const api = file => ['java/lang/classfile/', 'jdk/internal/doppio/classfile/'].some(prefix =>
+    path.relative(classlib, file).split(path.sep).join('/').startsWith(prefix));
+  assert.deepEqual(shims.arguments.slice(8), receipt.inputs.filter(file => !api(file)));
+  assert.deepEqual(facade.arguments.slice(8), receipt.inputs.filter(api));
   assert.equal(receipt.inputs.length, receipt.sourceHashes.length);
 });
 

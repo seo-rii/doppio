@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {before, after, test} = require('node:test');
-const {compileClassFileMetadata, runClassFileMetadataGuest} = require('./compile_classfile_metadata.cjs');
+const {facadeFile, compileClassFileMetadata, runClassFileMetadataGuest} = require('./compile_classfile_metadata.cjs');
 const root = path.resolve(__dirname, '..'), classlib = path.join(root, 'classes/modern_classlib');
 const units = new Map(), prefix = 'java/lang/classfile/constantpool/';
 let temporary, output, decodeCoreCode;
@@ -24,9 +24,9 @@ before(async () => {
   compileClassFileMetadata({root, classlib, output, support, checked});
   for (const relative of ['DoppioConstantPool$Utf', 'DoppioConstantPool$IntValue', 'DoppioConstantPool$FloatValue',
     'DoppioConstantPool$LongValue', 'DoppioConstantPool$DoubleValue']) {
-    const filename = path.join(output, prefix, relative + '.class'), stat = fs.lstatSync(filename);
+    const filename = facadeFile(output, relative, prefix), stat = fs.lstatSync(filename);
     assert.ok(stat.isFile() && !stat.isSymbolicLink()); const bytes = fs.readFileSync(filename);
-    assert.equal(bytes.readUInt16BE(6), 53, 'Natural release9 CP model output');
+    assert.equal(bytes.readUInt16BE(6), 61, 'Natural Java 17 CP model output');
     units.set(relative, {bytes, layout: readStructureLayout(bytes)});
   }
 });

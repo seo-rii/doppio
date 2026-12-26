@@ -1,7 +1,9 @@
-package java.lang.classfile;
+package jdk.internal.doppio.classfile;
+
+import jdk.internal.doppio.classfile.DoppioAnnotationAttributes.Cursor;
+import java.lang.classfile.*;
 
 import java.lang.classfile.AttributeMapper.AttributeStability;
-import java.lang.classfile.DoppioAnnotationAttributes.Cursor;
 import java.lang.classfile.TypeAnnotation.*;
 import java.lang.classfile.attribute.*;
 import java.lang.classfile.constantpool.*;
@@ -41,9 +43,9 @@ public final class DoppioTypeAnnotationAttributes {
     }
     abstract void payload(BufWriter writer, A value);
   }
-  static AttributeMapper<RuntimeVisibleTypeAnnotationsAttribute> runtimeVisibleTypeAnnotationsMapper() { return VISIBLE; }
-  static AttributeMapper<RuntimeInvisibleTypeAnnotationsAttribute> runtimeInvisibleTypeAnnotationsMapper() { return INVISIBLE; }
-  static Attribute<?> read(AttributedElement owner, ClassReader reader, Utf8Entry name, int start, byte[] payload) {
+  public static AttributeMapper<RuntimeVisibleTypeAnnotationsAttribute> runtimeVisibleTypeAnnotationsMapper() { return VISIBLE; }
+  public static AttributeMapper<RuntimeInvisibleTypeAnnotationsAttribute> runtimeInvisibleTypeAnnotationsMapper() { return INVISIBLE; }
+  public static Attribute<?> read(AttributedElement owner, ClassReader reader, Utf8Entry name, int start, byte[] payload) {
     String key = name.stringValue();
     boolean visible = "RuntimeVisibleTypeAnnotations".equals(key);
     if (!visible && !"RuntimeInvisibleTypeAnnotations".equals(key)) return null;
@@ -148,7 +150,7 @@ public final class DoppioTypeAnnotationAttributes {
   // Called after the original bound attribute's processing policy is checked.
   // Only Code labels change; indices (including catch indices), paths and CP
   // values retain the caller's native metadata semantics.
-  static Attribute<?> remapCodeAttribute(Attribute<?> attribute, UnaryOperator<Label> labels) {
+  public static Attribute<?> remapCodeAttribute(Attribute<?> attribute, UnaryOperator<Label> labels) {
     if (!isTypeAnnotationAttribute(attribute)) return attribute;
     Objects.requireNonNull(labels);
     List<TypeAnnotation> source = attribute instanceof RuntimeVisibleTypeAnnotationsAttribute ?
@@ -171,13 +173,13 @@ public final class DoppioTypeAnnotationAttributes {
     }
     return attribute instanceof RuntimeVisibleTypeAnnotationsAttribute ? visibleAnnotations(annotations) : invisibleAnnotations(annotations);
   }
-  static boolean isTypeAnnotationAttribute(Attribute<?> attribute) {
+  public static boolean isTypeAnnotationAttribute(Attribute<?> attribute) {
     return attribute instanceof RuntimeVisibleTypeAnnotationsAttribute || attribute instanceof RuntimeInvisibleTypeAnnotationsAttribute;
   }
-  static byte[] retainedPayload(Attribute<?> attribute) {
+  public static byte[] retainedPayload(Attribute<?> attribute) {
     return attribute instanceof Base && ((Base<?>) attribute).payload != null ? ((Base<?>) attribute).payload.clone() : null;
   }
-  static ConstantPool sourcePool(Attribute<?> attribute) { return attribute instanceof Base ? ((Base<?>) attribute).pool : null; }
+  public static ConstantPool sourcePool(Attribute<?> attribute) { return attribute instanceof Base ? ((Base<?>) attribute).pool : null; }
   public static RuntimeVisibleTypeAnnotationsAttribute visibleAnnotations(List<TypeAnnotation> annotations) {
     return new VisibleValue(name("RuntimeVisibleTypeAnnotations"), annotations, null, null);
   }
@@ -190,7 +192,7 @@ public final class DoppioTypeAnnotationAttributes {
     for (TypeAnnotation annotation : copy) Objects.requireNonNull(annotation);
     return Collections.unmodifiableList(copy);
   }
-  private abstract static class Base<A extends Attribute<A>> implements Attribute<A> {
+  public abstract static sealed class Base<A extends Attribute<A>> implements Attribute<A> {
     final Utf8Entry name; final ConstantPool pool; final byte[] payload; final List<TypeAnnotation> annotations;
     Base(Utf8Entry name, List<TypeAnnotation> annotations, ConstantPool pool, byte[] payload) {
       this.name = name; this.annotations = immutable(annotations); this.pool = pool; this.payload = payload == null ? null : payload.clone();
@@ -198,11 +200,11 @@ public final class DoppioTypeAnnotationAttributes {
     public Utf8Entry attributeName() { return name; }
     public List<TypeAnnotation> annotations() { return annotations; }
   }
-  private static final class VisibleValue extends Base<RuntimeVisibleTypeAnnotationsAttribute> implements RuntimeVisibleTypeAnnotationsAttribute {
+  public static final class VisibleValue extends Base<RuntimeVisibleTypeAnnotationsAttribute> implements RuntimeVisibleTypeAnnotationsAttribute {
     VisibleValue(Utf8Entry name, List<TypeAnnotation> annotations, ConstantPool pool, byte[] payload) { super(name, annotations, pool, payload); }
     public AttributeMapper<RuntimeVisibleTypeAnnotationsAttribute> attributeMapper() { return VISIBLE; }
   }
-  private static final class InvisibleValue extends Base<RuntimeInvisibleTypeAnnotationsAttribute> implements RuntimeInvisibleTypeAnnotationsAttribute {
+  public static final class InvisibleValue extends Base<RuntimeInvisibleTypeAnnotationsAttribute> implements RuntimeInvisibleTypeAnnotationsAttribute {
     InvisibleValue(Utf8Entry name, List<TypeAnnotation> annotations, ConstantPool pool, byte[] payload) { super(name, annotations, pool, payload); }
     public AttributeMapper<RuntimeInvisibleTypeAnnotationsAttribute> attributeMapper() { return INVISIBLE; }
   }

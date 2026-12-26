@@ -1,10 +1,11 @@
 package java.lang.classfile;
 
+import jdk.internal.doppio.classfile.DoppioStatefulTransforms;
 import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-public interface CodeTransform extends ClassFileTransform<CodeTransform, CodeElement, CodeBuilder> {
+public non-sealed interface CodeTransform extends ClassFileTransform<CodeTransform, CodeElement, CodeBuilder> {
   CodeTransform ACCEPT_ALL = (builder, element) -> builder.with(element);
   static CodeTransform ofStateful(Supplier<CodeTransform> supplier) { return DoppioStatefulTransforms.codeFactory(supplier); }
   static CodeTransform endHandler(Consumer<CodeBuilder> handler) {

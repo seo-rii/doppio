@@ -1,8 +1,8 @@
 package java.lang.classfile.attribute;
 
-import java.lang.classfile.DoppioAttributes;
+import jdk.internal.doppio.classfile.DoppioAttributes;
+import jdk.internal.doppio.classfile.DoppioConstantPool;
 import java.lang.classfile.constantpool.ClassEntry;
-import java.lang.classfile.constantpool.DoppioConstantPool;
 import java.lang.classfile.constantpool.Utf8Entry;
 import java.lang.constant.ClassDesc;
 import java.lang.reflect.AccessFlag;
@@ -10,7 +10,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
-public interface InnerClassInfo {
+public sealed interface InnerClassInfo permits DoppioAttributes.InnerValue {
   ClassEntry innerClass();
   Optional<ClassEntry> outerClass();
   Optional<Utf8Entry> innerName();

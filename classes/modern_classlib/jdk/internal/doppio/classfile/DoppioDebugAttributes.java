@@ -1,9 +1,10 @@
-package java.lang.classfile;
+package jdk.internal.doppio.classfile;
+
+import java.lang.classfile.*;
 
 import java.lang.classfile.AttributeMapper.AttributeStability;
 import java.lang.classfile.attribute.*;
 import java.lang.classfile.constantpool.ConstantPool;
-import java.lang.classfile.constantpool.DoppioConstantPool;
 import java.lang.classfile.constantpool.Utf8Entry;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -73,13 +74,13 @@ public final class DoppioDebugAttributes {
     abstract void payload(BufWriter writer, A value);
   }
 
-  static AttributeMapper<LineNumberTableAttribute> lineNumberTableMapper() { return LINES; }
-  static AttributeMapper<LocalVariableTableAttribute> localVariableTableMapper() { return LOCALS; }
-  static AttributeMapper<LocalVariableTypeTableAttribute> localVariableTypeTableMapper() { return LOCAL_TYPES; }
-  static AttributeMapper<CharacterRangeTableAttribute> characterRangeTableMapper() { return RANGES; }
-  static AttributeMapper<SourceDebugExtensionAttribute> sourceDebugExtensionMapper() { return SOURCE; }
+  public static AttributeMapper<LineNumberTableAttribute> lineNumberTableMapper() { return LINES; }
+  public static AttributeMapper<LocalVariableTableAttribute> localVariableTableMapper() { return LOCALS; }
+  public static AttributeMapper<LocalVariableTypeTableAttribute> localVariableTypeTableMapper() { return LOCAL_TYPES; }
+  public static AttributeMapper<CharacterRangeTableAttribute> characterRangeTableMapper() { return RANGES; }
+  public static AttributeMapper<SourceDebugExtensionAttribute> sourceDebugExtensionMapper() { return SOURCE; }
 
-  static Attribute<?> read(AttributedElement owner, ClassReader reader, Utf8Entry name, int start, byte[] payload) {
+  public static Attribute<?> read(AttributedElement owner, ClassReader reader, Utf8Entry name, int start, byte[] payload) {
     String key = name.stringValue();
     ConstantPool pool = DoppioClassReader.readerPool(reader);
     if ("SourceDebugExtension".equals(key)) {
@@ -130,10 +131,10 @@ public final class DoppioDebugAttributes {
     return new LocalTypesValue(name, entries, pool, payload);
   }
 
-  static byte[] retainedPayload(Attribute<?> attribute) {
+  public static byte[] retainedPayload(Attribute<?> attribute) {
     return attribute instanceof Base && ((Base<?>) attribute).payload != null ? ((Base<?>) attribute).payload.clone() : null;
   }
-  static ConstantPool sourcePool(Attribute<?> attribute) { return attribute instanceof Base ? ((Base<?>) attribute).pool : null; }
+  public static ConstantPool sourcePool(Attribute<?> attribute) { return attribute instanceof Base ? ((Base<?>) attribute).pool : null; }
 
   public static LineNumberTableAttribute lineNumberTable(List<LineNumberInfo> entries) {
     return new LinesValue(name("LineNumberTable"), entries, null, null);
@@ -154,10 +155,10 @@ public final class DoppioDebugAttributes {
   public static CharacterRangeInfo characterRangeInfo(int startPc, int endPc, int rangeStart, int rangeEnd, int flags) {
     return new RangeInfo(startPc, endPc, rangeStart, rangeEnd, flags);
   }
-  static LocalVariableInfo localVariableInfo(int startPc, int length, Utf8Entry name, Utf8Entry type, int slot) {
+  public static LocalVariableInfo localVariableInfo(int startPc, int length, Utf8Entry name, Utf8Entry type, int slot) {
     return new LocalInfo(startPc, length, name, type, slot);
   }
-  static LocalVariableTypeInfo localVariableTypeInfo(int startPc, int length, Utf8Entry name, Utf8Entry signature, int slot) {
+  public static LocalVariableTypeInfo localVariableTypeInfo(int startPc, int length, Utf8Entry name, Utf8Entry signature, int slot) {
     return new LocalTypeInfo(startPc, length, name, signature, slot);
   }
   private static Utf8Entry name(String value) { return new DoppioConstantPool().utf8Entry(value); }
@@ -171,7 +172,7 @@ public final class DoppioDebugAttributes {
     return Collections.unmodifiableList(copy);
   }
 
-  private abstract static class Base<A extends Attribute<A>> implements Attribute<A> {
+  public abstract static sealed class Base<A extends Attribute<A>> implements Attribute<A> {
     final Utf8Entry name;
     final ConstantPool pool;
     final byte[] payload;
@@ -180,7 +181,7 @@ public final class DoppioDebugAttributes {
     }
     public Utf8Entry attributeName() { return name; }
   }
-  private static final class LinesValue extends Base<LineNumberTableAttribute> implements LineNumberTableAttribute {
+  public static final class LinesValue extends Base<LineNumberTableAttribute> implements LineNumberTableAttribute {
     final List<LineNumberInfo> entries;
     LinesValue(Utf8Entry name, List<LineNumberInfo> entries, ConstantPool pool, byte[] payload) {
       super(name, pool, payload); this.entries = immutable(entries);
@@ -188,7 +189,7 @@ public final class DoppioDebugAttributes {
     public AttributeMapper<LineNumberTableAttribute> attributeMapper() { return LINES; }
     public List<LineNumberInfo> lineNumbers() { return entries; }
   }
-  private static final class LocalsValue extends Base<LocalVariableTableAttribute> implements LocalVariableTableAttribute {
+  public static final class LocalsValue extends Base<LocalVariableTableAttribute> implements LocalVariableTableAttribute {
     final List<LocalVariableInfo> entries;
     LocalsValue(Utf8Entry name, List<LocalVariableInfo> entries, ConstantPool pool, byte[] payload) {
       super(name, pool, payload); this.entries = immutable(entries);
@@ -196,7 +197,7 @@ public final class DoppioDebugAttributes {
     public AttributeMapper<LocalVariableTableAttribute> attributeMapper() { return LOCALS; }
     public List<LocalVariableInfo> localVariables() { return entries; }
   }
-  private static final class LocalTypesValue extends Base<LocalVariableTypeTableAttribute> implements LocalVariableTypeTableAttribute {
+  public static final class LocalTypesValue extends Base<LocalVariableTypeTableAttribute> implements LocalVariableTypeTableAttribute {
     final List<LocalVariableTypeInfo> entries;
     LocalTypesValue(Utf8Entry name, List<LocalVariableTypeInfo> entries, ConstantPool pool, byte[] payload) {
       super(name, pool, payload); this.entries = immutable(entries);
@@ -204,7 +205,7 @@ public final class DoppioDebugAttributes {
     public AttributeMapper<LocalVariableTypeTableAttribute> attributeMapper() { return LOCAL_TYPES; }
     public List<LocalVariableTypeInfo> localVariableTypes() { return entries; }
   }
-  private static final class RangesValue extends Base<CharacterRangeTableAttribute> implements CharacterRangeTableAttribute {
+  public static final class RangesValue extends Base<CharacterRangeTableAttribute> implements CharacterRangeTableAttribute {
     final List<CharacterRangeInfo> entries;
     RangesValue(Utf8Entry name, List<CharacterRangeInfo> entries, ConstantPool pool, byte[] payload) {
       super(name, pool, payload); this.entries = immutable(entries);
@@ -212,7 +213,7 @@ public final class DoppioDebugAttributes {
     public AttributeMapper<CharacterRangeTableAttribute> attributeMapper() { return RANGES; }
     public List<CharacterRangeInfo> characterRangeTable() { return entries; }
   }
-  private static final class SourceValue extends Base<SourceDebugExtensionAttribute> implements SourceDebugExtensionAttribute {
+  public static final class SourceValue extends Base<SourceDebugExtensionAttribute> implements SourceDebugExtensionAttribute {
     final byte[] unbound;
     SourceValue(Utf8Entry name, ConstantPool pool, byte[] payload, byte[] unbound) {
       super(name, pool, payload); this.unbound = unbound;
@@ -220,7 +221,7 @@ public final class DoppioDebugAttributes {
     public AttributeMapper<SourceDebugExtensionAttribute> attributeMapper() { return SOURCE; }
     public byte[] contents() { return payload == null ? unbound : payload.clone(); }
   }
-  private static final class LineInfo implements LineNumberInfo {
+  public static final class LineInfo implements LineNumberInfo {
     final int start, line;
     LineInfo(int start, int line) { this.start = start; this.line = line; }
     public int startPc() { return start; }
@@ -230,7 +231,7 @@ public final class DoppioDebugAttributes {
     }
     public int hashCode() { return 31 * start + line; }
   }
-  private static final class RangeInfo implements CharacterRangeInfo {
+  public static final class RangeInfo implements CharacterRangeInfo {
     final int start, end, rangeStart, rangeEnd, flags;
     RangeInfo(int start, int end, int rangeStart, int rangeEnd, int flags) {
       this.start = start; this.end = end; this.rangeStart = rangeStart; this.rangeEnd = rangeEnd; this.flags = flags;
@@ -259,11 +260,11 @@ public final class DoppioDebugAttributes {
     public Utf8Entry name() { return name; }
     public int slot() { return slot; }
   }
-  private static final class LocalInfo extends LocalBase implements LocalVariableInfo {
+  public static final class LocalInfo extends LocalBase implements LocalVariableInfo {
     LocalInfo(int start, int length, Utf8Entry name, Utf8Entry descriptor, int slot) { super(start, length, name, descriptor, slot); }
     public Utf8Entry type() { return descriptor; }
   }
-  private static final class LocalTypeInfo extends LocalBase implements LocalVariableTypeInfo {
+  public static final class LocalTypeInfo extends LocalBase implements LocalVariableTypeInfo {
     LocalTypeInfo(int start, int length, Utf8Entry name, Utf8Entry signature, int slot) { super(start, length, name, signature, slot); }
     public Utf8Entry signature() { return descriptor; }
   }

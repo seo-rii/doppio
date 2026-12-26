@@ -1,5 +1,8 @@
 package java.lang.classfile;
 
+import jdk.internal.doppio.classfile.DoppioBuilders;
+import jdk.internal.doppio.classfile.DoppioClassReader;
+import jdk.internal.doppio.classfile.DoppioMemoryInstructions;
 import java.lang.classfile.constantpool.FieldRefEntry;
 import java.lang.classfile.constantpool.ClassEntry;
 import java.lang.classfile.constantpool.InvokeDynamicEntry;
@@ -10,7 +13,6 @@ import java.lang.classfile.constantpool.MethodRefEntry;
 import java.lang.classfile.constantpool.Utf8Entry;
 import java.lang.classfile.instruction.ArrayLoadInstruction;
 import java.lang.classfile.instruction.ArrayStoreInstruction;
-import java.lang.classfile.instruction.DoppioMemoryInstructions;
 import java.lang.classfile.instruction.ConstantInstruction;
 import java.lang.classfile.instruction.BranchInstruction;
 import java.lang.classfile.instruction.ConvertInstruction;
@@ -49,17 +51,18 @@ import java.util.Optional;
 import java.util.function.Consumer;
 
 /** Selected instruction and label-based control-flow builders. */
-public interface CodeBuilder extends ClassFileBuilder<CodeElement, CodeBuilder> {
+public sealed interface CodeBuilder extends ClassFileBuilder<CodeElement, CodeBuilder> permits
+    CodeBuilder.BlockCodeBuilder, DoppioBuilders.CodeSink, DoppioBuilders.ForwardCode {
   Label newLabel();
   Label startLabel();
   Label endLabel();
   int receiverSlot();
   int parameterSlot(int parameter);
   int allocateLocal(TypeKind kind);
-  interface BlockCodeBuilder extends CodeBuilder {
+  sealed interface BlockCodeBuilder extends CodeBuilder permits DoppioBuilders.BlockCode {
     Label breakLabel();
   }
-  interface CatchBuilder {
+  sealed interface CatchBuilder permits DoppioBuilders.CatchBlocks {
     CatchBuilder catching(ClassDesc type, Consumer<BlockCodeBuilder> handler);
     CatchBuilder catchingMulti(List<ClassDesc> types, Consumer<BlockCodeBuilder> handler);
     void catchingAll(Consumer<BlockCodeBuilder> handler);

@@ -1,15 +1,15 @@
 package java.lang.classfile.attribute;
 
+import jdk.internal.doppio.classfile.DoppioMetadataAttributes;
 import java.lang.classfile.Attribute;
 import java.lang.classfile.AttributedElement;
-import java.lang.classfile.DoppioMetadataAttributes;
 import java.lang.classfile.constantpool.Utf8Entry;
 import java.lang.constant.ClassDesc;
 import java.util.Arrays;
 import java.util.List;
 
 /** A real attributed record component, not a field or compound element. */
-public interface RecordComponentInfo extends AttributedElement {
+public sealed interface RecordComponentInfo extends AttributedElement permits DoppioMetadataAttributes.ComponentBase {
   Utf8Entry name();
   Utf8Entry descriptor();
   default ClassDesc descriptorSymbol() { return ClassDesc.ofDescriptor(descriptor().stringValue()); }

@@ -1,9 +1,9 @@
 package java.lang.classfile.instruction;
 
-import java.lang.classfile.DoppioClassReader;
+import jdk.internal.doppio.classfile.DoppioClassReader;
 import java.lang.classfile.Label;
 
-public interface SwitchCase {
+public sealed interface SwitchCase permits DoppioClassReader.SwitchCaseValue {
   int caseValue();
   Label target();
   static SwitchCase of(int value, Label target) {

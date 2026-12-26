@@ -1,13 +1,14 @@
 package java.lang.classfile.attribute;
 
+import jdk.internal.doppio.classfile.DoppioModuleAttributes;
 import java.lang.classfile.Attribute;
 import java.lang.classfile.ClassElement;
-import java.lang.classfile.DoppioModuleAttributes;
 import java.lang.classfile.constantpool.Utf8Entry;
 import java.util.Arrays;
 import java.util.List;
 
-public interface ModuleHashesAttribute extends Attribute<ModuleHashesAttribute>, ClassElement {
+public sealed interface ModuleHashesAttribute extends Attribute<ModuleHashesAttribute>, ClassElement permits
+    DoppioModuleAttributes.HashesValue {
   Utf8Entry algorithm();
   List<ModuleHashInfo> hashes();
   static ModuleHashesAttribute of(String algorithm, List<ModuleHashInfo> hashes) { return DoppioModuleAttributes.hashes(algorithm, hashes); }

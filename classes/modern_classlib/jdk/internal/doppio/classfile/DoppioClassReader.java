@@ -1,4 +1,6 @@
-package java.lang.classfile;
+package jdk.internal.doppio.classfile;
+
+import java.lang.classfile.*;
 
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
@@ -178,7 +180,7 @@ public final class DoppioClassReader {
     return immutable(attributes);
   }
 
-  static List<Attribute<?>> readNestedAttributes(AttributedElement owner, ClassReader reader, int[] cursor, int end) {
+  public static List<Attribute<?>> readNestedAttributes(AttributedElement owner, ClassReader reader, int[] cursor, int end) {
     Objects.requireNonNull(owner); Objects.requireNonNull(cursor);
     if (!(reader instanceof Input) || cursor.length != 1) throw new IllegalArgumentException("Unsupported nested attribute reader context");
     Cursor data = new Cursor((Input) reader, cursor[0], end);
@@ -187,8 +189,8 @@ public final class DoppioClassReader {
     return attributes;
   }
 
-  static boolean isBoundLabel(Label label) { return label instanceof BoundLabel; }
-  static Label annotationLabel(AttributedElement owner, int bci) {
+  public static boolean isBoundLabel(Label label) { return label instanceof BoundLabel; }
+  public static Label annotationLabel(AttributedElement owner, int bci) {
     if (!(owner instanceof CodeValue))
       throw new IllegalArgumentException("TypeAnnotation Code target outside of Code attribute");
     return ((CodeValue) owner).debugLabel(bci);
@@ -217,7 +219,7 @@ public final class DoppioClassReader {
     return result;
   }
 
-  static boolean wrongLength(Attribute<?> attribute) {
+  public static boolean wrongLength(Attribute<?> attribute) {
     if (attribute instanceof CodeValue) return ((CodeValue) attribute).wrongLength;
     if (attribute instanceof SourceFileValue) {
       byte[] payload = ((SourceFileValue) attribute).payload;
@@ -326,14 +328,14 @@ public final class DoppioClassReader {
     if (!(Objects.requireNonNull(model) instanceof CodeAttribute)) throw new IllegalArgumentException("No real Code attribute");
     return ((CodeAttribute) model).codeArray().clone();
   }
-  static boolean isInstructionBoundary(CodeModel model, int bci) {
+  public static boolean isInstructionBoundary(CodeModel model, int bci) {
     if (!(Objects.requireNonNull(model) instanceof CodeValue))
       throw new UnsupportedOperationException("Unbound Code instruction boundaries");
     CodeValue code = (CodeValue) model;
     return bci >= 0 && bci < code.code.length && code.sizes[bci] != 0;
   }
   /** Reuse the opcode marker collected by the required parser traversal. */
-  static boolean hasDiscontinuedForVerification(CodeModel model) {
+  public static boolean hasDiscontinuedForVerification(CodeModel model) {
     if (!(Objects.requireNonNull(model) instanceof CodeValue))
       throw new UnsupportedOperationException("Unbound Code instruction boundaries");
     CodeValue code = (CodeValue) model;
@@ -597,7 +599,7 @@ public final class DoppioClassReader {
   }
 
   /** Verification has no observable consumer effect for an operandless raw NOP. */
-  static void forEachForVerification(CodeModel model, Consumer<? super CodeElement> consumer) {
+  public static void forEachForVerification(CodeModel model, Consumer<? super CodeElement> consumer) {
     Objects.requireNonNull(model); Objects.requireNonNull(consumer);
     if (!(model instanceof CodeValue)) { model.forEach(consumer); return; }
     CodeValue code = (CodeValue) model;
@@ -857,7 +859,7 @@ public final class DoppioClassReader {
     int u1() { require(bytes, at, 1); return bytes[at++] & 255; }
     int u2() { int value = DoppioClassReader.u2(bytes, at); at += 2; return value; }
   }
-  private static final class Input implements ClassReader {
+  public static final class Input implements ClassReader {
     final byte[] bytes;
     final Function<Utf8Entry, AttributeMapper<?>> customAttributes;
     final ClassFile.DebugElementsOption debugElements;
@@ -902,7 +904,7 @@ public final class DoppioClassReader {
   public static ConstantPool readerPool(ClassReader reader) {
     return reader instanceof Input ? ((Input) reader).pool : reader;
   }
-  private static final class FlagsValue implements AccessFlags {
+  public static final class FlagsValue implements AccessFlags {
     final int mask;
     final AccessFlag.Location location;
     FlagsValue(int mask, AccessFlag.Location location) { this.mask = mask; this.location = location; }
@@ -913,13 +915,13 @@ public final class DoppioClassReader {
     }
     public AccessFlag.Location location() { return location; }
   }
-  private static final class VersionValue implements ClassFileVersion {
+  public static final class VersionValue implements ClassFileVersion {
     final int major, minor;
     VersionValue(int major, int minor) { this.major = major; this.minor = minor; }
     public int majorVersion() { return major; }
     public int minorVersion() { return minor; }
   }
-  private static final class ClassValue implements ClassModel {
+  public static final class ClassValue implements ClassModel {
     final Input input;
     final int major, minor;
     final AccessFlags flags;
@@ -968,7 +970,7 @@ public final class DoppioClassReader {
       for (Attribute<?> attribute : attributes()) if (attribute instanceof ClassElement) consumer.accept((ClassElement) attribute);
     }
   }
-  private static final class FieldValue implements FieldModel {
+  public static final class FieldValue implements FieldModel {
     final ClassValue parent;
     final AccessFlags flags;
     final int name, type;
@@ -987,7 +989,7 @@ public final class DoppioClassReader {
       for (Attribute<?> attribute : attributes()) if (attribute instanceof FieldElement) consumer.accept((FieldElement) attribute);
     }
   }
-  private static final class MethodValue implements MethodModel {
+  public static final class MethodValue implements MethodModel {
     final ClassValue parent;
     final AccessFlags flags;
     final int name, type;
@@ -1016,7 +1018,7 @@ public final class DoppioClassReader {
       for (Attribute<?> attribute : attributes()) if (attribute instanceof MethodElement) consumer.accept((MethodElement) attribute);
     }
   }
-  private static final class SourceFileValue implements SourceFileAttribute {
+  public static final class SourceFileValue implements SourceFileAttribute {
     final Utf8Entry name, source;
     final ConstantPool pool;
     final byte[] payload;
@@ -1029,7 +1031,7 @@ public final class DoppioClassReader {
       return source != null ? source : pool.entryByIndex(u2(payload, 0), Utf8Entry.class);
     }
   }
-  private static final class RawAttribute implements UnknownAttribute {
+  public static final class RawAttribute implements UnknownAttribute {
     final Utf8Entry name;
     final ConstantPool pool;
     final byte[] payload;
@@ -1056,7 +1058,7 @@ public final class DoppioClassReader {
     public AttributeMapper<UnknownAttribute> attributeMapper() { return mapper; }
     public byte[] contents() { return payload.clone(); }
   }
-  private static final class StackMapValue implements StackMapTableAttribute {
+  public static final class StackMapValue implements StackMapTableAttribute {
     final Utf8Entry name;
     final ConstantPool pool;
     final List<StackMapFrameInfo> entries;
@@ -1069,7 +1071,7 @@ public final class DoppioClassReader {
     public AttributeMapper<StackMapTableAttribute> attributeMapper() { return STACK_MAP_MAPPER; }
     public List<StackMapFrameInfo> entries() { return entries; }
   }
-  private static final class FrameValue implements StackMapFrameInfo {
+  public static final class FrameValue implements StackMapFrameInfo {
     final int type;
     final Label target;
     final List<VerificationTypeInfo> locals, stack;
@@ -1082,7 +1084,7 @@ public final class DoppioClassReader {
     public List<VerificationTypeInfo> locals() { return locals; }
     public List<VerificationTypeInfo> stack() { return stack; }
   }
-  private static final class ObjectTypeValue implements ObjectVerificationTypeInfo {
+  public static final class ObjectTypeValue implements ObjectVerificationTypeInfo {
     final ClassEntry className;
     ObjectTypeValue(ClassEntry className) { this.className = className; }
     public int tag() { return ITEM_OBJECT; }
@@ -1092,7 +1094,7 @@ public final class DoppioClassReader {
     }
     public int hashCode() { return className.hashCode(); }
   }
-  private static final class UninitializedTypeValue implements UninitializedVerificationTypeInfo {
+  public static final class UninitializedTypeValue implements UninitializedVerificationTypeInfo {
     final Label target;
     UninitializedTypeValue(Label target) { this.target = target; }
     public int tag() { return ITEM_UNINITIALIZED; }
@@ -1102,7 +1104,7 @@ public final class DoppioClassReader {
     }
     public int hashCode() { return target.hashCode(); }
   }
-  private static final class CodeValue implements CodeAttribute {
+  public static final class CodeValue implements CodeAttribute {
     boolean wrongLength;
     final MethodModel parent;
     final DoppioConstantPool pool;
@@ -1182,12 +1184,12 @@ public final class DoppioClassReader {
       for (CodeElement element : elements) consumer.accept(element);
     }
   }
-  private static final class BoundLabel implements Label {
+  public static final class BoundLabel implements Label {
     final CodeValue owner;
     final int offset;
     BoundLabel(CodeValue owner, int offset) { this.owner = owner; this.offset = offset; }
   }
-  private static final class CatchValue implements ExceptionCatch {
+  public static final class CatchValue implements ExceptionCatch {
     final Label handler, start, end;
     final Optional<ClassEntry> type;
     CatchValue(Label handler, Label start, Label end, Optional<ClassEntry> type) {
@@ -1198,80 +1200,80 @@ public final class DoppioClassReader {
     public Label tryEnd() { return end; }
     public Optional<ClassEntry> catchType() { return type; }
   }
-  private static class InstructionValue implements Instruction {
+  public static sealed class InstructionValue implements Instruction {
     final Opcode opcode;
     InstructionValue(Opcode opcode) { this.opcode = opcode; }
     public Opcode opcode() { return opcode; }
     public int sizeInBytes() { return opcode.sizeIfFixed(); }
   }
-  private static final class LoadValue extends InstructionValue implements LoadInstruction {
+  public static final class LoadValue extends InstructionValue implements LoadInstruction {
     final int slot;
     final TypeKind kind;
     LoadValue(Opcode opcode, int slot, TypeKind kind) { super(opcode); this.slot = slot; this.kind = kind; }
     public int slot() { return slot; }
     public TypeKind typeKind() { return kind; }
   }
-  private static final class StoreValue extends InstructionValue implements StoreInstruction {
+  public static final class StoreValue extends InstructionValue implements StoreInstruction {
     final int slot;
     final TypeKind kind;
     StoreValue(Opcode opcode, int slot, TypeKind kind) { super(opcode); this.slot = slot; this.kind = kind; }
     public int slot() { return slot; }
     public TypeKind typeKind() { return kind; }
   }
-  private static final class ReturnValue extends InstructionValue implements ReturnInstruction {
+  public static final class ReturnValue extends InstructionValue implements ReturnInstruction {
     final TypeKind kind;
     ReturnValue(Opcode opcode, TypeKind kind) { super(opcode); this.kind = kind; }
     public TypeKind typeKind() { return kind; }
   }
-  private static final class OperatorValue extends InstructionValue implements OperatorInstruction {
+  public static final class OperatorValue extends InstructionValue implements OperatorInstruction {
     final TypeKind kind;
     OperatorValue(Opcode opcode, TypeKind kind) { super(opcode); this.kind = kind; }
     public TypeKind typeKind() { return kind; }
   }
-  private static final class StackValue extends InstructionValue implements StackInstruction {
+  public static final class StackValue extends InstructionValue implements StackInstruction {
     StackValue(Opcode opcode) { super(opcode); }
   }
-  private static final class NopValue extends InstructionValue implements NopInstruction {
+  public static final class NopValue extends InstructionValue implements NopInstruction {
     NopValue() { super(Opcode.NOP); }
   }
-  private static final class ThrowValue extends InstructionValue implements ThrowInstruction {
+  public static final class ThrowValue extends InstructionValue implements ThrowInstruction {
     ThrowValue() { super(Opcode.ATHROW); }
   }
-  private static final class NewObjectValue extends InstructionValue implements NewObjectInstruction {
+  public static final class NewObjectValue extends InstructionValue implements NewObjectInstruction {
     final ClassEntry className;
     NewObjectValue(ClassEntry className) { super(Opcode.NEW); this.className = className; }
     public ClassEntry className() { return className; }
   }
-  private static final class IncrementValue extends InstructionValue implements IncrementInstruction {
+  public static final class IncrementValue extends InstructionValue implements IncrementInstruction {
     final int slot, constant;
     IncrementValue(Opcode opcode, int slot, int constant) { super(opcode); this.slot = slot; this.constant = constant; }
     public int slot() { return slot; }
     public int constant() { return constant; }
   }
-  private static final class ConvertValue extends InstructionValue implements ConvertInstruction {
+  public static final class ConvertValue extends InstructionValue implements ConvertInstruction {
     final TypeKind from, to;
     ConvertValue(Opcode opcode, TypeKind from, TypeKind to) { super(opcode); this.from = from; this.to = to; }
     public TypeKind fromType() { return from; }
     public TypeKind toType() { return to; }
   }
-  private static final class BranchValue extends InstructionValue implements BranchInstruction {
+  public static final class BranchValue extends InstructionValue implements BranchInstruction {
     final Label target;
     BranchValue(Opcode opcode, Label target) { super(opcode); this.target = target; }
     public Label target() { return target; }
   }
-  private static final class LabelTargetValue implements LabelTarget {
+  public static final class LabelTargetValue implements LabelTarget {
     final Label label;
     LabelTargetValue(Label label) { this.label = label; }
     public Label label() { return label; }
   }
-  private static final class SwitchCaseValue implements SwitchCase {
+  public static final class SwitchCaseValue implements SwitchCase {
     final int value;
     final Label target;
     SwitchCaseValue(int value, Label target) { this.value = value; this.target = target; }
     public int caseValue() { return value; }
     public Label target() { return target; }
   }
-  private static final class TableSwitchValue extends InstructionValue implements TableSwitchInstruction {
+  public static final class TableSwitchValue extends InstructionValue implements TableSwitchInstruction {
     final int low, high, size;
     final Label defaultTarget;
     final List<SwitchCase> cases;
@@ -1285,7 +1287,7 @@ public final class DoppioClassReader {
     public List<SwitchCase> cases() { return cases; }
     public int sizeInBytes() { return size; }
   }
-  private static final class LookupSwitchValue extends InstructionValue implements LookupSwitchInstruction {
+  public static final class LookupSwitchValue extends InstructionValue implements LookupSwitchInstruction {
     final int size;
     final Label defaultTarget;
     final List<SwitchCase> cases;
@@ -1296,12 +1298,12 @@ public final class DoppioClassReader {
     public List<SwitchCase> cases() { return cases; }
     public int sizeInBytes() { return size; }
   }
-  private static final class FieldInstructionValue extends InstructionValue implements FieldInstruction {
+  public static final class FieldInstructionValue extends InstructionValue implements FieldInstruction {
     final FieldRefEntry field;
     FieldInstructionValue(Opcode opcode, FieldRefEntry field) { super(opcode); this.field = field; }
     public FieldRefEntry field() { return field; }
   }
-  private static final class InvokeValue extends InstructionValue implements InvokeInstruction {
+  public static final class InvokeValue extends InstructionValue implements InvokeInstruction {
     final MemberRefEntry method;
     final int count;
     InvokeValue(Opcode opcode, MemberRefEntry method, int count) { super(opcode); this.method = method; this.count = count; }

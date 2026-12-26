@@ -1,5 +1,6 @@
 package java.lang.classfile;
 
+import jdk.internal.doppio.classfile.DoppioClassHierarchy;
 import java.io.InputStream;
 import java.lang.constant.ClassDesc;
 import java.lang.invoke.MethodHandles;
@@ -88,7 +89,7 @@ public interface ClassHierarchyResolver {
     };
   }
 
-  interface ClassHierarchyInfo {
+  sealed interface ClassHierarchyInfo permits DoppioClassHierarchy.Info {
     static ClassHierarchyInfo ofClass(ClassDesc superClass) {
       return new DoppioClassHierarchy.Info(superClass, false);
     }

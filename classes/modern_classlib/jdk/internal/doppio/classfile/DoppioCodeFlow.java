@@ -1,4 +1,6 @@
-package java.lang.classfile;
+package jdk.internal.doppio.classfile;
+
+import java.lang.classfile.*;
 
 import java.lang.classfile.constantpool.ClassEntry;
 import java.lang.classfile.constantpool.ConstantPool;
@@ -20,10 +22,10 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 
 /** Selected CFG analysis shared by generation and verification; never defines or initializes classes. */
-final class DoppioCodeFlow {
+public final class DoppioCodeFlow {
   private DoppioCodeFlow() {}
 
-  static final class Value {
+  public static final class Value {
     final char kind;
     final String descriptor;
     final int newBci;
@@ -37,10 +39,10 @@ final class DoppioCodeFlow {
           (descriptor == null ? other.descriptor == null : descriptor.equals(other.descriptor));
     }
   }
-  static final Value TOP = new Value('T', null, -1);
-  static final Value NULL = new Value('N', null, -1);
+  public static final Value TOP = new Value('T', null, -1);
+  public static final Value NULL = new Value('N', null, -1);
 
-  static Value value(String descriptor) {
+  public static Value value(String descriptor) {
     char kind = descriptor.charAt(0);
     if (kind == 'L' || kind == '[') return new Value('A', descriptor, -1);
     if ("ZBCSI".indexOf(kind) >= 0) return new Value('I', "I", -1);
@@ -48,7 +50,7 @@ final class DoppioCodeFlow {
     throw new VerifyError("Invalid value descriptor");
   }
 
-  static final class Frame {
+  public static final class Frame {
     final int bci;
     // Locals are JVM slots (including category-2 tails); stack is verification entries.
     final List<Value> locals, stack;
@@ -63,7 +65,7 @@ final class DoppioCodeFlow {
       this.thisInitialized = initialized;
     }
   }
-  static final class Result {
+  public static final class Result {
     final int maxStack;
     final List<Frame> frames;
     final byte[] code;
@@ -77,7 +79,7 @@ final class DoppioCodeFlow {
     }
   }
 
-  static Result analyze(ClassDesc owner, ClassDesc superclass, List<ClassDesc> interfaces,
+  public static Result analyze(ClassDesc owner, ClassDesc superclass, List<ClassDesc> interfaces,
       ConstantPool pool, String methodName, MethodTypeDesc type, int flags,
       byte[] code, int maxStack, int maxLocals, List<int[]> handlers) {
     return analyze(owner, superclass, interfaces, pool, methodName, type, flags, code,
@@ -85,7 +87,7 @@ final class DoppioCodeFlow {
         ClassFile.DeadCodeOption.PATCH_DEAD_CODE);
   }
 
-  static Result analyze(ClassDesc owner, ClassDesc superclass, List<ClassDesc> interfaces,
+  public static Result analyze(ClassDesc owner, ClassDesc superclass, List<ClassDesc> interfaces,
       ConstantPool pool, String methodName, MethodTypeDesc type, int flags,
       byte[] code, int maxStack, int maxLocals, List<int[]> handlers,
       Map<Integer, Frame> declaredFrames, boolean requireStackMaps) {
@@ -94,7 +96,7 @@ final class DoppioCodeFlow {
         ClassHierarchyResolver.defaultResolver(), 0);
   }
 
-  static Result analyze(ClassDesc owner, ClassDesc superclass, List<ClassDesc> interfaces,
+  public static Result analyze(ClassDesc owner, ClassDesc superclass, List<ClassDesc> interfaces,
       ConstantPool pool, String methodName, MethodTypeDesc type, int flags,
       byte[] code, int maxStack, int maxLocals, List<int[]> handlers,
       Map<Integer, Frame> declaredFrames, boolean requireStackMaps,
@@ -103,7 +105,7 @@ final class DoppioCodeFlow {
         maxStack, maxLocals, handlers, declaredFrames, requireStackMaps, resolver, ownerClassFlags, null);
   }
 
-  static Result analyze(ClassDesc owner, ClassDesc superclass, List<ClassDesc> interfaces,
+  public static Result analyze(ClassDesc owner, ClassDesc superclass, List<ClassDesc> interfaces,
       ConstantPool pool, String methodName, MethodTypeDesc type, int flags,
       byte[] code, int maxStack, int maxLocals, List<int[]> handlers,
       Map<Integer, Frame> declaredFrames, boolean requireStackMaps,
@@ -114,7 +116,7 @@ final class DoppioCodeFlow {
     return analysis.run();
   }
 
-  static Result analyzeForVerification(ClassDesc owner, ClassDesc superclass, List<ClassDesc> interfaces,
+  public static Result analyzeForVerification(ClassDesc owner, ClassDesc superclass, List<ClassDesc> interfaces,
       ConstantPool pool, String methodName, MethodTypeDesc type, int flags,
       byte[] code, int maxStack, int maxLocals, List<int[]> handlers,
       Map<Integer, Frame> declaredFrames, boolean requireStackMaps,

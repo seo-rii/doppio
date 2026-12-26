@@ -22,9 +22,9 @@ before(async () => {
 });
 after(() => { if (temporary) fs.rmSync(temporary, {recursive:true, force:true}); });
 test('real scoped implementation implements the exact public block interface and typed with bridge', () => {
-  const bytes = fs.readFileSync(path.join(output, 'java/lang/classfile/DoppioBuilders$BlockCode.class'));
+  const bytes = fs.readFileSync(path.join(output, 'jdk/internal/doppio/classfile/DoppioBuilders$BlockCode.class'));
   const layout = readStructureLayout(bytes), pool = layout.pool;
-  assert.equal(bytes.readUInt16BE(6), 53);
+  assert.equal(bytes.readUInt16BE(6), 61);
   assert.equal(layout.interfaceCount, 1);
   const entry = pool[bytes.readUInt16BE(layout.interfacesOffset)]; assert.equal(entry.tag, 7);
   assert.equal(pool[entry.first].value, 'java/lang/classfile/CodeBuilder$BlockCodeBuilder');

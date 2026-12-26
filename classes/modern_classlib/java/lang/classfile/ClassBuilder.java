@@ -1,5 +1,7 @@
 package java.lang.classfile;
 
+import jdk.internal.doppio.classfile.DoppioBuilders;
+import jdk.internal.doppio.classfile.DoppioClassReader;
 import java.lang.classfile.constantpool.ClassEntry;
 import java.lang.classfile.constantpool.Utf8Entry;
 import java.lang.constant.ClassDesc;
@@ -10,7 +12,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
 
-public interface ClassBuilder extends ClassFileBuilder<ClassElement, ClassBuilder> {
+public sealed interface ClassBuilder extends ClassFileBuilder<ClassElement, ClassBuilder> permits
+    DoppioBuilders.ClassSink, DoppioBuilders.ForwardClass {
   default ClassBuilder withVersion(int major, int minor) { return with(ClassFileVersion.of(major, minor)); }
   default ClassBuilder withFlags(int flags) { return with(DoppioClassReader.flags(flags, AccessFlag.Location.CLASS)); }
   default ClassBuilder withFlags(AccessFlag... flags) {

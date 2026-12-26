@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const cp=require('node:child_process');
 const {before,after,test}=require('node:test');
-const {compileClassFileMetadata,runClassFileMetadataGuest}=require('./compile_classfile_metadata.cjs');
+const {facadeFile, compileClassFileMetadata,runClassFileMetadataGuest}=require('./compile_classfile_metadata.cjs');
 const root=path.resolve(__dirname,'..'),classlib=path.join(root,'classes/modern_classlib'),units=new Map();
 let temporary,output,readStructureLayout,decodeCoreCode;
 function checked(command,args,cwd=root,timeout=120000){
@@ -19,8 +19,8 @@ before(async()=>{
   for(const name of ['ClassHierarchyResolver','ClassHierarchyResolver$ClassHierarchyInfo','ClassFile',
     'ClassFile$ClassHierarchyResolverOption','DoppioClassHierarchy','DoppioClassFile','DoppioClassFileVerifier',
     'DoppioCodeFlow','DoppioBuilders']){
-    const file=path.join(output,'java/lang/classfile',name+'.class'),stat=fs.lstatSync(file);assert.ok(stat.isFile()&&!stat.isSymbolicLink());
-    const bytes=fs.readFileSync(file);assert.equal(bytes.readUInt16BE(6),53,'Natural Java9 output, not a header rewrite');
+    const file=facadeFile(output, name, 'java/lang/classfile'),stat=fs.lstatSync(file);assert.ok(stat.isFile()&&!stat.isSymbolicLink());
+    const bytes=fs.readFileSync(file);assert.equal(bytes.readUInt16BE(6),61,'Natural Java 17 output, not a header rewrite');
     units.set(name,{bytes,layout:readStructureLayout(bytes)});
   }
 });
@@ -52,7 +52,7 @@ test('all public native hierarchy factory overload descriptors have actual execu
 test('hierarchy info factories preserve nullable class roots and the exact interface descriptor',()=>{
   for(const [name,parameters] of [['ofClass','(Ljava/lang/constant/ClassDesc;)'],['ofInterface','()']])
     assert.ok(calls('ClassHierarchyResolver$ClassHierarchyInfo',name,parameters+info)
-      .some(item=>item.cp.owner==='java.lang.classfile.DoppioClassHierarchy$Info'&&item.cp.name==='<init>'));
+      .some(item=>item.cp.owner==='jdk.internal.doppio.classfile.DoppioClassHierarchy$Info'&&item.cp.name==='<init>'));
 });
 test('native chaining and both cache overloads are real interface defaults',()=>{
   for(const [name,parameters] of [['orElse','('+resolver+')'],['cached','()'],['cached','(Ljava/util/function/Supplier;)']]){
@@ -69,18 +69,18 @@ test('configured resolver reaches byte/model verification without a VM definitio
   const target='(Ljava/lang/classfile/ClassModel;'+resolver+')Ljava/util/List;';
   for(const parameters of ['([B)','(Ljava/lang/classfile/ClassModel;)']){
     const body=instructions('DoppioClassFile',method('DoppioClassFile','verify',parameters+'Ljava/util/List;'));
-    const verifierCalls=body.filter(item=>item.cp?.owner==='java.lang.classfile.DoppioClassFileVerifier'&&item.cp.name==='verify');
+    const verifierCalls=body.filter(item=>item.cp?.owner==='jdk.internal.doppio.classfile.DoppioClassFileVerifier'&&item.cp.name==='verify');
     assert.equal(verifierCalls.length,1,'Exactly one model verifier dispatch');
     assert.equal(verifierCalls[0].cp.descriptor,target,'Byte and model entry points share the configured model overload');
     assert.equal(verifierCalls[0].name,'invokestatic');
     const at=body.indexOf(verifierCalls[0]),field=body[at-1];
     assert.equal(body[at-2].name,'aload_0','Resolver is read from this configured instance');
     assert.equal(field.name,'getfield');
-    assert.deepEqual(field.cp,{index:field.cp.index,tag:9,owner:'java.lang.classfile.DoppioClassFile',name:'hierarchyResolver',descriptor:resolver});
-    assert.ok(!body.some(item=>item.cp?.owner==='java.lang.classfile.DoppioClassFileVerifier'&&
+    assert.deepEqual(field.cp,{index:field.cp.index,tag:9,owner:'jdk.internal.doppio.classfile.DoppioClassFile',name:'hierarchyResolver',descriptor:resolver});
+    assert.ok(!body.some(item=>item.cp?.owner==='jdk.internal.doppio.classfile.DoppioClassFileVerifier'&&
       item.cp.name==='verify'&&item.cp.descriptor.startsWith('([B')),'No obsolete direct byte-verifier route');
     if(parameters==='([B)'){
-      const parses=body.filter(item=>item.cp?.owner==='java.lang.classfile.DoppioClassFile'&&item.cp.name==='parse');
+      const parses=body.filter(item=>item.cp?.owner==='jdk.internal.doppio.classfile.DoppioClassFile'&&item.cp.name==='parse');
       assert.equal(parses.length,1,'Byte verification uses the configured instance parser');
       assert.equal(parses[0].name,'invokevirtual');
       assert.equal(parses[0].cp.descriptor,'([B)Ljava/lang/classfile/ClassModel;');
@@ -93,7 +93,7 @@ test('configured resolver reaches byte/model verification without a VM definitio
       /^(?:defineClass|defineHiddenClass|initialize|ensureClassInitialized)$/.test(item.cp.name)));
 });
 test('resource resolver consumes actual class headers and never delegates its verdict to verification',()=>{
-  const body=calls('DoppioClassHierarchy','read','(Ljava/io/InputStream;)Ljava/lang/classfile/DoppioClassHierarchy$Info;');
+  const body=calls('DoppioClassHierarchy','read','(Ljava/io/InputStream;)Ljdk/internal/doppio/classfile/DoppioClassHierarchy$Info;');
   assert.ok(body.some(item=>item.cp.owner==='java.io.DataInputStream'&&item.cp.name==='readInt'));
   assert.ok(body.some(item=>item.cp.owner==='java.io.DataInputStream'&&item.cp.name==='readUTF'));
   assert.ok(!body.some(item=>/^(?:parse|verify|defineClass|defineHiddenClass)$/.test(item.cp.name)));

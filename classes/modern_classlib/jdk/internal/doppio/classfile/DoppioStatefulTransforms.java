@@ -1,15 +1,17 @@
-package java.lang.classfile;
+package jdk.internal.doppio.classfile;
+
+import java.lang.classfile.*;
 
 import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /** Private traversal-local callbacks; reusable factories never retain traversal state. */
-final class DoppioStatefulTransforms {
+public final class DoppioStatefulTransforms {
   private DoppioStatefulTransforms() {}
-  static final class Resolved<E extends ClassFileElement> {
-    final Consumer<E> consumer;
-    final Runnable start, end;
+  public static final class Resolved<E extends ClassFileElement> {
+    public final Consumer<E> consumer;
+    public final Runnable start, end;
     Resolved(Consumer<E> consumer, Runnable start, Runnable end) {
       this.consumer = consumer; this.start = start; this.end = end;
     }
@@ -18,7 +20,7 @@ final class DoppioStatefulTransforms {
     Resolved<E> resolve(B builder);
   }
   @SuppressWarnings("unchecked")
-  static <E extends ClassFileElement, B extends ClassFileBuilder<E, B>> Resolved<E> resolve(
+  public static <E extends ClassFileElement, B extends ClassFileBuilder<E, B>> Resolved<E> resolve(
       ClassFileTransform<?, E, B> transform, B builder) {
     if (transform instanceof Resolver) return ((Resolver<E, B>) transform).resolve(builder);
     return new Resolved<E>(element -> transform.accept(builder, element),
@@ -51,7 +53,7 @@ final class DoppioStatefulTransforms {
     public void atStart(CodeBuilder builder) { throw unresolved(); }
     public void atEnd(CodeBuilder builder) { throw unresolved(); }
   }
-  static ClassTransform classFactory(Supplier<ClassTransform> supplier) {
+  public static ClassTransform classFactory(Supplier<ClassTransform> supplier) {
     Objects.requireNonNull(supplier);
     return new ClassPending() {
       public Resolved<ClassElement> resolve(ClassBuilder builder) {
@@ -59,7 +61,7 @@ final class DoppioStatefulTransforms {
       }
     };
   }
-  static FieldTransform fieldFactory(Supplier<FieldTransform> supplier) {
+  public static FieldTransform fieldFactory(Supplier<FieldTransform> supplier) {
     Objects.requireNonNull(supplier);
     return new FieldPending() {
       public Resolved<FieldElement> resolve(FieldBuilder builder) {
@@ -67,7 +69,7 @@ final class DoppioStatefulTransforms {
       }
     };
   }
-  static MethodTransform methodFactory(Supplier<MethodTransform> supplier) {
+  public static MethodTransform methodFactory(Supplier<MethodTransform> supplier) {
     Objects.requireNonNull(supplier);
     return new MethodPending() {
       public Resolved<MethodElement> resolve(MethodBuilder builder) {
@@ -75,7 +77,7 @@ final class DoppioStatefulTransforms {
       }
     };
   }
-  static CodeTransform codeFactory(Supplier<CodeTransform> supplier) {
+  public static CodeTransform codeFactory(Supplier<CodeTransform> supplier) {
     Objects.requireNonNull(supplier);
     return new CodePending() {
       public Resolved<CodeElement> resolve(CodeBuilder builder) {
@@ -83,7 +85,7 @@ final class DoppioStatefulTransforms {
       }
     };
   }
-  static ClassTransform chain(ClassTransform first, ClassTransform next) {
+  public static ClassTransform chain(ClassTransform first, ClassTransform next) {
     Objects.requireNonNull(next);
     return new ClassPending() {
       public Resolved<ClassElement> resolve(ClassBuilder builder) {
@@ -93,7 +95,7 @@ final class DoppioStatefulTransforms {
       }
     };
   }
-  static FieldTransform chain(FieldTransform first, FieldTransform next) {
+  public static FieldTransform chain(FieldTransform first, FieldTransform next) {
     Objects.requireNonNull(next);
     return new FieldPending() {
       public Resolved<FieldElement> resolve(FieldBuilder builder) {
@@ -103,7 +105,7 @@ final class DoppioStatefulTransforms {
       }
     };
   }
-  static MethodTransform chain(MethodTransform first, MethodTransform next) {
+  public static MethodTransform chain(MethodTransform first, MethodTransform next) {
     Objects.requireNonNull(next);
     return new MethodPending() {
       public Resolved<MethodElement> resolve(MethodBuilder builder) {
@@ -113,7 +115,7 @@ final class DoppioStatefulTransforms {
       }
     };
   }
-  static CodeTransform chain(CodeTransform first, CodeTransform next) {
+  public static CodeTransform chain(CodeTransform first, CodeTransform next) {
     Objects.requireNonNull(next);
     return new CodePending() {
       public Resolved<CodeElement> resolve(CodeBuilder builder) {

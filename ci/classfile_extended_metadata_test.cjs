@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const crypto=require('node:crypto'),cp=require('node:child_process');
 const {before,after,test}=require('node:test');
-const {compileClassFileMetadata}=require('./compile_classfile_metadata.cjs');
+const {facadeFile, compileClassFileMetadata}=require('./compile_classfile_metadata.cjs');
 const root=path.resolve(__dirname,'..'),classlib=path.join(root,'classes/modern_classlib'),units=new Map();
 const sha=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
 let temporary,readStructureLayout,decodeCoreCode;
@@ -34,8 +34,8 @@ before(async()=>{
     'attribute/NestMembersAttribute','attribute/InnerClassesAttribute','attribute/InnerClassInfo','attribute/BootstrapMethodsAttribute',
     'constantpool/ConstantPoolBuilder','constantpool/DynamicConstantPoolEntry','constantpool/ConstantDynamicEntry',
     'constantpool/InvokeDynamicEntry','instruction/InvokeDynamicInstruction','../constant/DynamicCallSiteDesc']){
-    const file=path.join(output,'java/lang/classfile',name+'.class'),stat=fs.lstatSync(file);assert.ok(stat.isFile()&&!stat.isSymbolicLink());
-    const bytes=fs.readFileSync(file);assert.equal(bytes.readUInt16BE(6),53,'Actual release9 class, never rewritten');
+    const file=facadeFile(output, name, 'java/lang/classfile'),stat=fs.lstatSync(file);assert.ok(stat.isFile()&&!stat.isSymbolicLink());
+    const bytes=fs.readFileSync(file);assert.equal(bytes.readUInt16BE(6),name.startsWith('../constant/') ? 53 : 61,'Exact source tier');
     units.set(name,{bytes,layout:readStructureLayout(bytes)});
   }
 });
@@ -67,7 +67,7 @@ test('selected attribute factories execute actual codecs and typed signature tre
     ['ExceptionsAttribute','(Ljava/util/List;)Ljava/lang/classfile/attribute/ExceptionsAttribute;'],
     ['NestHostAttribute','(Ljava/lang/classfile/constantpool/ClassEntry;)Ljava/lang/classfile/attribute/NestHostAttribute;'],
     ['NestMembersAttribute','(Ljava/util/List;)Ljava/lang/classfile/attribute/NestMembersAttribute;']
-  ])assert.ok(calls('attribute/'+owner,'of',descriptor).some(item=>item.cp.owner==='java.lang.classfile.DoppioAttributes'));
+  ])assert.ok(calls('attribute/'+owner,'of',descriptor).some(item=>item.cp.owner==='jdk.internal.doppio.classfile.DoppioAttributes'));
   for(const [name,owner] of [['asClassSignature','ClassSignature'],['asMethodSignature','MethodSignature'],['asTypeSignature','Signature']]) {
     const tree='Ljava/lang/classfile/'+owner+';',attribute='Ljava/lang/classfile/attribute/SignatureAttribute;';
     assert.equal(method('attribute/SignatureAttribute',name,'()'+tree).flags,1);
@@ -75,7 +75,7 @@ test('selected attribute factories execute actual codecs and typed signature tre
       item.cp.owner==='java.lang.classfile.'+owner&&item.cp.name==='parseFrom'&&item.cp.descriptor==='(Ljava/lang/String;)'+tree));
     assert.equal(method('attribute/SignatureAttribute','of','('+tree+')'+attribute).flags,9);
     assert.ok(calls('attribute/SignatureAttribute','of','('+tree+')'+attribute).some(item=>
-      item.cp.owner==='java.lang.classfile.constantpool.DoppioConstantPool'&&item.cp.name==='temporaryPool'));
+      item.cp.owner==='jdk.internal.doppio.classfile.DoppioConstantPool'&&item.cp.name==='temporaryPool'));
   }
   assert.ok(!units.get('attribute/BootstrapMethodsAttribute').layout.methods.entries.some(item=>item.name==='of'));
 });
@@ -126,29 +126,29 @@ test('nominal call-site type is actual final Java class with native accessors, n
 });
 test('verification and writing preserve actual configured context and CP import code paths',()=>{
   const byteVerification=calls('DoppioClassFile','verify','([B)Ljava/util/List;'),
-    parseIndex=byteVerification.findIndex(item=>item.cp.owner==='java.lang.classfile.DoppioClassFile'&&
+    parseIndex=byteVerification.findIndex(item=>item.cp.owner==='jdk.internal.doppio.classfile.DoppioClassFile'&&
       item.cp.name==='parse'&&item.cp.descriptor==='([B)Ljava/lang/classfile/ClassModel;'),
-    verifyIndex=byteVerification.findIndex(item=>item.cp.owner==='java.lang.classfile.DoppioClassFileVerifier'&&
+    verifyIndex=byteVerification.findIndex(item=>item.cp.owner==='jdk.internal.doppio.classfile.DoppioClassFileVerifier'&&
       item.cp.name==='verify'&&item.cp.descriptor===
       '(Ljava/lang/classfile/ClassModel;Ljava/lang/classfile/ClassHierarchyResolver;)Ljava/util/List;');
   assert.ok(parseIndex>=0&&verifyIndex>parseIndex,'Byte verification first uses this configured ClassFile parser');
-  assert.ok(!byteVerification.some(item=>item.cp.owner==='java.lang.classfile.DoppioClassFileVerifier'&&
+  assert.ok(!byteVerification.some(item=>item.cp.owner==='jdk.internal.doppio.classfile.DoppioClassFileVerifier'&&
     item.cp.name==='verify'&&item.cp.descriptor.startsWith('([B')),'No unconfigured byte-verifier shortcut');
   const parseDescriptor='([B)Ljava/lang/classfile/ClassModel;',
     configuredParse='([BLjava/util/function/Function;Ljava/lang/classfile/ClassFile$DebugElementsOption;'+
       'Ljava/lang/classfile/ClassFile$LineNumbersOption;)Ljava/lang/classfile/ClassModel;';
   assert.ok(calls('DoppioClassFile','parse',parseDescriptor).some(item=>
-    item.cp.owner==='java.lang.classfile.DoppioClassReader'&&item.cp.name==='parse'&&item.cp.descriptor===configuredParse));
+    item.cp.owner==='jdk.internal.doppio.classfile.DoppioClassReader'&&item.cp.name==='parse'&&item.cp.descriptor===configuredParse));
   const unit=units.get('DoppioClassFile'),parse=method('DoppioClassFile','parse',parseDescriptor),
     parseBody=decodeCoreCode(unit.bytes.subarray(parse.code.instructionsOffset,parse.code.instructionsOffset+parse.code.codeLength),
       unit.layout.pool,unit.bytes);
-  assert.deepEqual(parseBody.filter(item=>item.name==='getfield'&&item.cp.owner==='java.lang.classfile.DoppioClassFile')
+  assert.deepEqual(parseBody.filter(item=>item.name==='getfield'&&item.cp.owner==='jdk.internal.doppio.classfile.DoppioClassFile')
     .map(item=>[item.cp.name,item.cp.descriptor]),[
       ['customAttributes','Ljava/util/function/Function;'],
       ['debugElements','Ljava/lang/classfile/ClassFile$DebugElementsOption;'],
       ['lineNumbers','Ljava/lang/classfile/ClassFile$LineNumbersOption;']]);
   assert.ok(calls('DoppioClassFileVerifier','verify','([BLjava/util/function/Function;Ljava/lang/classfile/ClassHierarchyResolver;)Ljava/util/List;')
-    .some(item=>item.cp.owner==='java.lang.classfile.DoppioClassReader'&&item.cp.name==='parse'));
+    .some(item=>item.cp.owner==='jdk.internal.doppio.classfile.DoppioClassReader'&&item.cp.name==='parse'));
   assert.ok(calls('DoppioBufWriter','writeIndex','(Ljava/lang/classfile/constantpool/PoolEntry;)V')
     .some(item=>item.cp.name==='importEntry'));
 });

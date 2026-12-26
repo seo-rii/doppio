@@ -1,10 +1,10 @@
 package java.lang.classfile;
 
-import java.lang.classfile.constantpool.DoppioConstantPool;
+import jdk.internal.doppio.classfile.DoppioConstantPool;
 import java.lang.classfile.constantpool.Utf8Entry;
 
 /** Public extension point; mappers serialize the complete attribute header and payload. */
-public abstract class CustomAttribute<T extends CustomAttribute<T>> implements Attribute<T>,
+public abstract non-sealed class CustomAttribute<T extends CustomAttribute<T>> implements Attribute<T>,
     CodeElement, ClassElement, MethodElement, FieldElement {
   private final AttributeMapper<T> mapper;
   protected CustomAttribute(AttributeMapper<T> mapper) { this.mapper = mapper; }

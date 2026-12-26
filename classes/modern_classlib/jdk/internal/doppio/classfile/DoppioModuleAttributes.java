@@ -1,4 +1,6 @@
-package java.lang.classfile;
+package jdk.internal.doppio.classfile;
+
+import java.lang.classfile.*;
 
 import java.lang.classfile.AttributeMapper.AttributeStability;
 import java.lang.classfile.attribute.*;
@@ -85,16 +87,16 @@ public final class DoppioModuleAttributes {
     }
     abstract void payload(BufWriter writer, A value);
   }
-  static AttributeMapper<ModuleAttribute> moduleMapper() { return MODULE; }
-  static AttributeMapper<ModulePackagesAttribute> modulePackagesMapper() { return PACKAGES; }
-  static AttributeMapper<ModuleMainClassAttribute> moduleMainClassMapper() { return MAIN; }
-  static AttributeMapper<ModuleTargetAttribute> moduleTargetMapper() { return TARGET; }
-  static AttributeMapper<ModuleResolutionAttribute> moduleResolutionMapper() { return RESOLUTION; }
-  static AttributeMapper<ModuleHashesAttribute> moduleHashesMapper() { return HASHES; }
+  public static AttributeMapper<ModuleAttribute> moduleMapper() { return MODULE; }
+  public static AttributeMapper<ModulePackagesAttribute> modulePackagesMapper() { return PACKAGES; }
+  public static AttributeMapper<ModuleMainClassAttribute> moduleMainClassMapper() { return MAIN; }
+  public static AttributeMapper<ModuleTargetAttribute> moduleTargetMapper() { return TARGET; }
+  public static AttributeMapper<ModuleResolutionAttribute> moduleResolutionMapper() { return RESOLUTION; }
+  public static AttributeMapper<ModuleHashesAttribute> moduleHashesMapper() { return HASHES; }
   private static void writeEntries(BufWriter writer, List<? extends PoolEntry> entries) {
     writer.writeU2(entries.size()); for (PoolEntry entry : entries) writer.writeIndex(entry);
   }
-  static Attribute<?> read(AttributedElement owner, ClassReader reader, Utf8Entry name, int start, byte[] payload) {
+  public static Attribute<?> read(AttributedElement owner, ClassReader reader, Utf8Entry name, int start, byte[] payload) {
     String key = name.stringValue();
     if (!"Module".equals(key) && !"ModulePackages".equals(key) && !"ModuleMainClass".equals(key) &&
         !"ModuleTarget".equals(key) && !"ModuleResolution".equals(key) && !"ModuleHashes".equals(key)) return null;
@@ -134,8 +136,8 @@ public final class DoppioModuleAttributes {
     byte[] bytes(int count) { need(count); byte[] result = reader.readBytes(at, count); at += count; return result; }
     void finish() { if (at != end) throw new IllegalArgumentException("Trailing module attribute data"); }
   }
-  static byte[] retainedPayload(Attribute<?> attribute) { return attribute instanceof Base && ((Base<?>) attribute).payload != null ? ((Base<?>) attribute).payload.clone() : null; }
-  static ConstantPool sourcePool(Attribute<?> attribute) { return attribute instanceof Base ? ((Base<?>) attribute).pool : null; }
+  public static byte[] retainedPayload(Attribute<?> attribute) { return attribute instanceof Base && ((Base<?>) attribute).payload != null ? ((Base<?>) attribute).payload.clone() : null; }
+  public static ConstantPool sourcePool(Attribute<?> attribute) { return attribute instanceof Base ? ((Base<?>) attribute).pool : null; }
   private static ConstantPoolBuilder temporaryPool() { return DoppioConstantPool.temporaryPool(); }
   private static Utf8Entry name(String name) { return temporaryPool().utf8Entry(name); }
   public static int flags(AccessFlag.Location location, Collection<AccessFlag> flags) {
@@ -184,12 +186,12 @@ public final class DoppioModuleAttributes {
   private static <T> List<T> immutable(Collection<T> values) {
     List<T> copy = new ArrayList<T>(Objects.requireNonNull(values)); for (T value : copy) Objects.requireNonNull(value); return Collections.unmodifiableList(copy);
   }
-  private abstract static class Base<A extends Attribute<A>> implements Attribute<A> {
+  public abstract static sealed class Base<A extends Attribute<A>> implements Attribute<A> {
     final Utf8Entry name; final ConstantPool pool; final byte[] payload;
     Base(Utf8Entry name, ConstantPool pool, byte[] payload) { this.name = name; this.pool = pool; this.payload = payload == null ? null : payload.clone(); }
     public Utf8Entry attributeName() { return name; }
   }
-  private static final class ModuleValue extends Base<ModuleAttribute> implements ModuleAttribute {
+  public static final class ModuleValue extends Base<ModuleAttribute> implements ModuleAttribute {
     final ModuleEntry moduleName; final int flags; final Utf8Entry version;
     final List<ModuleRequireInfo> requires; final List<ModuleExportInfo> exports; final List<ModuleOpenInfo> opens; final List<ClassEntry> uses; final List<ModuleProvideInfo> provides;
     ModuleValue(Utf8Entry name, ModuleEntry moduleName, int flags, Utf8Entry version, Collection<ModuleRequireInfo> requires,
@@ -207,38 +209,38 @@ public final class DoppioModuleAttributes {
     public List<ClassEntry> uses() { return uses; }
     public List<ModuleProvideInfo> provides() { return provides; }
   }
-  private static final class PackagesValue extends Base<ModulePackagesAttribute> implements ModulePackagesAttribute {
+  public static final class PackagesValue extends Base<ModulePackagesAttribute> implements ModulePackagesAttribute {
     final List<PackageEntry> packages;
     PackagesValue(Utf8Entry name, List<PackageEntry> packages, ConstantPool pool, byte[] payload) { super(name, pool, payload); this.packages = immutable(packages); }
     public AttributeMapper<ModulePackagesAttribute> attributeMapper() { return PACKAGES; }
     public List<PackageEntry> packages() { return packages; }
   }
-  private static final class MainValue extends Base<ModuleMainClassAttribute> implements ModuleMainClassAttribute {
+  public static final class MainValue extends Base<ModuleMainClassAttribute> implements ModuleMainClassAttribute {
     final ClassEntry mainClass;
     MainValue(Utf8Entry name, ClassEntry mainClass, ConstantPool pool, byte[] payload) { super(name, pool, payload); this.mainClass = Objects.requireNonNull(mainClass); }
     public AttributeMapper<ModuleMainClassAttribute> attributeMapper() { return MAIN; }
     public ClassEntry mainClass() { return mainClass; }
   }
-  private static final class TargetValue extends Base<ModuleTargetAttribute> implements ModuleTargetAttribute {
+  public static final class TargetValue extends Base<ModuleTargetAttribute> implements ModuleTargetAttribute {
     final Utf8Entry target;
     TargetValue(Utf8Entry name, Utf8Entry target, ConstantPool pool, byte[] payload) { super(name, pool, payload); this.target = Objects.requireNonNull(target); }
     public AttributeMapper<ModuleTargetAttribute> attributeMapper() { return TARGET; }
     public Utf8Entry targetPlatform() { return target; }
   }
-  private static final class ResolutionValue extends Base<ModuleResolutionAttribute> implements ModuleResolutionAttribute {
+  public static final class ResolutionValue extends Base<ModuleResolutionAttribute> implements ModuleResolutionAttribute {
     final int flags;
     ResolutionValue(Utf8Entry name, int flags, ConstantPool pool, byte[] payload) { super(name, pool, payload); this.flags = flags; }
     public AttributeMapper<ModuleResolutionAttribute> attributeMapper() { return RESOLUTION; }
     public int resolutionFlags() { return flags; }
   }
-  private static final class HashesValue extends Base<ModuleHashesAttribute> implements ModuleHashesAttribute {
+  public static final class HashesValue extends Base<ModuleHashesAttribute> implements ModuleHashesAttribute {
     final Utf8Entry algorithm; final List<ModuleHashInfo> hashes;
     HashesValue(Utf8Entry name, Utf8Entry algorithm, List<ModuleHashInfo> hashes, ConstantPool pool, byte[] payload) { super(name, pool, payload); this.algorithm = Objects.requireNonNull(algorithm); this.hashes = immutable(hashes); }
     public AttributeMapper<ModuleHashesAttribute> attributeMapper() { return HASHES; }
     public Utf8Entry algorithm() { return algorithm; }
     public List<ModuleHashInfo> hashes() { return hashes; }
   }
-  private static final class RequireValue implements ModuleRequireInfo {
+  public static final class RequireValue implements ModuleRequireInfo {
     final ModuleEntry name; final int flags; final Optional<Utf8Entry> version;
     RequireValue(ModuleEntry name, int flags, Optional<Utf8Entry> version) { this.name = Objects.requireNonNull(name); this.flags = flags; this.version = Objects.requireNonNull(version); }
     public ModuleEntry requires() { return name; }
@@ -247,7 +249,7 @@ public final class DoppioModuleAttributes {
     public boolean equals(Object value) { if (!(value instanceof RequireValue)) return false; RequireValue other = (RequireValue) value; return name.equals(other.name) && flags == other.flags && version.equals(other.version); }
     public int hashCode() { return (31 * name.hashCode() + flags) * 31 + version.hashCode(); }
   }
-  private static final class ExportValue implements ModuleExportInfo {
+  public static final class ExportValue implements ModuleExportInfo {
     final PackageEntry name; final int flags; final List<ModuleEntry> targets;
     ExportValue(PackageEntry name, int flags, List<ModuleEntry> targets) { this.name = Objects.requireNonNull(name); this.flags = flags; this.targets = immutable(targets); }
     public PackageEntry exportedPackage() { return name; }
@@ -256,7 +258,7 @@ public final class DoppioModuleAttributes {
     public boolean equals(Object value) { if (!(value instanceof ExportValue)) return false; ExportValue other = (ExportValue) value; return name.equals(other.name) && flags == other.flags && targets.equals(other.targets); }
     public int hashCode() { return (31 * name.hashCode() + flags) * 31 + targets.hashCode(); }
   }
-  private static final class OpenValue implements ModuleOpenInfo {
+  public static final class OpenValue implements ModuleOpenInfo {
     final PackageEntry name; final int flags; final List<ModuleEntry> targets;
     OpenValue(PackageEntry name, int flags, List<ModuleEntry> targets) { this.name = Objects.requireNonNull(name); this.flags = flags; this.targets = immutable(targets); }
     public PackageEntry openedPackage() { return name; }
@@ -265,7 +267,7 @@ public final class DoppioModuleAttributes {
     public boolean equals(Object value) { if (!(value instanceof OpenValue)) return false; OpenValue other = (OpenValue) value; return name.equals(other.name) && flags == other.flags && targets.equals(other.targets); }
     public int hashCode() { return (31 * name.hashCode() + flags) * 31 + targets.hashCode(); }
   }
-  private static final class ProvideValue implements ModuleProvideInfo {
+  public static final class ProvideValue implements ModuleProvideInfo {
     final ClassEntry service; final List<ClassEntry> implementations;
     ProvideValue(ClassEntry service, List<ClassEntry> implementations) { this.service = Objects.requireNonNull(service); this.implementations = immutable(implementations); }
     public ClassEntry provides() { return service; }
@@ -276,7 +278,7 @@ public final class DoppioModuleAttributes {
     }
     public int hashCode() { return 31 * service.hashCode() + implementations.hashCode(); }
   }
-  private static final class HashValue implements ModuleHashInfo {
+  public static final class HashValue implements ModuleHashInfo {
     final ModuleEntry name; final byte[] hash;
     HashValue(ModuleEntry name, byte[] hash) { this.name = Objects.requireNonNull(name); this.hash = Objects.requireNonNull(hash); }
     public ModuleEntry moduleName() { return name; }
@@ -284,7 +286,7 @@ public final class DoppioModuleAttributes {
     public boolean equals(Object value) { if (!(value instanceof HashValue)) return false; HashValue other = (HashValue) value; return name.equals(other.name) && hash == other.hash; }
     public int hashCode() { return 31 * name.hashCode() + hash.hashCode(); }
   }
-  private static final class Builder implements ModuleAttribute.ModuleAttributeBuilder {
+  public static final class Builder implements ModuleAttribute.ModuleAttributeBuilder {
     ModuleEntry name; int flags; Utf8Entry version;
     final Set<ModuleRequireInfo> requires = new LinkedHashSet<ModuleRequireInfo>(); final Set<ModuleExportInfo> exports = new LinkedHashSet<ModuleExportInfo>();
     final Set<ModuleOpenInfo> opens = new LinkedHashSet<ModuleOpenInfo>(); final Set<ClassEntry> uses = new LinkedHashSet<ClassEntry>(); final Set<ModuleProvideInfo> provides = new LinkedHashSet<ModuleProvideInfo>();

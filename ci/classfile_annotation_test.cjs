@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {before, after, test} = require('node:test');
-const {compileClassFileMetadata, runClassFileMetadataGuest} = require('./compile_classfile_metadata.cjs');
+const {facadeFile, compileClassFileMetadata, runClassFileMetadataGuest} = require('./compile_classfile_metadata.cjs');
 const root = path.resolve(__dirname, '..'), classlib = path.join(root, 'classes/modern_classlib');
 const units = new Map(), prefix = 'java/lang/classfile/';
 const scalarKinds = [
@@ -33,9 +33,9 @@ before(async () => {
   for (const relative of ['Annotation', 'AnnotationElement', 'AnnotationValue', 'DoppioAnnotations',
     ...variants.map(value => 'AnnotationValue$Of' + value),
     ...scalarKinds.map(row => 'DoppioAnnotations$' + row[0] + 'Value')]) {
-    const filename = path.join(output, prefix, relative + '.class'), stat = fs.lstatSync(filename);
+    const filename = facadeFile(output, relative, prefix), stat = fs.lstatSync(filename);
     assert.ok(stat.isFile() && !stat.isSymbolicLink()); const bytes = fs.readFileSync(filename);
-    assert.equal(bytes.readUInt16BE(6), 53, 'Genuine target9 source output, never rewritten headers');
+    assert.equal(bytes.readUInt16BE(6), 61, 'Genuine Java 17 source output, never rewritten headers');
     units.set(relative, {bytes, layout: readStructureLayout(bytes)});
   }
 });
@@ -97,10 +97,10 @@ test('all raw scalar and nominal factories return their exact native nested valu
     const result = 'Ljava/lang/classfile/AnnotationValue$Of' + kind + ';';
     const raw = '(Ljava/lang/classfile/constantpool/' + entry + ';)' + result;
     assert.equal(method('AnnotationValue', 'of' + kind, raw).flags, 9);
-    assert.ok(calls('AnnotationValue', 'of' + kind, raw).some(value => value.cp.owner === 'java.lang.classfile.DoppioAnnotations'));
+    assert.ok(calls('AnnotationValue', 'of' + kind, raw).some(value => value.cp.owner === 'jdk.internal.doppio.classfile.DoppioAnnotations'));
     const descriptor = '(' + nominal + ')' + result;
     assert.equal(method('AnnotationValue', 'of' + kind, descriptor).flags, 9);
-    assert.ok(calls('AnnotationValue', 'of' + kind, descriptor).some(value => value.cp.owner === 'java.lang.classfile.constantpool.DoppioConstantPool' && value.cp.name === 'temporaryPool'));
+    assert.ok(calls('AnnotationValue', 'of' + kind, descriptor).some(value => value.cp.owner === 'jdk.internal.doppio.classfile.DoppioConstantPool' && value.cp.name === 'temporaryPool'));
   }
   for (const parameter of ['Ljava/lang/classfile/constantpool/Utf8Entry;', 'Ljava/lang/constant/ClassDesc;'])
     assert.equal(method('AnnotationValue', 'ofClass', '(' + parameter + ')Ljava/lang/classfile/AnnotationValue$OfClass;').flags, 9);
@@ -131,14 +131,13 @@ test('all nine resolvedValue and entry covariance bridges are real javac interfa
     assert.ok(calls(helper, 'constant', '()' + annotationEntry).some(value => value.cp.descriptor === '()' + entryType));
   }
 });
-test('compiler expands only the exact four covariance sources while every normal facade retains release9', () => {
-  const [, narrow, normal] = receipt.operations;
-  const expected = ['java/lang/classfile/instruction/ConstantInstruction.java','java/lang/classfile/instruction/DoppioConstantInstructions.java',
-    'java/lang/classfile/AnnotationValue.java','java/lang/classfile/DoppioAnnotations.java'];
-  assert.deepEqual(narrow.arguments.slice(-4).map(file => path.relative(classlib,file).split(path.sep).join('/')), expected);
-  assert.deepEqual(narrow.arguments.slice(0,7), ['-J-Dfile.encoding=UTF8','-source','9','-target','9','-implicit:none','--patch-module']);
-  assert.deepEqual(normal.arguments.slice(0,4), ['-J-Dfile.encoding=UTF8','--release','9','--patch-module']);
-  assert.ok(narrow.arguments.slice(-4).every(file => !normal.arguments.includes(file)));
+test('compiler emits boxed and String covariance bridges from the same Java 17 source set', () => {
+  const [, shims, facade] = receipt.operations;
+  for (const source of ['java/lang/classfile/instruction/ConstantInstruction.java', 'java/lang/classfile/AnnotationValue.java',
+    'jdk/internal/doppio/classfile/DoppioConstantInstructions.java', 'jdk/internal/doppio/classfile/DoppioAnnotations.java']) {
+    assert.ok(facade.arguments.includes(path.join(classlib, source)));
+    assert.ok(!shims.arguments.includes(path.join(classlib, source)));
+  }
   assert.equal(receipt.inputs.length, receipt.sourceHashes.length);
 });
 test('actual fresh guest executes all224 unchanged native annotation factory/bridge/attribute assertions', () => {

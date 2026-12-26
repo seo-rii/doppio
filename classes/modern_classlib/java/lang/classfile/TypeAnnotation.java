@@ -1,9 +1,10 @@
 package java.lang.classfile;
 
+import jdk.internal.doppio.classfile.DoppioTypeAnnotations;
 import java.util.List;
 
 /** A typed annotation placement, real code-label target and immutable type path. */
-public interface TypeAnnotation {
+public sealed interface TypeAnnotation permits DoppioTypeAnnotations.AnnotationModel {
   enum TargetType {
     CLASS_TYPE_PARAMETER(0x00, 1), METHOD_TYPE_PARAMETER(0x01, 1), CLASS_EXTENDS(0x10, 2),
     CLASS_TYPE_PARAMETER_BOUND(0x11, 2), METHOD_TYPE_PARAMETER_BOUND(0x12, 2), FIELD(0x13, 0),
@@ -25,7 +26,12 @@ public interface TypeAnnotation {
     return DoppioTypeAnnotations.annotation(targetInfo, targetPath, annotation);
   }
 
-  interface TargetInfo {
+  sealed interface TargetInfo permits
+      DoppioTypeAnnotations.SingleIndex, DoppioTypeAnnotations.TypedTarget, TypeAnnotation.CatchTarget,
+      TypeAnnotation.EmptyTarget, TypeAnnotation.FormalParameterTarget, TypeAnnotation.LocalVarTarget,
+      TypeAnnotation.OffsetTarget, TypeAnnotation.SupertypeTarget, TypeAnnotation.ThrowsTarget,
+      TypeAnnotation.TypeArgumentTarget, TypeAnnotation.TypeParameterBoundTarget,
+      TypeAnnotation.TypeParameterTarget {
     int TARGET_CLASS_TYPE_PARAMETER = 0x00, TARGET_METHOD_TYPE_PARAMETER = 0x01, TARGET_CLASS_EXTENDS = 0x10,
       TARGET_CLASS_TYPE_PARAMETER_BOUND = 0x11, TARGET_METHOD_TYPE_PARAMETER_BOUND = 0x12, TARGET_FIELD = 0x13,
       TARGET_METHOD_RETURN = 0x14, TARGET_METHOD_RECEIVER = 0x15, TARGET_METHOD_FORMAL_PARAMETER = 0x16, TARGET_THROWS = 0x17,
@@ -64,24 +70,32 @@ public interface TypeAnnotation {
     static TypeArgumentTarget ofConstructorReferenceTypeArgument(Label target, int index) { return ofTypeArgument(TargetType.CONSTRUCTOR_REFERENCE_TYPE_ARGUMENT, target, index); }
     static TypeArgumentTarget ofMethodReferenceTypeArgument(Label target, int index) { return ofTypeArgument(TargetType.METHOD_REFERENCE_TYPE_ARGUMENT, target, index); }
   }
-  interface TypeParameterTarget extends TargetInfo { int typeParameterIndex(); }
-  interface SupertypeTarget extends TargetInfo { int supertypeIndex(); }
-  interface TypeParameterBoundTarget extends TargetInfo { int typeParameterIndex(); int boundIndex(); }
-  interface EmptyTarget extends TargetInfo { }
-  interface FormalParameterTarget extends TargetInfo { int formalParameterIndex(); }
-  interface ThrowsTarget extends TargetInfo { int throwsTargetIndex(); }
-  interface LocalVarTarget extends TargetInfo { List<LocalVarTargetInfo> table(); }
-  interface LocalVarTargetInfo {
+  sealed interface TypeParameterTarget extends TargetInfo permits
+      DoppioTypeAnnotations.ParameterValue { int typeParameterIndex(); }
+  sealed interface SupertypeTarget extends TargetInfo permits
+      DoppioTypeAnnotations.SupertypeValue { int supertypeIndex(); }
+  sealed interface TypeParameterBoundTarget extends TargetInfo permits
+      DoppioTypeAnnotations.BoundValue { int typeParameterIndex(); int boundIndex(); }
+  sealed interface EmptyTarget extends TargetInfo permits DoppioTypeAnnotations.EmptyValue { }
+  sealed interface FormalParameterTarget extends TargetInfo permits
+      DoppioTypeAnnotations.FormalValue { int formalParameterIndex(); }
+  sealed interface ThrowsTarget extends TargetInfo permits
+      DoppioTypeAnnotations.ThrowsValue { int throwsTargetIndex(); }
+  sealed interface LocalVarTarget extends TargetInfo permits
+      DoppioTypeAnnotations.VariableValue { List<LocalVarTargetInfo> table(); }
+  sealed interface LocalVarTargetInfo permits DoppioTypeAnnotations.LocalValue {
     Label startLabel();
     Label endLabel();
     int index();
     static LocalVarTargetInfo of(Label start, Label end, int index) { return DoppioTypeAnnotations.local(start, end, index); }
   }
-  interface CatchTarget extends TargetInfo { int exceptionTableIndex(); }
-  interface OffsetTarget extends TargetInfo { Label target(); }
-  interface TypeArgumentTarget extends TargetInfo { Label target(); int typeArgumentIndex(); }
+  sealed interface CatchTarget extends TargetInfo permits
+      DoppioTypeAnnotations.CatchValue { int exceptionTableIndex(); }
+  sealed interface OffsetTarget extends TargetInfo permits DoppioTypeAnnotations.OffsetValue { Label target(); }
+  sealed interface TypeArgumentTarget extends TargetInfo permits
+      DoppioTypeAnnotations.ArgumentValue { Label target(); int typeArgumentIndex(); }
 
-  interface TypePathComponent {
+  sealed interface TypePathComponent permits DoppioTypeAnnotations.PathValue {
     enum Kind {
       ARRAY(0), INNER_TYPE(1), WILDCARD(2), TYPE_ARGUMENT(3);
       private final int tag;

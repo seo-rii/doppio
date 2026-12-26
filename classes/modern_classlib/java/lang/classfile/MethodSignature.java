@@ -1,11 +1,12 @@
 package java.lang.classfile;
 
+import jdk.internal.doppio.classfile.DoppioSignatures;
 import java.lang.constant.MethodTypeDesc;
 import java.util.Collections;
 import java.util.List;
 
 /** Generic method/constructor signatures, including bounds and declared thrown types. */
-public interface MethodSignature {
+public sealed interface MethodSignature permits DoppioSignatures.MethodSignatureValue {
   List<Signature.TypeParam> typeParameters();
   List<Signature> arguments();
   Signature result();
