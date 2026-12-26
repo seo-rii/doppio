@@ -39,6 +39,7 @@ for entry in "${entries[@]}"; do
 done
 for required_entry in \
     java/lang/AbstractStringBuilder.class \
+    java/lang/Thread.class \
     java/lang/Runtime.class \
     java/lang/String.class \
     java/lang/StringBuffer.class \

@@ -177,9 +177,12 @@ and `java/util/concurrent/TimeUnit.class` are required outputs because the broad
 and focused compiler smokes depend on their direct modern methods.
 `java/lang/invoke/MethodType.class` is also required to bind C6's parsed
 Constable/descriptor projection. More generally, a test records the complete
-44-class expected packaged-entry set for
-the pinned Java 8 baseline; changing that set requires an intentional
-parsed-overlay review.
+46-class expected packaged-entry set for
+the pinned Java 8 baseline. D2 augments the existing Thread projection
+and adds ExecutorService and Executors. Their real method bodies call
+the builder and per-task executor classes in the guest library. The
+stock setDaemon body remains available through a private synthetic method.
+Changing this inventory requires a parsed-overlay review.
 
 ## Rebuild And Hash Gate
 
@@ -194,12 +197,12 @@ again.
 
 `ci/modern_bootstrap_overlay_smoke.sh` performs two independent forced clean
 generations and compares the final JAR SHA-256 values. It then checks the stored
-artifact hash, exact 44-entry count, canonical class-only names, and required
+artifact hash, exact 46-entry count, canonical class-only names, and required
 `Runtime`, `MethodHandle`, `MethodType`, `MethodHandles`,
-`MethodHandles$Lookup`, `Duration`,
+`MethodHandles$Lookup`, `Duration`, `Thread`, `ExecutorService`, `Executors`,
 `TimeUnit`, `AbstractStringBuilder`, `StringBuilder`, `StringBuffer`, `String`,
 `Pattern`, `Field` and `MethodHandles$Lookup$ClassOption` entries.
-The generator itself compares the complete sorted 44-class set before
+The generator itself compares the complete sorted 46-class set before
 packaging, so an added, removed, or unexpectedly unchanged stock parsed overlay
 requires an intentional contract update. ClassOption is an explicit entry;
 independent metadata tests validate its nested-type/runtime projection.

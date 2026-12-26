@@ -190,11 +190,13 @@ test('parsed actual Constable interface hierarchy preserves defining-loader iden
   }
 });
 
-test('compiler nominal MethodHandle/MethodType projection equals exact runtime bytes in the44-class artifact', () => {
+test('compiler nominal MethodHandle/MethodType projection equals exact runtime bytes in the 46-class artifact', () => {
   const entries = execFileSync('unzip', ['-Z1', artifact], {encoding: 'utf8', timeout: 10000}).trim().split('\n');
-  assert.equal(entries.length, 44);
-  assert.equal(new Set(entries).size, 44);
+  assert.equal(entries.length, 46);
+  assert.equal(new Set(entries).size, 46);
   assert.ok(entries.every(entry => /^[A-Za-z0-9_$/]+\.class$/.test(entry)));
+  for (const item of ['java/lang/Thread', 'java/util/concurrent/ExecutorService', 'java/util/concurrent/Executors'])
+    assert.ok(entries.includes(item + '.class'), item);
   assert.ok(entries.includes('java/lang/invoke/MethodType.class'));
   assert.ok(entries.includes('java/lang/invoke/MethodHandles$Lookup$ClassOption.class'));
   for (const type of ['MethodHandle', 'MethodType']) {
