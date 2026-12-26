@@ -1,0 +1,5 @@
+TRANSFER|to=3|from=2|positions=preserved|bytes=5|closed=read,write|cleanup=true
+WALK|paths=5|depth1=3|glob=2|directory=1|cleanup=true
+ATTRIBUTES|snapshot=6|current=7|regular=true|unknown=UnsupportedOperationException|cleanup=true
+HARDLINK|identity=true|write=shared|afterUnlink=7|cleanup=true
+SYMLINK|relative=true|follow=6|nofollow=link|dangling=true|cleanup=true
