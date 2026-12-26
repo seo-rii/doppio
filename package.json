@@ -181,6 +181,8 @@
     "ci:concurrent-libraries": "node ci/java_concurrent_libraries_test.mjs --browser",
     "ci:reference-lifecycle:test": "node --test --test-concurrency=1 ci/java_reference_lifecycle_contract_test.mjs",
     "ci:reference-lifecycle": "node ci/java_reference_lifecycle_test.mjs --browser",
+    "ci:sequenced-collections:test": "node --test --test-concurrency=1 ci/java_sequenced_collections_contract_test.mjs",
+    "ci:sequenced-collections": "node ci/java_sequenced_collections_test.mjs --browser",
     "ci:partial-multianewarray:test": "node --test ci/partial_multianewarray_regression_test.cjs",
     "ci:java25-main": "node ci/java25_main_test.mjs --browser",
     "ci:java-uncaught-exit": "node ci/java_uncaught_exit_test.mjs --browser",
