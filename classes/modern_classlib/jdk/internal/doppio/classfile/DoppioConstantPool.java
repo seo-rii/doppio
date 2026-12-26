@@ -167,6 +167,7 @@ public final class DoppioConstantPool implements ConstantPoolBuilder {
     return value;
   }
   public <T extends PoolEntry> T entryByIndex(int index, Class<T> type) {
+    if (temporary) throw new UnsupportedOperationException();
     Objects.requireNonNull(type);
     Entry value = rawEntry(index);
     // Check the tag before following a reference. A malformed self-reference
