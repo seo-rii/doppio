@@ -779,6 +779,25 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Check phase D execution and memory contracts
+        timeout-minutes: 5
+        run: node --test --test-concurrency=1 ci/java_execution_memory_contract_test.mjs
+
+      # D1 allows different interleavings and checks effects and identities on each host.
+      - name: Run Java execution and memory compatibility
+        id: java_execution_memory
+        timeout-minutes: 40
+        run: node ci/java_execution_memory_test.mjs --browser
+
+      - name: Upload Java execution and memory ledger
+        if: always() && steps.java_execution_memory.outcome != 'skipped'
+        uses: actions/upload-artifact@v7
+        with:
+          path: build/java-execution-memory-results.json
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Check evolved switch ledger contract
         timeout-minutes: 1
         run: node --test ci/java_pattern_evolution_contract_test.mjs

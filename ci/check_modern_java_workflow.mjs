@@ -56,6 +56,8 @@ const classFileParserUnitCommand = 'node --test --test-concurrency=1 ci/java_cla
 const classFileParserRunnerCommand = 'node ci/java_classfile_parser_test.mjs --browser';
 const classFileSealingUnitCommand = 'node --test --test-concurrency=1 ci/java_classfile_sealing_contract_test.mjs';
 const classFileSealingRunnerCommand = 'node ci/java_classfile_sealing_test.mjs --browser';
+const executionMemoryUnitCommand = 'node --test --test-concurrency=1 ci/java_execution_memory_contract_test.mjs';
+const executionMemoryRunnerCommand = 'node ci/java_execution_memory_test.mjs --browser';
 const partialMultianewarrayUnitCommand = 'node --test ci/partial_multianewarray_regression_test.cjs';
 
 function stripUnquotedComments(text) {
@@ -1214,6 +1216,24 @@ for (const [name, fields] of [
     '  if-no-files-found: error',
     '  retention-days: 7',
   ]],
+  ['Check phase D execution and memory contracts', [
+    'timeout-minutes: 5',
+    `run: ${executionMemoryUnitCommand}`,
+  ]],
+  ['Run Java execution and memory compatibility', [
+    'id: java_execution_memory',
+    'timeout-minutes: 40',
+    `run: ${executionMemoryRunnerCommand}`,
+  ]],
+  ['Upload Java execution and memory ledger', [
+    "if: always() && steps.java_execution_memory.outcome != 'skipped'",
+    'uses: actions/upload-artifact@v7',
+    'with:',
+    '  path: build/java-execution-memory-results.json',
+    '  archive: false',
+    '  if-no-files-found: error',
+    '  retention-days: 7',
+  ]],
   ['Check evolved switch ledger contract', [
     'timeout-minutes: 1',
     'run: node --test ci/java_pattern_evolution_contract_test.mjs',
@@ -1431,6 +1451,9 @@ const runtimeOrder = [
   'Check phase C public class-file sealing contracts',
   'Run Java public class-file sealing compatibility',
   'Upload Java public class-file sealing ledger',
+  'Check phase D execution and memory contracts',
+  'Run Java execution and memory compatibility',
+  'Upload Java execution and memory ledger',
   'Check evolved switch ledger contract',
   'Run evolved enum and sealed switch compatibility',
   'Upload evolved switch compatibility ledger',
@@ -1482,6 +1505,7 @@ for (const [name, commands] of [['user bootstrap', [bootstrapUnitCommand, bootst
   ['public class-file verifier', [classFileVerifierUnitCommand, classFileVerifierRunnerCommand]],
   ['public class-file parser', [classFileParserUnitCommand, classFileParserRunnerCommand]],
   ['public class-file sealing', [classFileSealingUnitCommand, classFileSealingRunnerCommand]],
+  ['execution and memory', [executionMemoryUnitCommand, executionMemoryRunnerCommand]],
   ['partial multidimensional allocation', [partialMultianewarrayUnitCommand]]]) {
   for (const command of commands) if (countLiteral(runtimeJob, `        run: ${command}\n`) !== 1) {
     fail(`Modern Java workflow must execute ${name} command exactly once: ${command}`);

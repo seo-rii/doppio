@@ -96,7 +96,7 @@
   },
   "scripts": {
     "test": "grunt test",
-    "ci:runtime-contracts:test": "node --test ci/heap_allocation_test.cjs ci/unsafe_null_base_test.cjs ci/thread_timer_test.cjs ci/jvm_halt_lifecycle_test.cjs",
+    "ci:runtime-contracts:test": "node --test ci/heap_allocation_test.cjs ci/unsafe_null_base_test.cjs ci/thread_timer_test.cjs ci/thread_dispatch_test.cjs ci/jvm_halt_lifecycle_test.cjs",
     "prepack": "node ./prepack.cjs",
     "install": "node ./install.js",
     "appveyor-test": "grunt --stack test-browser-appveyor",
@@ -173,6 +173,8 @@
     "ci:classfile-parser": "node ci/java_classfile_parser_test.mjs --browser",
     "ci:classfile-sealing:test": "node --test --test-concurrency=1 ci/java_classfile_sealing_contract_test.mjs",
     "ci:classfile-sealing": "node ci/java_classfile_sealing_test.mjs --browser",
+    "ci:execution-memory:test": "node --test --test-concurrency=1 ci/java_execution_memory_contract_test.mjs",
+    "ci:execution-memory": "node ci/java_execution_memory_test.mjs --browser",
     "ci:partial-multianewarray:test": "node --test ci/partial_multianewarray_regression_test.cjs",
     "ci:java25-main": "node ci/java25_main_test.mjs --browser",
     "ci:java-uncaught-exit": "node ci/java_uncaught_exit_test.mjs --browser",
