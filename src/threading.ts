@@ -719,6 +719,8 @@ export class JVMThread implements Thread {
   private jvmThreadObj: JVMTypes.java_lang_Thread;
   private jvm: JVM;
   private sleepCancellation: () => void = null;
+  // The cleaner daemon owns its host registrations until its final exit.
+  public cleanerQueue: {stop(): void} = null;
   private halted: boolean = false;
   private dispatchLimit = maximumDispatches;
   private dispatchSamples = 1;
@@ -1082,6 +1084,10 @@ export class JVMThread implements Thread {
         jvmNewStatus |= JVMTIThreadState.WAITING_WITH_TIMEOUT;
         break;
       case ThreadStatus.TERMINATED:
+        if (this.cleanerQueue) {
+          this.cleanerQueue.stop();
+          this.cleanerQueue = null;
+        }
         // A permit cannot carry over to a reused thread. Halt cancels it
         // separately, including when the thread is already terminated.
         if (!this.halted && this.jvm) this.jvm.getParker().cancel(this);

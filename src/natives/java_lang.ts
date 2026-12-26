@@ -1,3 +1,5 @@
+import CleanerQueue from '../CleanerQueue';
+import hostGlobal from '../global';
 import * as Doppio from '../doppiojvm';
 import JVMThread = Doppio.VM.Threading.JVMThread;
 import ReferenceClassData = Doppio.VM.ClassFile.ReferenceClassData;
@@ -3539,6 +3541,33 @@ export default function (): any {
     'java/lang/ProcessHandle$CurrentProcessHandle': java_lang_ProcessHandle_CurrentProcessHandle,
     'java/lang/ProcessHandle$CurrentProcessInfo': java_lang_ProcessHandle_CurrentProcessInfo,
     'java/lang/ProcessEnvironment': java_lang_ProcessEnvironment,
+    'java/lang/ref/Cleaner$Worker': {
+      'initialize(Ljava/lang/ref/Cleaner;)V': (thread: JVMThread, worker: any, cleaner: object) => {
+        if (typeof hostGlobal.FinalizationRegistry !== 'function') {
+          thread.throwNewException('Ljava/lang/UnsupportedOperationException;', 'Host cannot register cleanup actions');
+          return;
+        }
+        worker.$cleanup = new CleanerQueue<object>(cleaner, hostGlobal.FinalizationRegistry);
+      },
+      'track(Ljava/lang/Object;Ljava/lang/ref/Cleaner$Cleanable;)V':
+          (thread: JVMThread, worker: any, owner: object, ticket: object) => {
+        worker.$cleanup.track(owner, ticket);
+      },
+      'retire(Ljava/lang/ref/Cleaner$Cleanable;)V': (thread: JVMThread, worker: any, ticket: object) => {
+        worker.$cleanup.retire(ticket);
+      },
+      'take()Ljava/lang/ref/Cleaner$Cleanable;': (thread: JVMThread, worker: any) => {
+        const queue: CleanerQueue<JVMTypes.java_lang_Object> = worker.$cleanup;
+        thread.cleanerQueue = queue;
+        const ticket = queue.poll();
+        if (ticket !== undefined) return ticket;
+        thread.setStatus(ThreadStatus.ASYNC_WAITING);
+        queue.suspend(next => {
+          if (thread.cleanerQueue === queue && !thread.getThreadPool().isHalted() &&
+              thread.getStatus() === ThreadStatus.ASYNC_WAITING) thread.asyncReturn(next);
+        });
+      }
+    },
     'java/lang/reflect/Array': java_lang_reflect_Array,
     'java/lang/reflect/Executable': java_lang_reflect_Executable,
     'java/lang/reflect/Field': java_lang_reflect_Field,
