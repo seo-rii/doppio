@@ -45,7 +45,7 @@ final class DoppioSegment implements MemorySegment {
     if (region.array != that.region.array) return Optional.empty();
     long from = Math.max(address(), that.address());
     long to = Math.min(address() + length, that.address() + that.length);
-    if (from >= to) return Optional.empty();
+    if (address() >= that.address() + that.length || that.address() >= address() + length) return Optional.empty();
     return Optional.of(asSlice(from - address(), to - from));
   }
 

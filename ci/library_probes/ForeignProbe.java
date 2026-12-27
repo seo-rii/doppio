@@ -94,7 +94,8 @@ public final class ForeignProbe {
     check(!s.equals(MemorySegment.ofArray(data.clone())));
     check(s.asOverlappingSlice(MemorySegment.ofArray(data.clone())).isEmpty());
     check(s.asSlice(4).asOverlappingSlice(again.asSlice(0, 8)).orElseThrow().byteSize() == 4);
-    check(s.asSlice(4, 0).asOverlappingSlice(again).isEmpty());
+    check(s.asSlice(4, 0).asOverlappingSlice(again).orElseThrow().byteSize() == 0);
+    check(s.asSlice(0, 0).asOverlappingSlice(again).isEmpty());
     check(s.asSlice(0, JAVA_INT).byteSize() == 4);
     check(s.asSlice(8, 8, 4).byteSize() == 8);
     fails(IllegalArgumentException.class, () -> s.asSlice(4, 4, 8));
