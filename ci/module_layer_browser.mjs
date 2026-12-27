@@ -17,7 +17,7 @@ const releases = [21, 25];
 validateToolchains(toolchains, JSON.parse(lock), hash(lock), releases);
 
 const revision = () => execFileSync('git', ['rev-parse', 'HEAD'], {encoding: 'utf8'}).trim();
-const sources = () => Object.fromEntries(['src', 'binding'].map(name =>
+const sources = () => Object.fromEntries(['src', 'binding', 'dynamic'].map(name =>
   [name, browserInputInventory(path.join(fixtures, name))]));
 const ledger = {
   commit: revision(), runtime: runtimeSnapshot(root, runner), sources: sources(),
@@ -35,6 +35,7 @@ const qualified = [
   'DENIED|probe.observer|public=reflection,lookup|private=reflection,lookup'
 ].join('\n') + '\n';
 const binding = 'MODULES|transitive|service-only|cache|reload|uses|direct-denied|field-denied|1\n';
+const dynamic = 'MODULES|dynamic|caller|reflection|lookup|direct|delegated|unnamed|uses\n';
 console.log(output);
 save();
 
@@ -72,6 +73,11 @@ try {
     // Permit the forbidden symbolic reference at compile time only.
     await build('javac', [...javac, '--module-source-path', path.join(fixtures, 'binding'),
       '--add-exports', 'test.api/test.hidden=test.client', '-d', 'binding', '--module', modules.join(',')]);
+    // These javac-only grants let us test a symbolic reference once both
+    // edges have been established by the guest modules at run time.
+    await build('javac', [...javac, '--module-source-path', path.join(fixtures, 'dynamic'),
+      '--add-reads', 'live.app=live.library', '--add-exports', 'live.library/live.hidden=live.app',
+      '-d', 'dynamic', '--module', 'live.api,live.library,live.app']);
     fs.mkdirSync(path.join(cwd, 'jars'));
     for (const module of modules) {
       await build('jar', ['--create', '--file', 'jars/' + module + '.jar', '-C', 'binding/' + module, '.']);
@@ -80,7 +86,8 @@ try {
     for (const [format, moduleName, mainClass, args, expected] of [
       ['mods', 'probe.app', 'probe.app.Main', [], qualified],
       ['binding', 'test.client', 'test.client.Main', ['-version'], binding],
-      ['jars', 'test.client', 'test.client.Main', ['-version'], binding]
+      ['jars', 'test.client', 'test.client.Main', ['-version'], binding],
+      ['dynamic', 'live.app', 'live.app.Main', [], dynamic]
     ]) {
       const classesPath = path.join(cwd, format);
       const input = browserInputInventory(classesPath);
@@ -112,7 +119,7 @@ try {
     }
   }
   ledger.browserIntegrity = browser.verifyIntegrity();
-  assert.equal(ledger.rows.length, 18);
+  assert.equal(ledger.rows.length, 24);
   assert.equal(revision(), ledger.commit);
   assert.deepEqual(sources(), ledger.sources);
   assert.deepEqual(runtimeSnapshot(root, runner), ledger.runtime);
