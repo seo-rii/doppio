@@ -66,6 +66,10 @@ public enum AccessFlag {
       case MANDATED:
         return release == 8 ? Collections.singleton(Location.METHOD_PARAMETER) : Collections.emptySet();
       case SYNTHETIC:
+        if (ClassFileFormatVersion.latest() == ClassFileFormatVersion.RELEASE_21 && release < 7) {
+          return Collections.emptySet();
+        }
+        // fall through
       case ENUM:
       case ANNOTATION:
       case BRIDGE:
@@ -83,6 +87,11 @@ public enum AccessFlag {
   }
 
   public static Set<AccessFlag> maskToAccessFlags(int mask, Location location) {
+    // JDK 21 accepts ACC_STRICT in this legacy overload even though its
+    // locations() excludes methods for formats newer than Java 16.
+    if (location == Location.METHOD && ClassFileFormatVersion.latest() == ClassFileFormatVersion.RELEASE_21) {
+      return maskToAccessFlags(mask, location, ClassFileFormatVersion.RELEASE_16);
+    }
     return maskToAccessFlags(mask, location, ClassFileFormatVersion.latest());
   }
 

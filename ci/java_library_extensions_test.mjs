@@ -29,6 +29,20 @@ const drivers = {
     ],
     byRelease:{21:'ALIGN|heap=8|invalid=rejected',25:'ALIGN|heap=1|invalid=rejected'}
   },
+  ClassFormatHistory: {
+    phase:'C7',
+    profile:true,
+    source:'d787ea19bc00b27f0eb587a79f3998fbb141eb78a0799de588b495eaadeda4b6',
+    trees:{
+      21:'13731a485f0ffa398e9291b1f00f99ce4ca744752ddc220354d76a27ffde6580',
+      25:'db7e69e402ccaa9f7d42af5dd5a7fefb35853f71c886e88240efca72a421102d'
+    },
+    output:['HISTORY|major=checked|bounds=4|immutable=true|strict=checked'],
+    byRelease:{
+      21:'FLAGS|release=21|entries=506|locations=2078303831|masks=-266254686',
+      25:'FLAGS|release=25|entries=598|locations=1168831095|masks=539181602'
+    }
+  },
   StageRecovery: {
     phase:'D3',
     source:'b20b556d15bc23eb4c0ec4d0d1e73f3ba3d8c2ade81e7b79ce4a4238ce3476fa',
