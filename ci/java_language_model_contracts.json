@@ -1,0 +1,40 @@
+{
+  "LanguageModel": {
+    "source": "60cdbee5f504f27a9a851b64d952110c61c549727327fae5be1cf43a00f536c8",
+    "trees": {
+      "21": "2c84d0ed5626f9d4c8f2017c7afc36ec6ffa0f5240aecab11871e788b6d3dea4",
+      "25": "591d192f332f8d76010f3e924f77a9d64568868cf074fe9c661393a7d037ed1e"
+    },
+    "output": {
+      "21": [
+        "SOURCE|latest=RELEASE_21|converted=16|qualified=true",
+        "KINDS|elements=21|types=22|modifiers=14|fingerprint=600432753",
+        "DIRECTIVES|kinds=5|error=Unknown directive: dependency",
+        "ELEMENTS|filters=5|record=true|binding=true|unknown=true",
+        "SCAN|order=[MODULE, RECORD, TYPE_PARAMETER, RECORD_COMPONENT, BINDING_VARIABLE]",
+        "VISITORS|module=true|type=true|value=true|origin=true"
+      ],
+      "25": [
+        "SOURCE|latest=RELEASE_25|converted=20|qualified=true",
+        "KINDS|elements=21|types=22|modifiers=14|fingerprint=600432753",
+        "DIRECTIVES|kinds=5|error=Unknown directive: dependency",
+        "ELEMENTS|filters=5|record=true|binding=true|unknown=true",
+        "SCAN|order=[MODULE, RECORD, TYPE_PARAMETER, RECORD_COMPONENT, BINDING_VARIABLE]",
+        "VISITORS|module=true|type=true|value=true|origin=true"
+      ]
+    }
+  },
+  "ModelUtilities": {
+    "source": "75e6b24c54b6a25a084cd1ffad60b85477a019f31da6ea8ed740e9d580d08d52",
+    "trees": {
+      "25": "1269bb897f81f6204385d8d9606c765ec24f9e72c4212add6d1d6470dc539146"
+    },
+    "output": {
+      "25": [
+        "MODULES|missing=true|sets=3",
+        "DEFAULTS|unnamed=true|comments=[END_OF_LINE, TRADITIONAL]",
+        "LIMITS|invalid=1|unsupported=3"
+      ]
+    }
+  }
+}

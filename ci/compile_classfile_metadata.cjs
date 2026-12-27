@@ -7,7 +7,11 @@ const path = require('node:path');
 
 const special = new Set(['java/lang/System$Logger.java', 'java/lang/System$DoppioLogger.java',
   'sun/invoke/util/VerifyAccess.java']);
-const supportEntries = ['java/lang/Thread.class', 'java/lang/ThreadLocal.class', 'java/util/ServiceLoader.class',
+const supportEntries = [
+  // Compile the model replacements against unchanged Java 8 language-model
+  // interfaces and their compiler API dependencies. Only source outputs ship.
+  'javax/lang/model/', 'javax/annotation/processing/', 'javax/tools/',
+  'java/lang/Thread.class', 'java/lang/ThreadLocal.class', 'java/util/ServiceLoader.class',
   'java/util/HashMap.class', 'java/util/HashMap$Node.class', 'java/util/HashMap$TreeNode.class',
   'java/util/LinkedHashMap.class', 'java/util/LinkedHashMap$Entry.class',
   ...['Streams', 'Streams$ConcatSpliterator', 'Streams$ConcatSpliterator$OfPrimitive',
