@@ -1,0 +1,53 @@
+{
+  "BootstrapFactories": {
+    "source": "1a70df6d9a3a6db0543ac60255ad073738243fa97e63e524d67d51bf40341465",
+    "trees": {
+      "21": "5b3b6f9ad1e42ff66002c02538c41146bc5562bbed27f31bb1f072fd3f137bf5",
+      "25": "8b70b6f284e6fa2b306201b22ea04ba6541c9708a037bc130f934ecc2bb34c62"
+    },
+    "output": {
+      "21": [
+        "CONSTANTS|primitive=true|enum=true|static=true|nonfinal=rejected",
+        "HANDLES|returnAdapted=true|cast=true|varHandles=3",
+        "CONCAT|typed=true|recipe=true|constants=captured|invalid=2",
+        "COMPONENTS|equals=true|hash=true|text=true"
+      ],
+      "25": [
+        "CONSTANTS|primitive=true|enum=true|static=true|nonfinal=rejected",
+        "HANDLES|returnAdapted=true|cast=true|varHandles=3",
+        "CONCAT|typed=true|recipe=true|constants=captured|invalid=2",
+        "COMPONENTS|equals=true|hash=true|text=true"
+      ]
+    }
+  },
+  "ExactConversions": {
+    "source": "0c8401fdfe853dac5c42dba1935396757d5eb45e7fef25ea04b39caadeab413a",
+    "trees": {
+      "25": "07792557f2094c9b1a6e9b0fe32b27d858fc6639017102eb4e87634991deef68"
+    },
+    "output": {
+      "25": [
+        "CONVERSIONS|checks=451|bits=361180447"
+      ]
+    }
+  },
+  "LibraryValues": {
+    "source": "6b6f624a2bcca5ec259aabc620488dfffa73c1eb110d4b6d27d509ff9b26abe2",
+    "trees": {
+      "21": "f0e8d0712bd20a16e9cf0a82691c8905fe8cae369f63f560a11e67274c8e6feb",
+      "25": "508e179d57e0cd8c223f824a89aa88d6dd4ca5b0511e69bc7df6ec3f1998dd31"
+    },
+    "output": {
+      "21": [
+        "CRC32C|vector=e3069283|direct=true|readonly=true|bounds=true",
+        "POLICY|mask=212733102|endpoints=copy|annotation=true",
+        "PROVIDERS|bundleName=true|missing=true|forwarding=true|flush=true"
+      ],
+      "25": [
+        "CRC32C|vector=e3069283|direct=true|readonly=true|bounds=true",
+        "POLICY|mask=212733102|endpoints=copy|annotation=true",
+        "PROVIDERS|bundleName=true|missing=true|forwarding=true|flush=true"
+      ]
+    }
+  }
+}

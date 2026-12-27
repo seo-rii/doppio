@@ -8,6 +8,7 @@ const path = require('node:path');
 const special = new Set(['java/lang/System$Logger.java', 'java/lang/System$DoppioLogger.java',
   'sun/invoke/util/VerifyAccess.java']);
 const supportEntries = [
+  'javax/naming/NamingException.class', 'javax/naming/Name.class',
   'java/sql/Connection.class', 'java/sql/SQLException.class', 'java/sql/SQLType.class',
   'java/sql/Wrapper.class', 'javax/sql/PooledConnection.class', 'javax/sql/XAConnection.class',
   // Compile the model replacements against unchanged Java 8 language-model
