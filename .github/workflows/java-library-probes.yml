@@ -90,6 +90,20 @@ jobs:
           node ci/io_path_contracts.mjs
           test -s build/io-path-*/results.json
 
+      - name: Check language model types, visitors and source versions
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 25
+        run: |
+          node ci/java_language_model_test.mjs
+          test -s build/java-language-model-results.json
+
+      - name: Check JDBC defaults, builders, Unix address values and HTTP exceptions
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node ci/jdbc_values.mjs
+          test -s build/jdbc-values-*/results.json
+
       # Reuse one runtime and retain independent failures without hiding them.
       - name: Check weak reference registration and mapping ownership
         if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
@@ -236,6 +250,8 @@ jobs:
             build/java-core-library-results.json
             build/file-coherence-*/results.json
             build/io-path-*/results.json
+            build/java-language-model-results.json
+            build/jdbc-values-*/results.json
             build/java-reference-collection-results.json
             build/java-soft-reference-results.json
             build/java-library-extensions-results.json

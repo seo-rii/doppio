@@ -1,0 +1,83 @@
+# Java SE declarations in the bootstrap image
+
+The release CLI now checks every exported type and member view in the
+[locked Java 21 and 25 API census](../ci/java_se_api_census.lock.json)
+against the classes that Doppio supplies. The check covers 22 Java SE
+modules. Its denominator excludes preview and non-SE exports. The larger
+[phase A inventory](phase-a-inventory.md) also contains language, VM and
+supplementary contracts.
+
+## Reproduce the comparison
+
+Build the release CLI and prepare the locked JDKs as in the
+[library workflow](../.github/workflows/java-library-probes.yml). Then run
+
+```sh
+node --test ci/java_se_linkage_test.mjs
+node --no-deprecation --max-old-space-size=4608 ci/java_se_linkage.mjs
+```
+
+The checker verifies the census digest and owner projection. A second
+compiler pass resolves binary names, the erased descriptor on the original
+declaration and the enclosing instance on non-static member constructors.
+Each identity must match exactly once. For each release, the checker opens
+the configured bootstrap archives in loader order, applies the corresponding
+Unicode and class transformations, reads class metadata and walks parent
+and interface declarations. The probe uses the CLI image directly. It
+does not instantiate a test double for the library.
+
+Each run writes module and release totals, the Git revision and the image
+digest to `build/java-se-linkage/results.json`. The adjacent
+`jdk21.jsonl.gz` and `jdk25.jsonl.gz` files retain all results. For example,
+to inspect missing types in the Java 25 image, run
+
+```sh
+gzip -dc build/java-se-linkage/jdk25.jsonl.gz |
+  jq -r 'select(.group == "types" and .state == "missing-type") | .binary'
+```
+
+Review changes per identity against a previous artifact before accepting
+a new [baseline](../ci/java_se_linkage.lock.json). The digest covers each
+unresolved ID, descriptor and reason. An improvement elsewhere cannot hide
+a new gap even when totals stay equal. After review, rerun with
+`--write-baseline` and commit the updated lock with the implementation.
+The normal CI run only reads this lock.
+
+## Reading the results
+
+- `types` counts types once. `declared` and `inherited` partition member
+  views by the declaring owner in the reference JDK. A missing class can
+  therefore account for many unresolved member views.
+- `shape-present` means the class kind or the erased member descriptor
+  and selected access flags passed a declaration search. The check does
+  not run bytecode, model every JVM resolution rule, verify generic
+  signatures, compare exception lists or constant values, or prove host
+  behavior. Call-site emulation without a declaration can also appear as a
+  gap. Host-generated classes and VM intrinsics need separate checks.
+- The shared image contains some APIs from later releases. The check asks
+  which required declarations are available for each release. It does not
+  reject every extra declaration. A green job can still have outstanding
+  gaps. No product certification or complete Java SE verdict follows.
+
+## Behavioral coverage
+
+The [extension probes](../ci/java_library_extensions_test.mjs) run the
+same class files on the pinned native JVM, Node and Chromium. They check
+array range errors, null and NaN ordering, unsigned comparisons, reference
+identity, atomic witnesses, overlapping absolute buffer transfers, marks,
+read-only views, alignment, future subclass dispatch and cancellation.
+The retained atomic implementation uses stronger volatile and CAS operations
+for weaker modes. The probes do not establish every permitted memory-model
+execution. Buffer-to-buffer transfers snapshot source elements before
+overlapping writes, which costs memory proportional to the transfer length.
+
+Use `-Ddoppio.java.release=21` for the older heap-buffer alignment and
+class-file version profile. The default is 25. Unicode data selection
+uses the separate `-Ddoppio.unicode.release=21` property. Neither option
+selects a different host JDK at runtime.
+
+Additional checks exercise Unicode block and script tables, character
+names, text and arithmetic, [file coherence](file-coherence.md), stream
+and path operations, and [module services](service-loader-profile.md).
+The workflow retains independent reports so a browser limitation or
+a failed probe remains visible.

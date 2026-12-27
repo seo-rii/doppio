@@ -54,6 +54,19 @@ visible rather than being silently skipped to advance the table.
 
 ## Current evidence
 
+The [bootstrap declaration comparison](java-se-linkage.md) now checks each
+exported API view on both Java 21 and Java 25. Its [reviewed baseline](../ci/java_se_linkage.lock.json)
+tracks the remaining gaps by release. The library workflow retains the
+underlying identities and each independent host comparison.
+
+The expanded [extension tests](../ci/java_library_extensions_test.mjs)
+now cover five drivers, 30 execution cells and 102 outcome lines. The
+core library adds 27 cells and 129 outcomes. Module checks now include
+child layer creation and 54 executions. See the [module profile](service-loader-profile.md)
+and [file host limitations](file-coherence.md) for the host boundaries.
+
+## Earlier evidence
+
 The follow-up to `2e2b4b529` extends the original profiles. D3 and E1
 share a [separate runner](../ci/java_library_extensions_test.mjs) with
 12 execution cells and 48 outcomes. The D4 soft-reference experiment
