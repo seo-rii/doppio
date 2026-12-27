@@ -1,0 +1,3 @@
+# Archive service declaration
+ legacy.plugin.Greeting  # same provider
+legacy.plugin.Greeting

@@ -17,7 +17,7 @@ const releases = [21, 25];
 validateToolchains(toolchains, JSON.parse(lock), hash(lock), releases);
 
 const revision = () => execFileSync('git', ['rev-parse', 'HEAD'], {encoding: 'utf8'}).trim();
-const sources = () => Object.fromEntries(['src', 'binding', 'dynamic'].map(name =>
+const sources = () => Object.fromEntries(['src', 'binding', 'dynamic', 'automatic'].map(name =>
   [name, browserInputInventory(path.join(fixtures, name))]));
 const ledger = {
   commit: revision(), runtime: runtimeSnapshot(root, runner), sources: sources(),
@@ -36,6 +36,8 @@ const qualified = [
 ].join('\n') + '\n';
 const binding = 'MODULES|transitive|service-only|cache|reload|uses|direct-denied|field-denied|1\n';
 const dynamic = 'MODULES|dynamic|caller|reflection|lookup|direct|delegated|unnamed|uses\n';
+const automatic = 'MODULES|automatic|filename|manifest|reads|opens|constructor|service\n';
+const automaticRoot = 'MODULES|automatic-root|service|manifest-main\n';
 console.log(output);
 save();
 
@@ -83,11 +85,27 @@ try {
       await build('jar', ['--create', '--file', 'jars/' + module + '.jar', '-C', 'binding/' + module, '.']);
     }
 
+    // No module-info is added to either legacy JAR. Test both a filename
+    // with a version and a folded Automatic-Module-Name manifest entry.
+    const file = name => path.join(fixtures, 'automatic', name);
+    fs.mkdirSync(path.join(cwd, 'automatic'));
+    await build('javac', [...javac, '-d', 'legacy', file('library/legacy/spi/Greeter.java'),
+      file('library/legacy/spi/Run.java'), file('provider/legacy/plugin/Greeting.java')]);
+    await build('jar', ['--create', '--file', 'automatic/legacy-contract-1.2.jar',
+      '--main-class', 'legacy.spi.Run', '-C', 'legacy', 'legacy/spi']);
+    await build('jar', ['--create', '--file', 'automatic/renamed.jar',
+      '--manifest', file('resources/MANIFEST.MF'), '-C', 'legacy', 'legacy/plugin',
+      '-C', file('resources'), 'META-INF/services']);
+    await build('javac', [...javac, '--module-path', 'automatic', '-d', 'automatic/legacy.client',
+      file('client/module-info.java'), file('client/legacy/app/Main.java')]);
+
     for (const [format, moduleName, mainClass, args, expected] of [
       ['mods', 'probe.app', 'probe.app.Main', [], qualified],
       ['binding', 'test.client', 'test.client.Main', ['-version'], binding],
       ['jars', 'test.client', 'test.client.Main', ['-version'], binding],
-      ['dynamic', 'live.app', 'live.app.Main', [], dynamic]
+      ['dynamic', 'live.app', 'live.app.Main', [], dynamic],
+      ['automatic', 'legacy.client', 'legacy.app.Main', [], automatic],
+      ['automatic', 'legacy.contract', 'legacy.spi.Run', [], automaticRoot]
     ]) {
       const classesPath = path.join(cwd, format);
       const input = browserInputInventory(classesPath);
@@ -99,7 +117,7 @@ try {
           await runCommand(host === 'native' ? path.join(home, 'bin/java') : process.execPath,
             [...(host === 'native' ? ['-XX:-UsePerfData', '-Xverify:all'] : ['--no-deprecation', runner]),
               ...launch], {cwd, timeoutMs});
-        ledger.rows.push({release, host, format, input, result});
+        ledger.rows.push({release, host, format, moduleName, mainClass, input, result});
         save();
         console.log(release, format, host, result.status, result.exitCode);
         successful(result);
@@ -119,7 +137,7 @@ try {
     }
   }
   ledger.browserIntegrity = browser.verifyIntegrity();
-  assert.equal(ledger.rows.length, 24);
+  assert.equal(ledger.rows.length, 36);
   assert.equal(revision(), ledger.commit);
   assert.deepEqual(sources(), ledger.sources);
   assert.deepEqual(runtimeSnapshot(root, runner), ledger.runtime);

@@ -57,4 +57,32 @@ for (const release of [21, 25]) {
     }
     compare(['--module-path', 'jars', '-m', 'test.client'], 1);
   });
+
+  test('JDK ' + release + ' automatic module main class and invalid derived name', t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'doppio-automatic-'));
+    t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+    const home = toolchains.find(entry => entry.feature === release).home;
+    const tool = (name, args, status) => run(path.join(home, 'bin', name), args, dir, status);
+    const guest = (args, status) => run(process.execPath, ['--no-deprecation', runner, ...args], dir, status);
+    const file = name => path.join(fixtures, 'automatic', name);
+    tool('javac', ['--release', String(release), '-proc:none', '-d', 'legacy',
+      file('library/legacy/spi/Greeter.java'), file('library/legacy/spi/Run.java'),
+      file('provider/legacy/plugin/Greeting.java')]);
+    tool('jar', ['--create', '--file', 'legacy-contract-1.2.jar', '--main-class', 'legacy.spi.Run',
+      '-C', 'legacy', '.', '-C', file('resources'), 'META-INF/services']);
+    const launch = ['--module-path', 'legacy-contract-1.2.jar', '-m', 'legacy.contract'];
+    const oracle = tool('java', ['-Xverify:all', ...launch]);
+    assert.equal(oracle.stdout, 'MODULES|automatic-root|service|manifest-main\n');
+    const actual = guest(launch);
+    assert.equal(actual.stdout, oracle.stdout);
+    assert.equal(actual.stderr, '');
+
+    // A digit-leading component is not a Java identifier. A dash followed
+    // by a version would instead have been removed before name derivation.
+    fs.copyFileSync(path.join(dir, 'legacy-contract-1.2.jar'), path.join(dir, 'legacy-3-lib.jar'));
+    const invalid = ['--module-path', 'legacy-3-lib.jar', '-m', 'legacy.contract'];
+    const rejected = tool('java', invalid, 1);
+    assert.match(rejected.stdout + rejected.stderr, /Invalid module name|not a Java identifier/);
+    assert.match(guest(invalid, 1).stderr, /Invalid automatic module name: legacy\.3\.lib/);
+  });
 }
