@@ -1,3 +1,4 @@
+import {referenceHandler} from '../ReferenceProcessing';
 import {ProcessHost, stopChildProcesses} from '../ProcessHost';
 import {namedModule, moduleClass, moduleMethods, layerMethods, serviceMethods, providerMethods} from '../ModuleRuntime';
 import {moduleGraph, moduleAccess} from '../ModuleGraph';
@@ -3542,6 +3543,7 @@ export default function (): any {
     'java/lang/ProcessHandle$CurrentProcessHandle': java_lang_ProcessHandle_CurrentProcessHandle,
     'java/lang/ProcessHandle$CurrentProcessInfo': java_lang_ProcessHandle_CurrentProcessInfo,
     'java/lang/ProcessEnvironment': java_lang_ProcessEnvironment,
+    'java/lang/ref/DoppioReferenceHandler': referenceHandler,
     'java/lang/ref/Cleaner$Worker': {
       'initialize(Ljava/lang/ref/Cleaner;Ljava/lang/Thread;)V':
           (thread: JVMThread, worker: any, cleaner: object, daemon: JVMTypes.java_lang_Thread) => {

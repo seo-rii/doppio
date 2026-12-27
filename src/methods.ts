@@ -1,3 +1,4 @@
+import {constructReference, reachabilityFence} from './ReferenceProcessing';
 import {Flags, descriptor2typestr, forwardResult, initString, reescapeJVMName, getTypes} from './util';
 import * as util from './util';
 import ByteStream from './ByteStream';
@@ -229,8 +230,17 @@ var trapped_methods: { [clsName: string]: { [methodName: string]: Function } } =
     }
   },
   'java/lang/ref/Reference': {
-    // NOP, because we don't do our own GC and also this starts a thread?!?!?!
-    '<clinit>()V': function (thread: JVMThread): void { }
+    // The retained SDK handler expects its VM's intrusive pending list.
+    // Host registrations use the lazy DoppioReferenceHandler instead.
+    '<clinit>()V': function (thread: JVMThread): void { },
+    'reachabilityFence(Ljava/lang/Object;)V': reachabilityFence
+  },
+  'java/lang/ref/WeakReference': {
+    '<init>(Ljava/lang/Object;)V': constructReference,
+    '<init>(Ljava/lang/Object;Ljava/lang/ref/ReferenceQueue;)V': constructReference
+  },
+  'java/lang/ref/PhantomReference': {
+    '<init>(Ljava/lang/Object;Ljava/lang/ref/ReferenceQueue;)V': constructReference
   },
   'java/lang/System': {
     'loadLibrary(Ljava/lang/String;)V': function (thread: JVMThread, libName: JVMTypes.java_lang_String): void {
