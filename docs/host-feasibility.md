@@ -220,7 +220,9 @@ reach unconditionally exported classes without changing the read graph.
 [Service discovery](../src/ModuleServices.ts) respects the requested
 class loader and its parents. Loader-based discovery processes named
 providers before the class path, filters duplicate declarations and
-preserves the distinction between reload and cached iteration. Layer
+preserves the distinction between reload and cached iteration.
+`findFirst()` uses the same cache and returns an empty optional when
+no provider is visible. Lazy `ServiceLoader.stream()` is still open. Layer
 lookup stays within the resolved modules. Run
 `node --test ci/module_layer_test.cjs` for the compiler, class-path and
 runtime controls. User-defined layers, full module descriptors and a
