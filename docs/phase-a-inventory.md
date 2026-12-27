@@ -91,6 +91,30 @@ changed API/prose/dependency units are in
 the pinned source index. Every executable seed requirement resolves to one of
 the full source units, without claiming that the slice covers the whole unit.
 
+## Reconciling the planning packages
+
+Run `yarn ci:phase-a:inventory` with the pinned inputs. In the resulting
+`build/phase-a-inventory.json`, inspect `packageReview.releases`. Each
+edition has a breakdown by roadmap ID and Java SE module. The
+[review](../ci/phase_a_package_review.mjs) checks all 23 roadmap IDs
+and keeps excluded records grouped by reason.
+
+| Release | JLS and JVMS | Module contracts | Public types | Member views | Supplementary | Distinct source obligations | Owner assignments |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 21 | 1,029 | 382 | 4,017 | 164,164 | 1,922 | 171,514 | 171,569 |
+| 25 | 1,035 | 383 | 4,284 | 170,603 | 1,972 | 178,277 | 178,343 |
+
+Each applicable source ID counts once within its edition and family.
+A shared obligation contributes one assignment to each owner. The totals
+include inherited member views. The two supplementary rows assigned to
+TOOL-001 per release do not add hosted JDK compilers to the workload.
+JVM-004 and JVM-005 have no directly assigned rows in either edition.
+Their execution requirements remain open.
+
+All of these whole-source assessments are pending. Use the smaller
+execution ledgers for the tested behaviors. Adding their passing cases
+to this table would mix different units and overstate coverage.
+
 ## Execution evidence
 
 The [executable seed manifest](../ci/java_compatibility_manifest.json) remains

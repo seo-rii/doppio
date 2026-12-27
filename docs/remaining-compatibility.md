@@ -79,6 +79,12 @@ Each receipt names its own implementation. Selected tests may progress
 while complete package contracts remain open. Outstanding D/F dependencies
 continue to block the whole-workload exit.
 
+The [package review](phase-a-inventory.md#reconciling-the-planning-packages)
+accounts for 171,514 applicable source obligations on Java 21 and 178,277
+on Java 25. It distinguishes shared owners, excluded rows and packages
+with no assigned rows. No full contract has been inferred from a passing
+probe.
+
 ## Starting evidence
 
 The selected C7d1–C7d5 worklist is closed at implementation
