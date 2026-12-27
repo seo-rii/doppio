@@ -3,6 +3,10 @@ import {ClassLoader} from './ClassLoader';
 import {IClasspathItem} from './classpath';
 import * as JVMTypes from '../includes/JVMTypes';
 
+// A named module or the defining loader of a particular unnamed module.
+// A null target in permits() denotes an unqualified export/open only.
+export type ModuleTarget = RuntimeModule | ClassLoader;
+
 /** A descriptor from an explicit module, or the bootstrap root for the
  * retained, pre-JPMS runtime image. Loader identity is part of ownership. */
 export class RuntimeModule {
@@ -19,16 +23,39 @@ export class RuntimeModule {
   public open = false;
   public version: string = null;
 
+  // Runtime mutations must not affect the descriptor, resolution or the
+  // readability closure. Do not pin other class loaders through added edges.
+  public extraReads = new WeakSet<ModuleTarget>();
+  public extraUses = new WeakSet<ClassData>();
+  private extraExports = new Map<string, WeakSet<ModuleTarget>>();
+  private extraOpens = new Map<string, WeakSet<ModuleTarget>>();
+
   constructor(public name: string, public source: IClasspathItem, public loader: ClassLoader) {
     this.reads.add(this);
   }
 
-  public permits(pkg: string, target: RuntimeModule, deep = false): boolean {
+  public canRead(target: ModuleTarget): boolean {
+    return target instanceof RuntimeModule && this.reads.has(target) || this.extraReads.has(target);
+  }
+
+  public canUse(service: ClassData): boolean {
+    return this.uses.has(service.getExternalName()) || this.extraUses.has(service);
+  }
+
+  public grant(pkg: string, target: ModuleTarget, deep: boolean): void {
+    const edges = deep ? this.extraOpens : this.extraExports;
+    if (!edges.has(pkg)) edges.set(pkg, new WeakSet<ModuleTarget>());
+    edges.get(pkg).add(target);
+  }
+
+  public permits(pkg: string, target: ModuleTarget, deep = false): boolean {
     if (!this.packages.has(pkg)) return false;
     if (this === target || this.open) return true;
-    const matches = (targets: Set<string>) =>
-      targets !== undefined && (!targets.size || target !== null && targets.has(target.name));
-    return matches(this.opens.get(pkg)) || (!deep && matches(this.exports.get(pkg)));
+    const matches = (targets: Set<string>, added: WeakSet<ModuleTarget>) =>
+      (targets !== undefined && (!targets.size || target instanceof RuntimeModule && targets.has(target.name))) ||
+      (target !== null && added !== undefined && added.has(target));
+    return matches(this.opens.get(pkg), this.extraOpens.get(pkg)) ||
+      (!deep && matches(this.exports.get(pkg), this.extraExports.get(pkg)));
   }
 }
 
@@ -88,6 +115,6 @@ export function moduleAccess(caller: ClassData, target: ClassData, deep = false,
   if (!deep && !reflection && caller === graph.loader.bootstrap.getLoadedClass('Ljava/lang/Object;')) {
     return !to || to.permits(target.getPackageName(), null);
   }
-  if (!reflection && from && !from.reads.has(to)) return false;
-  return !to || to.permits(target.getPackageName(), from, deep);
+  if (!reflection && from && !from.canRead(to || target.getLoader())) return false;
+  return !to || to.permits(target.getPackageName(), from || caller.getLoader(), deep);
 }

@@ -15,10 +15,11 @@ export interface ProviderList {
 export const layerServices = new WeakMap<Obj, Obj>();
 export const serviceProviders = new WeakMap<Obj, ProviderList>();
 
-export function moduleCaller(thread: JVMThread): ClassData {
+export function moduleCaller(thread: JVMThread, wrapper?: string): ClassData {
   const trace = thread.getStackTrace(), bootstrap = thread.getBsCl();
   for (let i = trace.length - 2; i >= 0; --i) {
     const cls = trace[i].method.cls;
+    if (cls.getLoader() === bootstrap && cls.getInternalName() === wrapper) continue;
     if (cls.getLoader() !== bootstrap ||
         !/^L(java\/lang\/reflect\/|sun\/reflect\/|java\/lang\/invoke\/)/.test(cls.getInternalName())) return cls;
   }

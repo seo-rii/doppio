@@ -17,7 +17,10 @@ public final class Module implements AnnotatedElement {
 
   private native boolean permits(String pkg, Module target, boolean deep);
   private native boolean reads(Module target);
-  private native boolean uses(String service);
+  private native boolean uses(Class<?> service);
+  private native void addReads0(Module other);
+  private native void grant(String pn, Module other, boolean deep);
+  private native void addUses0(Class<?> service);
   private native ModuleDescriptor descriptor();
 
   Module() {
@@ -50,7 +53,7 @@ public final class Module implements AnnotatedElement {
 
   public Module addReads(Module other) {
     Objects.requireNonNull(other);
-    if (isNamed()) throw new UnsupportedOperationException("addReads");
+    if (isNamed()) addReads0(other);
     return this;
   }
 
@@ -77,28 +80,28 @@ public final class Module implements AnnotatedElement {
   }
 
   public Module addExports(String pn, Module other) {
-    Objects.requireNonNull(pn);
+    if (pn == null) throw new IllegalArgumentException("package is null");
     Objects.requireNonNull(other);
-    if (isNamed()) throw new UnsupportedOperationException("addExports");
+    if (isNamed()) grant(pn, other, false);
     return this;
   }
 
   public Module addOpens(String pn, Module other) {
-    Objects.requireNonNull(pn);
+    if (pn == null) throw new IllegalArgumentException("package is null");
     Objects.requireNonNull(other);
-    if (isNamed()) throw new UnsupportedOperationException("addOpens");
+    if (isNamed()) grant(pn, other, true);
     return this;
   }
 
   public Module addUses(Class<?> service) {
     Objects.requireNonNull(service);
-    if (isNamed()) throw new UnsupportedOperationException("addUses");
+    if (isNamed()) addUses0(service);
     return this;
   }
 
   public boolean canUse(Class<?> service) {
     Objects.requireNonNull(service);
-    return !isNamed() || uses(service.getName());
+    return !isNamed() || uses(service);
   }
 
   public Set<String> getPackages() {

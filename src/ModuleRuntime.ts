@@ -3,7 +3,7 @@ import {ClassData, ReferenceClassData} from './ClassData';
 import {ThreadStatus} from './enums';
 import * as util from './util';
 import * as JVMTypes from '../includes/JVMTypes';
-import {moduleGraph, moduleAccess, RuntimeModule} from './ModuleGraph';
+import {moduleGraph, moduleAccess, RuntimeModule, ModuleTarget} from './ModuleGraph';
 import {layerServices, serviceProviders, ProviderList, moduleCaller} from './ModuleAccess';
 
 type Obj = JVMTypes.java_lang_Object;
@@ -62,17 +62,53 @@ export function moduleClass(thread: JVMThread, module: Obj, name: JString): Obj 
 
 const descriptors = new WeakMap<RuntimeModule, Obj>();
 
+function targetModule(thread: JVMThread, other: Obj): ModuleTarget {
+  if (!other) return null;
+  return moduleGraph(thread.getBsCl()).byMirror(other) ||
+    util.getLoader(thread, (<any> other)['java/lang/Module/loader']);
+}
+
+// Only the owner can add reads, exports or uses. An open package may
+// additionally be opened to a third party by an existing recipient.
+function authority(thread: JVMThread, self: Obj, delegate?: string): RuntimeModule {
+  const graph = moduleGraph(thread.getBsCl()), owner = graph.byMirror(self);
+  const caller = moduleCaller(thread, 'Ljava/lang/Module;');
+  if (caller) {
+    const source = graph.owner(caller) || caller.getLoader();
+    if (source === owner || delegate !== undefined && owner.permits(delegate, source, true)) return owner;
+  }
+  thread.throwNewException('Ljava/lang/IllegalCallerException;', 'Cannot modify module ' + owner.name);
+  return null;
+}
+
 export const moduleMethods = {
   'reads(Ljava/lang/Module;)Z': (thread: JVMThread, self: Obj, other: Obj) => {
-    const graph = moduleGraph(thread.getBsCl());
-    return graph.byMirror(self).reads.has(graph.byMirror(other));
+    return moduleGraph(thread.getBsCl()).byMirror(self).canRead(targetModule(thread, other));
   },
   'permits(Ljava/lang/String;Ljava/lang/Module;Z)Z': (thread: JVMThread, self: Obj, pkg: JString, other: Obj, deep: number) => {
     const graph = moduleGraph(thread.getBsCl());
-    return graph.byMirror(self).permits(pkg.toString(), graph.byMirror(other), !!deep);
+    return graph.byMirror(self).permits(pkg.toString(), targetModule(thread, other), !!deep);
   },
-  'uses(Ljava/lang/String;)Z': (thread: JVMThread, self: Obj, service: JString) =>
-    moduleGraph(thread.getBsCl()).byMirror(self).uses.has(service.toString()),
+  'uses(Ljava/lang/Class;)Z': (thread: JVMThread, self: Obj, service: JClass) =>
+    moduleGraph(thread.getBsCl()).byMirror(self).canUse(service.$cls),
+  'addReads0(Ljava/lang/Module;)V': (thread: JVMThread, self: Obj, other: Obj) => {
+    const owner = authority(thread, self);
+    if (owner) owner.extraReads.add(targetModule(thread, other));
+  },
+  'grant(Ljava/lang/String;Ljava/lang/Module;Z)V': (thread: JVMThread, self: Obj, pkg: JString, other: Obj, deep: number) => {
+    const name = pkg.toString();
+    const owner = authority(thread, self, deep ? name : undefined);
+    if (!owner) return;
+    if (!owner.packages.has(name)) {
+      thread.throwNewException('Ljava/lang/IllegalArgumentException;', 'No package ' + name + ' in ' + owner.name);
+      return;
+    }
+    owner.grant(name, targetModule(thread, other), !!deep);
+  },
+  'addUses0(Ljava/lang/Class;)V': (thread: JVMThread, self: Obj, service: JClass) => {
+    const owner = authority(thread, self);
+    if (owner) owner.extraUses.add(service.$cls);
+  },
   'descriptor()Ljava/lang/module/ModuleDescriptor;': (thread: JVMThread, self: Obj) => {
     const bootstrap = thread.getBsCl(), mod = moduleGraph(bootstrap).byMirror(self);
     thread.setStatus(ThreadStatus.ASYNC_WAITING);
@@ -119,7 +155,7 @@ export const serviceMethods = {
     const bootstrap = thread.getBsCl(), graph = moduleGraph(bootstrap);
     const caller = moduleCaller(thread), source = graph && caller && graph.owner(caller);
     const name = service.$cls.getExternalName();
-    if (source && (!source.uses.has(name) || !moduleAccess(caller, service.$cls))) {
+    if (source && (!source.canUse(service.$cls) || !moduleAccess(caller, service.$cls))) {
       serviceError(thread, source.name + ' cannot use ' + name);
       return;
     }
