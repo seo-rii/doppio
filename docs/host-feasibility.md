@@ -34,14 +34,13 @@ failures. To repeat the diagnostic run `node ci/library_probes.mjs F1`.
 
 ## F2 Transport
 
-Node exposes socket and UDP bindings. The Chromium page exposes WebSocket
-and WebTransport but no TCP or UDP socket constructors. The
-[legacy socket bridge](../src/natives/java_net.ts) rejects bind, listen and
-accept. [HttpClient](../classes/modern_classlib/java/net/http/HttpClient.java)
-requires a host grant for sends. WebSocket connection attempts remain
-unsupported. Test controlled loopback
-servers, streaming demand, redirects, TLS failures, timeouts, cancellation
-and late completion. Keep browser origin policy visible in the results.
+[HttpClient](../classes/modern_classlib/java/net/http/HttpClient.java)
+uses Fetch on Node and Chromium. Linux Node can also open an outbound
+[Socket](../src/SocketHost.ts) to one explicitly granted IPv4 loopback port.
+HTTP and TCP have independent startup grants. Neither is enabled by default.
+The [socket bridge](../src/natives/java_net.ts) does not expose bind, listen
+or accept. Chromium has no raw TCP or UDP interface. Java WebSocket
+connections and UDP remain unsupported.
 
 ## F3 Processes and management
 
@@ -103,7 +102,9 @@ describe the old runtime.
 | Scope | Command | Independently observed outcomes |
 | --- | --- | --- |
 | F1 | `node ci/library_probes.mjs F1` | 30 of 30 matched, including both link groups |
-| F2 | `node ci/http_exchange.mjs` | Six exchanges, six demand checks, eight origin denials and four cancellation controls passed |
+| F2 | `node ci/http_exchange.mjs` | Six exchanges, six demand checks, eight origin denials, four cancellation controls and six upload runs passed |
+| F2 | `node ci/http2_upload.mjs` | Chromium streamed both Java 21 and 25 uploads over loopback HTTP/2 |
+| F2 | `node ci/tcp_loopback.mjs` | Four transfers and two disabled profiles passed, plus VM and thread shutdown checks |
 | F3 | `node ci/java_process_lifecycle_test.mjs` | 24 checks, including expected denials and platform-thread statistics |
 | F4 | `node ci/foreign_memory.mjs` | Three Java 25 runs matched for memory and unary calls |
 | G1 and G2 | `node ci/module_layer_browser.mjs` | 18 launches matched for exploded modules and modular JARs |
@@ -132,11 +133,40 @@ It checks that a guest cannot override a missing or different origin grant.
 The bridge keeps one chunk of lookahead to distinguish a body from EOF.
 The cancellation controls pause in a request accessor and cancel the
 future with both interrupt settings. Neither path may reach the server.
-[Halt tests](../ci/http_lifecycle_test.cjs) also cover a late response and
-a pending body read. VM shutdown aborts the request and releases the
-reader and deadline timer without resuming the guest.
-The response facade reports HTTP/1.1 and exposes no SSL session. Request
-streaming, protocol negotiation, WebSockets and raw TCP/UDP remain open.
+[Halt tests](../ci/http_lifecycle_test.cjs) also cover a late response,
+a pending response read and a blocked upload. VM shutdown aborts the
+request and releases the reader and timer without resuming halted threads.
+
+The [upload probe](../ci/library_probes/HttpUploadProbe.java) withholds the
+last two bytes of a POST. On the native JDK and Node, a second GET must
+confirm that the server has already seen the first byte. Chromium buffers
+the HTTP/1.1 request, so the server sees no POST until publication finishes.
+The test also blocks a virtual thread in `send`, waits for a second virtual
+thread to receive a response, interrupts the first and checks that its
+server connection closes. The guest cases cover both cancellation flags,
+a stalled publisher, length validation and the request size limit.
+
+For [Chromium HTTP/2](../ci/http2_upload.mjs), the test uses OpenSSL to
+generate an in-memory certificate. Only the test browser trusts its
+temporary key. A GET to the granted HTTPS origin establishes HTTP/2 first.
+The server permits CORS and exposes the negotiated protocol through
+`Timing-Allow-Origin`. The probe checks the same first-byte handshake and
+Chromium's resource timing for the POST. An observed HTTP/3 connection also
+qualifies for streaming, but only HTTP/2 was tested. Fetch controls protocol
+negotiation. The response facade reports HTTP/1.1 and exposes no SSL session.
+
+**Linux TCP.** A grant such as `-Ddoppio.tcp.loopback=127.0.0.1:8080`
+allows a client to exchange arbitrary bytes with that single local service.
+Grant it only when the guest can be trusted with the service's full protocol.
+The host checks the IPv4 address and port, then connects using the fixed
+loopback address and startup port. Changing a Java property cannot grant
+access to a different port. No host file descriptor is passed to the guest.
+The [TCP probe](../ci/library_probes/TcpLoopbackProbe.java) checks a read
+timeout followed by a 32 KiB binary echo, half-close, repeated EOF, close
+during a virtual-thread read and connection teardown at VM halt. A second
+test server must receive no connections. The [host test](../ci/socket_host_test.cjs)
+checks that halting one VM closes its idle and pending sockets while a
+separate VM can still receive data. It also halts a reader directly.
 
 **F3.** Child launch is disabled by default. On Linux Node with
 `process.getBuiltinModule`, `DOPPIO_TRUSTED_PROCESS` can authorize one

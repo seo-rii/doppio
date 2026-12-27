@@ -1140,7 +1140,7 @@ expanded.
   `ofByteArray` mutable full-array and offset-slice publication, existing-file
   `ofFile` content lengths,
   `fromPublisher` unknown/fixed length, delegate publication, and
-  null/negative-length validation,
+  null and nonpositive-length validation,
   `BodyPublishers.ofByteArrays` unknown length, byte payload publication, and
   null-element error delivery,
   `BodyPublishers.ofInputStream` unknown length, per-subscription supplier
@@ -2244,16 +2244,31 @@ expanded.
   forwarding, selected `fromLineSubscriber` forwarding with explicit line
   separators and charset decoding, selected `ofPublisher` bridge delivery, and
   selected `ofLines` line-stream collection.
-- The loopback fixture exercises synchronous GET, asynchronous binary POST,
-  timeouts and cancellation on Node and Chromium. Browser CORS rules apply.
-  The host disables automatic redirects and uses credential-free Fetch.
-  Uploads are buffered and both payloads have a 16 MiB limit.
+- The [loopback tests](host-feasibility.md#f2-transport) compare synchronous
+  GET and asynchronous binary POST on the native JDK, Node and Chromium.
+  Each request and response is limited to 16 MiB. Fetch omits credentials
+  and does not follow redirects. Browser CORS rules apply.
+- The [upload subscriber](../classes/modern_classlib/java/net/http/DoppioHttpUpload.java)
+  requests one `ByteBuffer` at a time. A streaming upload waits for the host
+  to pull each chunk before requesting the next buffer. Array, stream, file
+  and concatenated publishers respect downstream demand. Cancellation stops
+  publication and aborts the host request. A virtual thread blocked in
+  `send` can be interrupted while another request proceeds.
+- Node streams request bodies through Fetch. Chromium uses a request stream
+  when the granted HTTPS origin has a visible HTTP/2 or HTTP/3 resource
+  timing entry and the browser supports Fetch duplex requests. Otherwise
+  it buffers the bounded payload before dispatch. Failed streams are never
+  automatically replayed. HTTP/2 upload streaming was tested on Chromium.
+  The Java response still reports HTTP/1.1 and exposes no SSL session.
+- A separate Linux Node [TCP grant](host-feasibility.md#f2-transport)
+  supports client `java.net.Socket` I/O to one IPv4 loopback port. The
+  tested paths include `SO_TIMEOUT`, EOF, shutdown of the output stream,
+  close and VM termination. Server sockets, UDP and raw browser TCP remain
+  unsupported.
 - WebSocket I/O, full SSL/proxy/cookie/auth behavior, response body
   decoding/subscription semantics beyond the tested collectors, exhaustive `Content-Disposition` parsing
   beyond the tested simple and escaped quoted `filename` values,
-  asynchronous/backpressure
-  request body streaming beyond the tested eager publishers, exhaustive
-  WebSocket builder semantics beyond the tested permissive validation calls, and exhaustive
+  exhaustive WebSocket builder semantics beyond the tested permissive validation calls, and exhaustive
   header and method validation beyond the tested builder name/value,
   method-token, and selected `HttpHeaders.of`/lookup/immutability paths are not
   implemented.
