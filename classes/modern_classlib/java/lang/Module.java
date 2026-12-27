@@ -102,7 +102,10 @@ public final class Module implements AnnotatedElement {
   }
 
   public Set<String> getPackages() {
-    return java.util.Collections.unmodifiableSet(new HashSet<String>(Arrays.asList(packages)));
+    // An unnamed module reports a detached, mutable snapshot of its
+    // loader's packages. A named module exposes the fixed descriptor set.
+    Set<String> snapshot = new HashSet<>(Arrays.asList(packages));
+    return isNamed() ? java.util.Collections.unmodifiableSet(snapshot) : snapshot;
   }
 
   public <T extends Annotation> T getAnnotation(Class<T> annotationClass) {
