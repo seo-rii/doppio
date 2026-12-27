@@ -1,0 +1,23 @@
+{
+  "CompilerFileInterfaces": {
+    "source": "2203ca7c71ece54fe08654a70ff9e6c246190ef64202bc5a68d0d576ddf00d80",
+    "trees": {
+      "21": "e7903f121136504dca26977942993d5e57863be6d00f045d29f933510275cb34",
+      "25": "7437de79142f01e51305bfb374633784e355242931abb9f5d873ab3d408c1cfd"
+    },
+    "output": {
+      "21": [
+        "LOCATIONS|count=13|fingerprint=-1107869127",
+        "SOURCE|factory=false|path=/test/Alpha.java",
+        "OUTPUT|sibling=true|forwarded=true|moduleDefaults=6",
+        "PATHS|ordered=2|factory=true|unsupported=2"
+      ],
+      "25": [
+        "LOCATIONS|count=13|fingerprint=-1107869127",
+        "SOURCE|factory=true|path=/test/Alpha.java",
+        "OUTPUT|sibling=true|forwarded=true|moduleDefaults=6",
+        "PATHS|ordered=2|factory=true|unsupported=2"
+      ]
+    }
+  }
+}
