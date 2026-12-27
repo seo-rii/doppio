@@ -1,4 +1,6 @@
 import {ProcessHost, stopChildProcesses} from '../ProcessHost';
+import {namedModule, moduleClass, moduleMethods, layerMethods, serviceMethods, providerMethods} from '../ModuleRuntime';
+import {moduleGraph, moduleAccess} from '../ModuleGraph';
 import CleanerQueue from '../CleanerQueue';
 import hostGlobal from '../global';
 import * as Doppio from '../doppiojvm';
@@ -249,6 +251,7 @@ export default function (): any {
   }
 
   class java_lang_Class {
+    public static 'forName(Ljava/lang/Module;Ljava/lang/String;)Ljava/lang/Class;' = moduleClass;
 
     public static 'forName0(Ljava/lang/String;ZLjava/lang/ClassLoader;Ljava/lang/Class;)Ljava/lang/Class;'(thread: JVMThread, jvmStr: JVMTypes.java_lang_String, initialize: number, jclo: JVMTypes.java_lang_ClassLoader, caller: JVMTypes.java_lang_Class): void {
       if (jvmStr === null) {
@@ -293,6 +296,7 @@ export default function (): any {
     }
 
     public static 'getModule()Ljava/lang/Module;'(thread: JVMThread, javaThis: JVMTypes.java_lang_Class): any {
+      if (namedModule(thread, javaThis)) return;
       var cachedModule = (<any> javaThis)['java/lang/Class/module'];
       if (cachedModule !== null && cachedModule !== undefined) {
         return cachedModule;
@@ -2481,14 +2485,22 @@ export default function (): any {
         return;
       }
 
+      const layer = moduleGraph(thread.getBsCl());
+      const origin = callerLookup['java/lang/invoke/MethodHandles$Lookup/lookupClass'];
+      if (layer && callerModes !== -1 && (!origin || !moduleAccess(origin.$cls, targetClassData, true) ||
+          (<any> callerLookup)[LOOKUP_MODERN_MODES] !== undefined &&
+          !((<any> callerLookup)[LOOKUP_MODERN_MODES] & LOOKUP_MODULE))) {
+        thread.throwNewException('Ljava/lang/IllegalAccessException;', 'Target package is not open to lookup class');
+        return;
+      }
       lookupClass = <ReferenceClassData<JVMTypes.java_lang_Object>> callerLookup.getClass();
       lookupCons = lookupClass.getConstructor(thread);
       rv = new lookupCons(thread);
       rv['java/lang/invoke/MethodHandles$Lookup/lookupClass'] = targetClass;
       rv['java/lang/invoke/MethodHandles$Lookup/allowedModes'] = 0x000f;
-      // A private teleport is full privilege in the selected unnamed-module
-      // model, but never ORIGINAL and therefore cannot read hidden class data.
-      (<any> rv)[LOOKUP_MODERN_MODES] = 0x001f;
+      const crossModule = layer && origin && layer.owner(origin.$cls) !== layer.owner(targetClassData);
+      (<any> rv)[LOOKUP_MODERN_MODES] = crossModule ? 0x000f : 0x001f;
+      if (crossModule) (<any> rv).doppioPreviousLookup = origin;
       return rv;
     }
 
@@ -2728,7 +2740,7 @@ export default function (): any {
       thread: JVMThread,
       javaThis: JVMTypes.java_lang_invoke_MethodHandles$Lookup
     ): JVMTypes.java_lang_Class {
-      return null;
+      return (<any> javaThis).doppioPreviousLookup || null;
     }
 
     public static 'hasFullPrivilegeAccess()Z'(
@@ -3161,6 +3173,11 @@ export default function (): any {
         return;
       }
 
+      if (lookupCls && !moduleAccess(lookupCls, clazz)) {
+        thread.throwNewException('Ljava/lang/IllegalAccessException;', 'Target module does not export ' + clazz.getPackageName());
+        return;
+      }
+
       // Passive class lookup only derives hierarchy metadata. Binding a member
       // needs full linking before publishing VM indices or constructing a static
       // method bridge, but must not run the target's class initializer.
@@ -3508,6 +3525,10 @@ export default function (): any {
 
   var natives: {[name: string]: any} = {
     'java/lang/Class': java_lang_Class,
+    'java/lang/Module': moduleMethods,
+    'java/lang/ModuleLayer': layerMethods,
+    'java/util/ServiceLoader': serviceMethods,
+    'java/util/DoppioLayerServices': providerMethods,
     'java/lang/ClassLoader$NativeLibrary': java_lang_ClassLoader$NativeLibrary,
     'java/lang/ClassLoader': java_lang_ClassLoader,
     'java/lang/DoppioClass': java_lang_DoppioClass,

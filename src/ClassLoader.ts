@@ -1,3 +1,4 @@
+import {moduleGraph} from './ModuleGraph';
 import {ClassData, ReferenceClassData, ArrayClassData, PrimitiveClassData, ClassFileVersionError} from './ClassData';
 import {JVMThread} from './threading';
 import {IClasspathItem, ClasspathFactory} from './classpath';
@@ -1438,6 +1439,17 @@ function addStaticNoopModernOverlay(data: Buffer, name: string, descriptor: stri
     method,
     withConstants.slice(methods.endOffset)
   ]);
+}
+
+/** Named-module operations added to retained bootstrap classes. Keep
+ * existing methods and Code intact, including the classpath service loader. */
+function addModuleNative(data: Buffer, name: string, descriptor: string, signature: string): Buffer {
+  const pool = constantPoolEnd(data), table = methodsInfo(data, pool.offset);
+  return Buffer.concat([data.slice(0, 8), u2(pool.count + 4), data.slice(10, pool.offset),
+    utf8Constant(name), utf8Constant(descriptor), utf8Constant('Signature'), utf8Constant(signature),
+    data.slice(pool.offset, table.countOffset), u2(table.count + 1),
+    data.slice(table.countOffset + 2, table.endOffset), u2(0x0109), u2(pool.count), u2(pool.count + 1),
+    u2(1), u2(pool.count + 2), u4(2), u2(pool.count + 3), data.slice(table.endOffset)]);
 }
 
 function addJavaLangClassModernOverlays(data: Buffer): Buffer {
@@ -4257,6 +4269,10 @@ export function applyModernBootstrapOverlays(typeStr: string, data: Buffer): Buf
   if (typeStr === 'Ljava/lang/Class;') {
     data = addJavaLangClassModernOverlays(data);
   }
+  if (typeStr === 'Ljava/util/ServiceLoader;') {
+    data = addModuleNative(data, 'load', '(Ljava/lang/ModuleLayer;Ljava/lang/Class;)Ljava/util/ServiceLoader;',
+      '<S:Ljava/lang/Object;>(Ljava/lang/ModuleLayer;Ljava/lang/Class<TS;>;)Ljava/util/ServiceLoader<TS;>;');
+  }
   if (typeStr === 'Ljava/lang/reflect/Executable;') {
     data = addJavaLangReflectExecutableReceiverModernOverlays(data, false);
   }
@@ -4347,7 +4363,11 @@ export function applyModernBootstrapOverlays(typeStr: string, data: Buffer): Buf
       typeStr === 'Ljava/lang/String;') {
     data = addNominalConstantDescOverlay(data, typeStr);
   }
-  if (typeStr === 'Ljava/lang/Class;') data = addHiddenCanonicalNameOverlay(data);
+  if (typeStr === 'Ljava/lang/Class;') {
+    data = addHiddenCanonicalNameOverlay(data);
+    data = addModuleNative(data, 'forName', '(Ljava/lang/Module;Ljava/lang/String;)Ljava/lang/Class;',
+      '(Ljava/lang/Module;Ljava/lang/String;)Ljava/lang/Class<*>;');
+  }
   return data;
 }
 
@@ -5086,6 +5106,21 @@ export class CustomClassLoader extends ClassLoader {
     debug(`[CUSTOM] Loading class ${typeStr}`);
     // This method is only valid for reference types!
     assert(is_reference_type(typeStr));
+    // A package owned by an explicit module is searched only in that
+    // module. Never expose the module path as a fallback user classpath.
+    const layer = moduleGraph(this);
+    if (layer && layer.loader === this) {
+      const name = ext_classname(typeStr), mod = layer.owners.get(name.substring(0, name.lastIndexOf('.')));
+      if (mod) {
+        const bytes = mod.classes.has(name) && mod.source.tryLoadClassSync(typeStr.slice(1, -1));
+        if (bytes) this.defineClass(thread, typeStr, bytes, null, cb, undefined, ancestry);
+        else {
+          this.throwClassNotFoundException(thread, typeStr, explicit);
+          cb(null);
+        }
+        return;
+      }
+    }
     // Invoke the custom class loader.
     var stack: object[] = (<any> thread).stack || [], previousDepth = stack.length;
     this.loaderObj['loadClass(Ljava/lang/String;)Ljava/lang/Class;'](thread, [initString(this.bootstrap, ext_classname(typeStr))], (e?: JVMTypes.java_lang_Throwable, jco?: JVMTypes.java_lang_Class) => {

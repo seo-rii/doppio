@@ -1,5 +1,6 @@
 import {ClassData, ReferenceClassData, ArrayClassData} from './ClassData';
 import {JVMThread} from './threading';
+import {moduleAccess} from './ModuleGraph';
 import {Flags} from './util';
 import {ThreadStatus} from './enums';
 import * as JVMTypes from '../includes/JVMTypes';
@@ -38,16 +39,16 @@ export function sameRuntimePackage(a: ClassData, b: ClassData): boolean {
   return a.getLoader() === b.getLoader() && a.getPackageName() === b.getPackageName();
 }
 
-/** The unnamed-module class access rules. Array mirrors' public flags are not
+/** Array mirrors' public flags are not
  * authority to access a non-public element class. This predicate only reads
  * established array metadata; it never loads, verifies or initializes a type.
- * Module readability/exports remain outside this compatibility layer. */
+ * Check the declaring module before accepting a public class. */
 export function canAccessClass(caller: ReferenceClass, target: ClassData): boolean {
   while (target !== null && target !== undefined && target.getInternalName().charAt(0) === '[') {
     target = (<ArrayClassData<any>> target).getComponentClass();
   }
   if (target === null || target === undefined) return false;
-  return target.getInternalName().charAt(0) !== 'L' || target.accessFlags.isPublic() ||
+  return target.getInternalName().charAt(0) !== 'L' || (target.accessFlags.isPublic() && moduleAccess(caller, target)) ||
     sameRuntimePackage(caller, target);
 }
 

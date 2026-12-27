@@ -5122,6 +5122,7 @@ function modernJava(grunt: IGrunt) {
       'java/util/LinkedHashMap.class',
       'java/util/LinkedHashSet.class',
       'java/util/LinkedList.class',
+      'java/util/ServiceLoader.class',
       'java/util/concurrent/ExecutorService.class',
       'java/util/concurrent/Executors.class',
       'java/util/concurrent/TimeUnit.class',

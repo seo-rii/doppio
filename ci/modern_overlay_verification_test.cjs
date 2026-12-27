@@ -47,7 +47,7 @@ const exactClasses = [
   'java/lang/AbstractStringBuilder', 'java/lang/StringBuilder', 'java/lang/StringBuffer', 'java/lang/String',
   'java/util/regex/Pattern', 'java/util/concurrent/TimeUnit', 'java/time/Duration',
   'java/util/concurrent/ExecutorService', 'java/util/concurrent/Executors',
-  'java/util/Collections', 'java/util/LinkedHashMap', 'java/util/LinkedHashSet', 'java/util/LinkedList',
+  'java/util/ServiceLoader', 'java/util/Collections', 'java/util/LinkedHashMap', 'java/util/LinkedHashSet', 'java/util/LinkedList',
   'java/lang/invoke/MethodHandles', 'java/lang/invoke/MethodHandle', 'java/lang/invoke/MethodHandleImpl', 'java/lang/invoke/MethodType',
   'java/lang/invoke/MethodHandles$Lookup',
   'java/nio/MappedByteBuffer'
@@ -127,6 +127,26 @@ before(async () => {
     const beforeLayout = readStructureLayout(original);
     const afterLayout = readStructureLayout(overlaid);
     const cls = new ReferenceClassData(overlaid, null, new ClassLoader(null));
+    if (className === 'java/lang/Class' || className === 'java/util/ServiceLoader') {
+      const [operation, descriptor, signature] = className === 'java/lang/Class'
+        ? ['forName', '(Ljava/lang/Module;Ljava/lang/String;)Ljava/lang/Class;',
+           '(Ljava/lang/Module;Ljava/lang/String;)Ljava/lang/Class<*>;']
+        : ['load', '(Ljava/lang/ModuleLayer;Ljava/lang/Class;)Ljava/util/ServiceLoader;',
+           '<S:Ljava/lang/Object;>(Ljava/lang/ModuleLayer;Ljava/lang/Class<TS;>;)Ljava/util/ServiceLoader<TS;>;'];
+      const extras = afterLayout.methods.entries.filter(m => m.name === operation && m.descriptor === descriptor);
+      assert.equal(extras.length, 1);
+      const [entry] = extras;
+      assert.equal(entry.flags, 0x0109);
+      assert.deepEqual(entry.attributes.entries.map(a => a.name), ['Signature']);
+      assert.equal(afterLayout.pool[overlaid.readUInt16BE(entry.attributes.entries[0].body)].value, signature);
+      if (className === 'java/util/ServiceLoader') {
+        assert.equal(afterLayout.methods.entries.length, beforeLayout.methods.entries.length + 1);
+        for (const old of beforeLayout.methods.entries) {
+          const retained = afterLayout.methods.entries.find(m => m.name === old.name && m.descriptor === old.descriptor);
+          assert.deepEqual(overlaid.subarray(retained.start, retained.end), original.subarray(old.start, old.end));
+        }
+      }
+    }
     if (className === 'java/lang/ref/Reference') {
       referenceOverlay = {beforeLayout, afterLayout, original, overlaid};
     }
@@ -279,9 +299,9 @@ const lifecycle = (owner, name, descriptor) => lifecycleMethods.some(([cls, meth
 const sequences = ['java/util/Collections', 'java/util/LinkedList', 'java/util/LinkedHashSet', 'java/util/LinkedHashMap'];
 
 test('E1 adds 16 delegates while preserving the 152 D4 and earlier overlay bodies', () => {
-  assert.equal(inventory.selected.length, 45);
+  assert.equal(inventory.selected.length, 46);
   assert.equal(inventory.generated.length, 168);
-  assert.equal(inventory.unchanged, 1653);
+  assert.equal(inventory.unchanged, 1671);
   assert.equal(inventory.generated.filter(entry => isNominalConstantDelegate(entry.className, entry.member.name)).length, 3);
   assert.equal(nominalDescriptorAliases.length, 1, 'Only the held-type descriptor native redirects a stock MethodType method');
   assert.equal(inventory.generated.filter(entry => isHiddenClassDelegate(entry.className, entry.member.name)).length, 15);
@@ -682,8 +702,8 @@ test('every generated overlay body passes pure decoding and type checking withou
 });
 
 test('all original and generated Code methods in transformed bootstrap classes pass pure verification', t => {
-  assert.equal(inventory.all.length, 1821);
+  assert.equal(inventory.all.length, 1839);
   const {failures, obligations} = verifyAll(inventory.all);
   assert.deepEqual(failures, []);
-  t.diagnostic('1821 methods checked; ' + obligations + ' metadata obligations remain for linking');
+  t.diagnostic('1839 methods checked; ' + obligations + ' metadata obligations remain for linking');
 });

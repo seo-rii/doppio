@@ -15,6 +15,11 @@ public final class Module implements AnnotatedElement {
   private ClassLoader loader;
   private String[] packages = new String[0];
 
+  private native boolean permits(String pkg, Module target, boolean deep);
+  private native boolean reads(Module target);
+  private native boolean uses(String service);
+  private native ModuleDescriptor descriptor();
+
   Module() {
   }
 
@@ -31,69 +36,73 @@ public final class Module implements AnnotatedElement {
   }
 
   public ModuleDescriptor getDescriptor() {
-    return null;
+    return isNamed() ? descriptor() : null;
   }
 
   public ModuleLayer getLayer() {
-    return null;
+    return isNamed() ? ModuleLayer.boot() : null;
   }
 
   public boolean canRead(Module other) {
     Objects.requireNonNull(other);
-    return true;
+    return !isNamed() || reads(other);
   }
 
   public Module addReads(Module other) {
     Objects.requireNonNull(other);
+    if (isNamed()) throw new UnsupportedOperationException("addReads");
     return this;
   }
 
   public boolean isExported(String pn, Module other) {
     Objects.requireNonNull(pn);
     Objects.requireNonNull(other);
-    return true;
+    return !isNamed() || permits(pn, other, false);
   }
 
   public boolean isOpen(String pn, Module other) {
     Objects.requireNonNull(pn);
     Objects.requireNonNull(other);
-    return true;
+    return !isNamed() || permits(pn, other, true);
   }
 
   public boolean isExported(String pn) {
     Objects.requireNonNull(pn);
-    return true;
+    return !isNamed() || permits(pn, null, false);
   }
 
   public boolean isOpen(String pn) {
     Objects.requireNonNull(pn);
-    return true;
+    return !isNamed() || permits(pn, null, true);
   }
 
   public Module addExports(String pn, Module other) {
     Objects.requireNonNull(pn);
     Objects.requireNonNull(other);
+    if (isNamed()) throw new UnsupportedOperationException("addExports");
     return this;
   }
 
   public Module addOpens(String pn, Module other) {
     Objects.requireNonNull(pn);
     Objects.requireNonNull(other);
+    if (isNamed()) throw new UnsupportedOperationException("addOpens");
     return this;
   }
 
   public Module addUses(Class<?> service) {
     Objects.requireNonNull(service);
+    if (isNamed()) throw new UnsupportedOperationException("addUses");
     return this;
   }
 
   public boolean canUse(Class<?> service) {
     Objects.requireNonNull(service);
-    return true;
+    return !isNamed() || uses(service.getName());
   }
 
   public Set<String> getPackages() {
-    return new HashSet<String>(Arrays.asList(packages));
+    return java.util.Collections.unmodifiableSet(new HashSet<String>(Arrays.asList(packages)));
   }
 
   public <T extends Annotation> T getAnnotation(Class<T> annotationClass) {

@@ -1,5 +1,6 @@
 import {OptionParser, ParseType, PrefixParseResult} from './option_parser';
 import JVM from './jvm';
+import {bootModules} from './ModulePath';
 import {descriptor2typestr, int_classname, merge} from './util';
 import {setLogLevel, LogLevel} from './logging';
 import {JVMCLIOptions} from './interfaces';
@@ -7,6 +8,11 @@ import {JVMCLIOptions} from './interfaces';
 declare const RELEASE: boolean;
 let parser = new OptionParser({
   default: {
+    '-module-path': {
+      type: ParseType.NORMAL_VALUE_SYNTAX, alias: 'p',
+      optDesc: ' <path>', desc: 'Search explicit exploded modules and modular JARs.'
+    },
+    '-module': {type: ParseType.NORMAL_VALUE_SYNTAX, alias: 'm', stopParsing: true},
     classpath: {
       type: ParseType.NORMAL_VALUE_SYNTAX,
       alias: 'cp',
@@ -262,7 +268,17 @@ export default function java(args: string[], opts: JVMCLIOptions,
 function launchJvm(standardOptions: PrefixParseResult, opts: JVMCLIOptions, jvmState: JVM, doneCb: (status: number) => void,
                     jvmStarted: (jvmState: JVM) => void): void {
   let mainArgs = standardOptions.unparsedArgs();
-  if (standardOptions.stringOption('jar', null)) {
+  const moduleSpec = standardOptions.stringOption('-module', null);
+  if (moduleSpec !== null) {
+    bootModules(jvmState.getSystemClassLoader(), standardOptions.stringOption('-module-path', '').split(':'), moduleSpec)
+      .then(main => {
+        jvmState.runClass(main, mainArgs, doneCb);
+        jvmStarted(jvmState);
+      }, error => {
+        process.stderr.write('Error initializing boot layer: ' + error.message + '\n');
+        doneCb(1);
+      });
+  } else if (standardOptions.stringOption('jar', null)) {
     jvmState.runJar(mainArgs, doneCb);
     jvmStarted(jvmState);
   } else if (mainArgs.length > 0) {
@@ -288,6 +304,7 @@ function printHelp(launcherName: string, str: string, doneCb: (arg: number) => v
         (to execute a class)
 or  ${launcherName} [-options] -jar jarfile [args...]
         (to execute a jar file)
+or  ${launcherName} --module-path path -m module[/mainclass] [args...]
 where options include:\n${str}`);
   doneCb(rv);
 }

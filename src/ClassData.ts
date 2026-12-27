@@ -20,6 +20,7 @@ import {validateBinaryClassName} from './classfile_validation';
 import {ClassVerification} from './ClassVerification';
 import {ClassPreparation} from './ClassPreparation';
 import {canAccessReflectionSuperclass} from './ReflectionAdapters';
+import {moduleAccess} from './ModuleGraph';
 import {isKnownNestmate, sameRuntimePackage} from './ClassAccess';
 
 const trace = logging.trace;
@@ -1700,7 +1701,7 @@ export class ReferenceClassData<T extends JVMTypes.java_lang_Object> extends Cla
   private hierarchyParentError(parent: ReferenceClassData<JVMTypes.java_lang_Object>,
       isInterface: boolean): [string, string] {
     var samePackage = this.loader === parent.getLoader() && this.getPackageName() === parent.getPackageName();
-    if (!parent.accessFlags.isPublic() && !samePackage &&
+    if ((!parent.accessFlags.isPublic() || !moduleAccess(this, parent)) && !samePackage &&
         (isInterface || !canAccessReflectionSuperclass(this, parent))) {
       return ['Ljava/lang/IllegalAccessError;', this.getExternalName() + ' cannot access ' + parent.getExternalName()];
     }

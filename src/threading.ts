@@ -1,3 +1,4 @@
+import {moduleEntry} from './ModuleAccess';
 import {ClassData, IJVMConstructor, ReferenceClassData} from './ClassData';
 import {ClassLoader, BootstrapClassLoader} from './ClassLoader';
 import {Method, NativeCallKind} from './methods';
@@ -282,6 +283,7 @@ export class BytecodeStackFrame implements IStackFrame {
 
   public run(thread: JVMThread, budget: number = maximumDispatches): number {
     if (!linkedMethodClass(thread, this.method)) return budget - 1;
+    if (this.pc === 0 && moduleEntry(thread, this.method, this.locals)) return budget - 1;
     var method = this.method, code = this.code,
       opcodeTable = LookupTable,
       traceOpcodes = !RELEASE && logLevel === LogLevel.VTRACE,
