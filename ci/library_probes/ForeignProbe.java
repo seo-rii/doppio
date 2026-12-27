@@ -144,6 +144,52 @@ public final class ForeignProbe {
     System.out.println("arrays: live heap alignment overlap equality mismatch streams endian copies");
   }
 
+  static void paths() throws Throwable {
+    var pair = MemoryLayout.structLayout(JAVA_INT.withName("a"), JAVA_INT.withName("b"));
+    var grid = MemoryLayout.sequenceLayout(2, MemoryLayout.sequenceLayout(4, pair));
+    check(grid.flatten().equals(MemoryLayout.sequenceLayout(8, pair)));
+    long[] shape = {2, -1};
+    check(grid.reshape(shape).equals(grid) && shape[1] == 4);
+    check(grid.reshape(-1, 2).elementCount() == 4);
+    fails(IllegalArgumentException.class, () -> grid.reshape(-1, -1));
+    fails(IllegalArgumentException.class, () -> grid.reshape(3, -1));
+    fails(IllegalArgumentException.class, () -> grid.reshape(8, 0));
+    var reverse = sequenceElement(3, -2);
+    var field = groupElement("b");
+    var at = grid.byteOffsetHandle(sequenceElement(), reverse, field);
+    var slice = grid.sliceHandle(sequenceElement(), reverse, field);
+    check((long)at.invokeExact(10L, 1L, 1L) == 54);
+    check((long)at.invokeExact(0L, 0L, 0L) == 28);
+    check((long)pair.scaleHandle().invokeExact(2L, 4L) == 34);
+    check((long)pair.byteOffsetHandle(field).invokeExact(-3L) == 1);
+    fails(IllegalArgumentException.class, () -> sequenceElement(3, 0));
+    fails(IllegalArgumentException.class, () -> grid.byteOffsetHandle(sequenceElement(2, 1)));
+    fails(IllegalArgumentException.class, () -> grid.select(sequenceElement(0)));
+    fails(IllegalArgumentException.class, () -> grid.byteOffset(sequenceElement()));
+    try {
+      long unexpected = (long)at.invokeExact(0L, 0L, 2L);
+      throw new AssertionError(unexpected);
+    } catch (IndexOutOfBoundsException expected) { }
+    try (Arena arena = Arena.ofConfined()) {
+      MemorySegment block = arena.allocate(grid);
+      MemorySegment part = (MemorySegment)slice.invokeExact(block, 0L, 1L, 1L);
+      part.set(JAVA_INT, 0, 77);
+      check(part.byteSize() == 4 && block.get(JAVA_INT, 44) == 77);
+      try {
+        MemorySegment unexpected = (MemorySegment)slice.invokeExact(block.asSlice(0, 60), 0L, 0L, 0L);
+        throw new AssertionError(unexpected);
+      } catch (IndexOutOfBoundsException expected) { }
+      SegmentAllocator chunks = SegmentAllocator.slicingAllocator(block.asSlice(1));
+      check(chunks.allocate(2, 4).address() - block.address() == 4);
+      fails(IndexOutOfBoundsException.class, () -> chunks.allocate(60));
+      check(chunks.allocate(58).address() - block.address() == 6);
+      var prefix = SegmentAllocator.prefixAllocator(block);
+      check(prefix.allocate(1).equals(prefix.allocate(4)));
+      fails(IllegalArgumentException.class, () -> SegmentAllocator.prefixAllocator(block.asSlice(1)).allocate(2, 4));
+    }
+    System.out.println("paths: reshape scale offset reverse slice bounds allocators");
+  }
+
   public static void main(String[] args) throws Throwable {
     MemorySegment expired;
     try (Arena arena = Arena.ofConfined()) {
@@ -225,5 +271,6 @@ public final class ForeignProbe {
     System.out.println("linker: int(int) downcall upcall absent");
     typedCalls(linker);
     arrays();
+    paths();
   }
 }

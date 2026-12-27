@@ -17,7 +17,23 @@ public interface MemoryLayout {
     return Math.addExact(offset, Math.multiplyExact(index, byteSize()));
   }
 
+  default java.lang.invoke.MethodHandle scaleHandle() {
+    try {
+      return java.lang.invoke.MethodHandles.publicLookup().findVirtual(MemoryLayout.class, "scale",
+          java.lang.invoke.MethodType.methodType(long.class, long.class, long.class)).bindTo(this);
+    } catch (ReflectiveOperationException error) { throw new AssertionError(error); }
+  }
+
+  default java.lang.invoke.MethodHandle byteOffsetHandle(PathElement... path) {
+    return DoppioPath.resolve(this, DoppioPath.Operation.HANDLE, path).handle(false);
+  }
+
+  default java.lang.invoke.MethodHandle sliceHandle(PathElement... path) {
+    return DoppioPath.resolve(this, DoppioPath.Operation.HANDLE, path).handle(true);
+  }
+
   interface PathElement {
+    static PathElement sequenceElement(long start, long step) { return DoppioPath.range(start, step); }
     static PathElement groupElement(String name) { return new DoppioPath(true, Objects.requireNonNull(name), 0); }
     static PathElement groupElement(long index) { return new DoppioPath(true, null, index); }
     static PathElement sequenceElement() { return new DoppioPath(false, null, -1); }
@@ -27,8 +43,8 @@ public interface MemoryLayout {
     }
   }
 
-  default long byteOffset(PathElement... path) { return DoppioPath.resolve(this, true, path).offset; }
-  default MemoryLayout select(PathElement... path) { return DoppioPath.resolve(this, false, path).layout; }
+  default long byteOffset(PathElement... path) { return DoppioPath.resolve(this, DoppioPath.Operation.FIXED, path).offset; }
+  default MemoryLayout select(PathElement... path) { return DoppioPath.resolve(this, DoppioPath.Operation.SELECT, path).layout; }
 
   static PaddingLayout paddingLayout(long size) { return new DoppioPadding(size, 1, null); }
   static StructLayout structLayout(MemoryLayout... elements) {

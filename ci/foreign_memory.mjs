@@ -12,7 +12,8 @@ const source = path.resolve('ci/library_probes/ForeignProbe.java');
 const expected = 'memory: layouts scalars endian slice overlap utf8 bounds alignment readonly owner shared expired\n' +
   'linker: int(int) downcall upcall absent\n' +
   'scalar calls: i32 i64 f32 f64 signed-zero mixed narrow void unbound closed\n' +
-  'arrays: live heap alignment overlap equality mismatch streams endian copies\n';
+  'arrays: live heap alignment overlap equality mismatch streams endian copies\n' +
+  'paths: reshape scale offset reverse slice bounds allocators\n';
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const marker = JSON.parse(fs.readFileSync('build/java-compatibility-toolchains/toolchains.json'));
 const lock = fs.readFileSync('ci/java_compatibility_toolchains.lock.json');

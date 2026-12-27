@@ -5,6 +5,31 @@ import java.nio.charset.StandardCharsets;
 @FunctionalInterface
 public interface SegmentAllocator {
   MemorySegment allocate(long bytes, long alignment);
+  static SegmentAllocator prefixAllocator(MemorySegment segment) {
+    java.util.Objects.requireNonNull(segment);
+    return (bytes, alignment) -> {
+      if (bytes < 0) throw new IllegalArgumentException();
+      return segment.asSlice(0, bytes, alignment);
+    };
+  }
+
+  static SegmentAllocator slicingAllocator(MemorySegment segment) {
+    java.util.Objects.requireNonNull(segment);
+    return new SegmentAllocator() {
+      private long position;
+      public MemorySegment allocate(long bytes, long alignment) {
+        if (bytes < 0 || alignment <= 0 || (alignment & (alignment - 1)) != 0)
+          throw new IllegalArgumentException();
+        long padding = -(segment.address() + position) & (alignment - 1);
+        if (padding > segment.byteSize() - position) throw new IndexOutOfBoundsException();
+        long from = position + padding;
+        MemorySegment result = segment.asSlice(from, bytes, alignment);
+        position = from + bytes;
+        return result;
+      }
+    };
+  }
+
   default MemorySegment allocate(long bytes) { return allocate(bytes, 1); }
   default MemorySegment allocate(MemoryLayout layout) { return allocate(layout.byteSize(), layout.byteAlignment()); }
   default MemorySegment allocate(MemoryLayout layout, long n) { return allocate(MemoryLayout.sequenceLayout(n, layout)); }

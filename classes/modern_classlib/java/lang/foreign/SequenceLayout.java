@@ -10,6 +10,44 @@ public interface SequenceLayout extends MemoryLayout {
   SequenceLayout withoutName();
   SequenceLayout withByteAlignment(long alignment);
 
+  default SequenceLayout flatten() {
+    long count = elementCount();
+    MemoryLayout element = elementLayout();
+    while (element instanceof SequenceLayout) {
+      SequenceLayout nested = (SequenceLayout)element;
+      try { count = Math.multiplyExact(count, nested.elementCount()); }
+      catch (ArithmeticException overflow) { throw new IllegalArgumentException(overflow); }
+      element = nested.elementLayout();
+    }
+    return MemoryLayout.sequenceLayout(count, element);
+  }
+
+  default SequenceLayout reshape(long... dimensions) {
+    if (dimensions.length == 0) throw new IllegalArgumentException();
+    SequenceLayout flat = flatten();
+    long[] shape = dimensions;
+    long product = 1;
+    int infer = -1;
+    for (int i = 0; i < shape.length; i++) {
+      if (shape[i] == -1 && infer < 0) infer = i;
+      else {
+        if (shape[i] <= 0) throw new IllegalArgumentException();
+        try { product = Math.multiplyExact(product, shape[i]); }
+        catch (ArithmeticException overflow) { throw new IllegalArgumentException(overflow); }
+      }
+    }
+    if (infer < 0) {
+      if (product != flat.elementCount()) throw new IllegalArgumentException();
+    } else {
+      if (flat.elementCount() % product != 0) throw new IllegalArgumentException();
+      shape[infer] = flat.elementCount() / product;
+    }
+    MemoryLayout result = flat.elementLayout();
+    for (int i = shape.length - 1; i >= 0; i--)
+      result = MemoryLayout.sequenceLayout(shape[i], result);
+    return (SequenceLayout)result;
+  }
+
   final class Sequence extends DoppioLayout implements SequenceLayout {
     private final long count;
     private final MemoryLayout element;
