@@ -15,7 +15,7 @@ concurrency:
 jobs:
   build:
     name: Build Pages artifact
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     outputs:
       artifact_name: ${{ steps.pages-artifact.outputs.name }}

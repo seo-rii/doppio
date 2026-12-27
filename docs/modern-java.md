@@ -1856,7 +1856,7 @@ expanded.
   container fixtures and runnable print fixtures that verify Doppio can load,
   link, initialize, and execute a simple `main` method for major versions 64
   through 70.
-- [D2](phase-d-execution.md) tests Java 21 and 25 thread builders,
+- [D2](https://github.com/seo-rii/doppio/blob/cf1cd287b0298b6ebc374968a49ec237d2807fb2/docs/phase-d-execution.md) tests Java 21 and 25 thread builders,
   `Thread.startVirtualThread`, resumable guest stacks, join, interrupt,
   parking and per-task executors. Pinning and blocking I/O remain open.
 - All four Java 21 `Math.clamp` and `StrictMath.clamp` overloads are direct and
@@ -1888,7 +1888,7 @@ expanded.
   descending views, sequenced key/value/entry view endpoint access, sorted
   first/last key access, endpoint entry removals, size after removals, and
   unsupported explicit front insertion on sorted maps.
-  [E1](phase-e-libraries.md) adds insertion-order maps and sets, live list,
+  [E1](https://github.com/seo-rii/doppio/blob/cf1cd287b0298b6ebc374968a49ec237d2807fb2/docs/phase-e-libraries.md) adds insertion-order maps and sets, live list,
   deque and entry mutations, nullable snapshots and unmodifiable wrappers.
   Broader spliterator and serialization behavior remains open.
 - Java 21 `StringBuilder.repeat(int, int)` / `repeat(CharSequence, int)` and
@@ -2014,7 +2014,7 @@ expanded.
 
 ## Known Stream Pipeline Gaps
 
-- [E2](phase-e-libraries.md) adds selected stream and collector effects,
+- [E2](https://github.com/seo-rii/doppio/blob/cf1cd287b0298b6ebc374968a49ec237d2807fb2/docs/phase-e-libraries.md) adds selected stream and collector effects,
   ordered and unordered prefix operations and Java 25 gatherers. The
   gathering stage uses one traversal. Parallel reduction remains open.
 
@@ -2048,7 +2048,7 @@ expanded.
 - `java.util.concurrent.Flow` now exposes the tested Java 9 nested interface
   surface for `Publisher`, `Subscriber`, `Subscription`, and `Processor`.
 - `Flow.defaultBufferSize()` returns the tested OpenJDK default value `256`.
-- [D3](phase-d-execution.md) adds selected executor, future, subscriber
+- [D3](https://github.com/seo-rii/doppio/blob/cf1cd287b0298b6ebc374968a49ec237d2807fb2/docs/phase-d-execution.md) adds selected executor, future, subscriber
   cancellation and demand tests alongside Java 25 scoped bindings.
   The retained `SubmissionPublisher` tests also exercise the following
   direct-executor paths: constructor metadata and rounded capacity, subscriber
@@ -2091,7 +2091,7 @@ expanded.
 
 ## Known Cleaner Gaps
 
-- [D4](phase-d-execution.md) exercises daemon startup, explicit cleanup,
+- [D4](https://github.com/seo-rii/doppio/blob/cf1cd287b0298b6ebc374968a49ec237d2807fb2/docs/phase-d-execution.md) exercises daemon startup, explicit cleanup,
   cancellation, queue operations and at-most-once ownership. Host finalization
   can dispatch cleanup on the daemon. Delivery has no fixed deadline.
   General weak, soft and phantom processing, fence semantics and mapped
