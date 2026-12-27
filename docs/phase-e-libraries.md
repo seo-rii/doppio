@@ -77,12 +77,25 @@ sets, then removes `IDENTITY_FINISH`. The returned set is unmodifiable.
 [GathererContracts](../classes/modern_fixture/GathererContracts.java)
 adds two Java 25 groups. Windowing, the empty fold, composition, state
 isolation, early stop, final output, exception propagation and close
-are observable. [The sink](../classes/modern_classlib/java/util/stream/DoppioGathering.java)
-starts one state per traversal, forwards pushes to the downstream sink and
-ends the traversal on rejection or integrator stop. The adapter keeps the
-input unsplit, including for parallel sources. General parallel gatherer
-combination, bounded concurrent mapper cancellation and arbitrary
-backpressure remain open.
+are observable. The [sink](../classes/modern_classlib/java/util/stream/DoppioGathering.java)
+forwards pushes directly to downstream operations on the consuming
+thread. It stops traversal on rejection or integrator stop. Sequential
+gatherers and unknown-size inputs keep one state. For a parallel stream
+with a non-default combiner and a splittable `SIZED | SUBSIZED` input,
+the consuming thread traverses the prefix while a guest virtual thread
+integrates the suffix. The sink combines those states in encounter order,
+drains the suffix output and finishes once. On early stop, close or failure
+it cancels any outstanding task. Suffix output is buffered. This uses
+the cooperative scheduler and does not establish multi-core execution
+or a bound on the number of emitted values.
+
+Run `node ci/gather_parallel.mjs` alongside the retained E2 suite. This
+separate [Java 25 input](../ci/library_probes/GatherParallelProbe.java)
+requires actual combiner calls, independent state, a single finisher,
+ordered results, sequential fallback, composition, limits, exception
+propagation and closure on the native JDK, Node and Chromium. It does
+not fix the number of partitions or a worker interleaving. General
+mapper cancellation and arbitrary backpressure remain open.
 
 At `bdb13f216e51fe0589a69af644b30202784fc5ba` the seven common groups
 and two Java 25 groups passed in 48 execution cells. Each original driver

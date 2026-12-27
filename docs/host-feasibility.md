@@ -106,8 +106,8 @@ describe the old runtime.
 | F2 | `node ci/http2_upload.mjs` | Chromium streamed both Java 21 and 25 uploads over loopback HTTP/2 |
 | F2 | `node ci/tcp_loopback.mjs` | Four transfers and two disabled profiles passed, plus VM and thread shutdown checks |
 | F3 | `node ci/java_process_lifecycle_test.mjs` | 24 checks, including expected denials and platform-thread statistics |
-| F4 | `node ci/foreign_memory.mjs` | Three Java 25 runs matched for memory and unary calls |
-| G1 and G2 | `node ci/module_layer_browser.mjs` | 18 launches matched for exploded modules and modular JARs |
+| F4 | `node ci/foreign_memory.mjs` | Java 25 on native, Node and Chromium checks memory, layout handles and scalar calls |
+| G1 and G2 | `node ci/module_layer_browser.mjs` | 48 launches matched for explicit and automatic modules, dynamic access and service loading |
 
 **F1.** The [BrowserFS adapter](../build-shims/browserfs-links.cjs)
 implements hard links within an InMemory filesystem and follows symlinks
@@ -184,25 +184,44 @@ The [management implementation](../src/natives/sun_management.ts) tracks
 platform thread IDs, live, peak and cumulative counts. Detailed thread
 information, CPU accounting, deadlock detection and JMX remain open.
 
-**F4.** Java 25 uses [arenas](../classes/modern_classlib/java/lang/foreign/Arena.java)
-and segments backed by the VM heap or a byte array. Tests include scalar
-and sequence layouts, structs, unions, explicit padding, nested group
-and sequence offsets, byte order, overlap, bounds, alignment, read-only
-access, cross-thread ownership and invalidation at close. The only tested
-foreign signature is native-order `int(int)`. The guest resolves `abs`
-to a fixed WebAssembly export. An arena-scoped callback goes through a
-WebAssembly import and resumes the Java method handle on the guest thread.
-Native comparison uses the locked Linux JDK 25. Arbitrary addresses,
-dynamic libraries, C aggregates and general platform ABIs are unsupported.
+**F4.** Java 25 [arenas](../classes/modern_classlib/java/lang/foreign/Arena.java)
+own VM allocations. Segments can also share the storage of byte, char,
+short, int, long, float and double arrays. The
+[probe](../ci/library_probes/ForeignProbe.java) checks bidirectional
+mutations, typed copies with overlap and byte swapping, alignment,
+read-only views, confinement and expiry. Layout handles accept open
+sequence coordinates and signed strides. The enclosing layout must fit
+when slicing. Further cases cover inferred sequence shapes, slicing and
+prefix allocators, and terminated UTF-8, UTF-16 and UTF-32 strings.
 
-**G1 and G2.** Launch explicit modules with
+The controlled [WebAssembly bridge](../src/ForeignCalls.ts) transports
+native-order scalars and preserves 64-bit integer values as two words.
+It exposes integer absolute value and selected single and double precision
+math functions. An upcall stub accepts up to 32 scalar arguments and a
+scalar or void result. Its arena stays acquired until the guest callback
+has returned. The tests use the pinned Linux JDK 25 for comparison.
+
+A numeric address has zero accessible bytes and cannot grant permission
+to invoke a function. A typed target can be recovered through a tracked
+pointer slot only within the original allocation's bounds, access rights
+and lifetime. Copying raw bytes does not transfer those rights. Dynamic
+library loading, aggregate calling conventions, unrestricted pointer
+access and the general native ABI remain open.
+
+**G1 and G2.** Launch a module using
 `--module-path mods -m app.module/app.Main`. The boot layer resolves
-dependencies, package ownership, transitive reads, services and qualified
-exports and opens. A public lookup can reach an unconditionally exported
-class without granting the base module an additional read edge. Invalid
-receivers passed to `canAccess` produce an argument error even when the
-caller lacks module access.
-Run `node --test ci/module_layer_test.cjs` for the
-negative compiler, classpath and runtime controls. Automatic modules,
-child layers, dynamic changes to access, complete descriptors and a full
-JDK module image remain outside this implementation.
+explicit and automatic modules, including manifest and filename-derived
+names. It tracks package ownership, transitive reads and qualified
+exports and opens. Caller checks apply to `addReads`, `addExports`,
+`addOpens` and `addUses`. The [access fixtures](../ci/module_layer_browser.mjs)
+observe grants and denials before and after updates. A public lookup can
+reach unconditionally exported classes without changing the read graph.
+
+[Service discovery](../src/ModuleServices.ts) respects the requested
+class loader and its parents. Loader-based discovery processes named
+providers before the class path, filters duplicate declarations and
+preserves the distinction between reload and cached iteration. Layer
+lookup stays within the resolved modules. Run
+`node --test ci/module_layer_test.cjs` for the compiler, class-path and
+runtime controls. User-defined layers, full module descriptors and a
+complete JDK module image remain open.

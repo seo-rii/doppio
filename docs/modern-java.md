@@ -2941,8 +2941,9 @@ contracts remain open; all broader flags stay false.
 
 Character data defaults to Java 25. Use `-Ddoppio.unicode.release=21` to
 run the Java 21 profile. The Linux and Chromium comparisons also cover
-InMemory links, opt-in HTTP, process restrictions, scoped memory, a
-fixed WebAssembly callback and explicit boot-layer modules. See the
+InMemory links, opt-in HTTP, process restrictions, scoped memory,
+scalar WebAssembly callbacks and explicit and automatic boot-layer
+modules. Linux Node also supports a restricted TCP loopback client. See the
 [host profiles and permissions](https://github.com/seo-rii/doppio/blob/modern/docs/host-feasibility.md#implemented-host-profiles)
 before enabling network or child-process access. The
 [execution plan](https://github.com/seo-rii/doppio/blob/modern/docs/remaining-compatibility.md)
