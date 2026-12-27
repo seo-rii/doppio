@@ -5,6 +5,7 @@ import java.lang.invoke.*;
 import java.nio.ByteOrder;
 import java.util.Arrays;
 import static java.lang.foreign.ValueLayout.*;
+import static java.lang.foreign.MemoryLayout.PathElement.*;
 
 public final class ForeignProbe {
   static void check(boolean passed) { if (!passed) throw new AssertionError(); }
@@ -19,6 +20,26 @@ public final class ForeignProbe {
     try (Arena arena = Arena.ofConfined()) {
       var layout = MemoryLayout.sequenceLayout(4, JAVA_LONG).withName("words");
       check(layout.byteSize() == 32 && layout.byteAlignment() == 8 && layout.name().get().equals("words"));
+      var integer = JAVA_INT.withName("number");
+      var overlay = MemoryLayout.unionLayout(integer, JAVA_SHORT).withName("value");
+      var record = MemoryLayout.structLayout(JAVA_BYTE, MemoryLayout.paddingLayout(3), overlay);
+      check(record.byteAlignment() == 4 && record.byteSize() == 8 && overlay.byteSize() == 4);
+      check(record.byteOffset(groupElement("value"), groupElement(1)) == 4);
+      check(record.select(groupElement(2), groupElement("number")).equals(integer));
+      var records = MemoryLayout.sequenceLayout(3, record);
+      check(records.byteOffset(sequenceElement(2), groupElement("value")) == 20);
+      check(records.select(sequenceElement(), groupElement(2)).equals(overlay));
+      check(record.withName("packet").withoutName().equals(record));
+      fails(IllegalArgumentException.class, () -> MemoryLayout.structLayout(JAVA_BYTE, JAVA_INT));
+      fails(IllegalArgumentException.class, () -> MemoryLayout.paddingLayout(0));
+      fails(IllegalArgumentException.class, () -> record.select(groupElement("missing")));
+      fails(IllegalArgumentException.class, () -> records.byteOffset(sequenceElement(3)));
+      fails(IllegalArgumentException.class, () -> records.byteOffset(sequenceElement()));
+      fails(IllegalArgumentException.class, () -> records.select(sequenceElement(1)));
+      fails(UnsupportedOperationException.class, () -> record.memberLayouts().clear());
+      var packets = arena.allocate(records);
+      packets.set(JAVA_INT, records.byteOffset(sequenceElement(2), groupElement(2)), -1);
+      check(packets.get(JAVA_SHORT, 20) == (short)-1);
       MemorySegment memory = arena.allocate(layout);
       check(memory.scope().isAlive() && memory.isNative() && memory.address() % 8 == 0);
       check(memory.get(JAVA_LONG, 0) == 0);

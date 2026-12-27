@@ -17,6 +17,29 @@ public interface MemoryLayout {
     return Math.addExact(offset, Math.multiplyExact(index, byteSize()));
   }
 
+  interface PathElement {
+    static PathElement groupElement(String name) { return new DoppioPath(true, Objects.requireNonNull(name), 0); }
+    static PathElement groupElement(long index) { return new DoppioPath(true, null, index); }
+    static PathElement sequenceElement() { return new DoppioPath(false, null, -1); }
+    static PathElement sequenceElement(long index) {
+      if (index < 0) throw new IllegalArgumentException();
+      return new DoppioPath(false, null, index);
+    }
+  }
+
+  default long byteOffset(PathElement... path) { return DoppioPath.resolve(this, true, path).offset; }
+  default MemoryLayout select(PathElement... path) { return DoppioPath.resolve(this, false, path).layout; }
+
+  static PaddingLayout paddingLayout(long size) { return new DoppioPadding(size, 1, null); }
+  static StructLayout structLayout(MemoryLayout... elements) {
+    java.util.List<MemoryLayout> fields = java.util.List.of(elements);
+    return new DoppioStruct(fields, DoppioGroup.natural(fields), null);
+  }
+  static UnionLayout unionLayout(MemoryLayout... elements) {
+    java.util.List<MemoryLayout> fields = java.util.List.of(elements);
+    return new DoppioUnion(fields, DoppioGroup.natural(fields), null);
+  }
+
   static SequenceLayout sequenceLayout(long count, MemoryLayout element) {
     return new SequenceLayout.Sequence(count, Objects.requireNonNull(element), element.byteAlignment(), null);
   }
