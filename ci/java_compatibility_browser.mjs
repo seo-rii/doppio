@@ -219,7 +219,7 @@ export async function createBrowserSession({ repoRoot = defaultRepoRoot,
           adapterSha256: provenance.adapter.sha256 };
       },
       async execute({ classesPath, mainClass, arguments: programArguments = [], timeoutMs, unicodeRelease, httpOrigin,
-        moduleName, standardInput = '', maxOutputBytes = outputLimitBytes }) {
+        moduleName, standardInput = '', maxOutputBytes = outputLimitBytes, requestHostCollection = false }) {
         requireCondition(!closed && !active, 'Browser sessions require one active execution at a time.');
         requireCondition(typeof mainClass === 'string' && mainClass.length > 0 &&
           Array.isArray(programArguments) && programArguments.every((argument) => typeof argument === 'string'),
@@ -252,6 +252,7 @@ export async function createBrowserSession({ repoRoot = defaultRepoRoot,
         let context;
         let registered;
         let timer;
+        let collectionTimer;
         let stop;
         const stopped = new Promise((resolve) => { stop = resolve; });
         const browserError = (message) => { record.browserErrors.push(message); stop(); };
@@ -288,6 +289,22 @@ export async function createBrowserSession({ repoRoot = defaultRepoRoot,
           timer = setTimeout(() => { record.timedOut = true; stop(); }, timeoutMs);
           const execution = (async () => {
             await page.goto(assets.baseUrl, { waitUntil: 'load', timeout: timeoutMs });
+            // Explicit reachability diagnostics only. Never expose a GC binding to guest code.
+            if (requestHostCollection) {
+              const inspector = await context.newCDPSession(page);
+              record.hostCollections = 0;
+              let busy = false;
+              collectionTimer = setInterval(async () => {
+                if (busy) return;
+                busy = true;
+                try {
+                  await inspector.send('HeapProfiler.collectGarbage');
+                  if (collectionTimer) record.hostCollections++;
+                } catch (error) {
+                  if (collectionTimer) browserError(error.message);
+                } finally { busy = false; }
+              }, 250);
+            }
             record.exitCode = await page.evaluate(async ({ baseUrl, registered, cliArguments,
               standardInput, maxOutputBytes }) => {
               const BFS = window.BrowserFS;
@@ -345,6 +362,8 @@ export async function createBrowserSession({ repoRoot = defaultRepoRoot,
           record.error = error.message;
         } finally {
           clearTimeout(timer);
+          clearInterval(collectionTimer);
+          collectionTimer = undefined;
           if (context) await context.close().catch((error) => { record.error ||= error.message; });
           if (registered) assets.unregisterClasses(registered.id);
           active = false;
