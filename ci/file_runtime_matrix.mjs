@@ -15,7 +15,7 @@ const lock = fs.readFileSync('ci/java_compatibility_toolchains.lock.json');
 validateToolchains(marker,JSON.parse(lock),hash(lock),[21,25]);
 const revision = ()=>execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
 
-export async function runFileMatrix({prefix,cases,matched,skipped = 0,generator}) {
+export async function runFileMatrix({prefix,cases,matched,skipped = 0,generator,headless = false}) {
   const folder = fs.mkdtempSync(path.resolve('build/'+prefix+'-'));
   const sources = cases.map(({name})=>path.resolve('ci/library_probes',name+'.java'));
   const extra = generator && path.resolve('ci/library_probes',generator+'.java');
@@ -52,6 +52,7 @@ export async function runFileMatrix({prefix,cases,matched,skipped = 0,generator}
             ? await browser.execute({classesPath:out,mainClass,timeoutMs:options.timeoutMs})
             : await runCommand(host==='native'?path.join(home,'bin/java'):process.execPath,[
               ...(host==='native'?['-XX:-UsePerfData','-Xverify:all',...nativeOptions]:['--no-deprecation',runner]),
+              ...(headless ? ['-Djava.awt.headless=true'] : []),
               '-Djava.io.tmpdir='+out,'-cp',out,mainClass],options);
           const limited = Object.hasOwn(unsupported,host);
           const row={release,name,host,driver,result,verdict:'failed'};

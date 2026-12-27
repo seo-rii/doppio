@@ -9,6 +9,8 @@ const special = new Set(['java/lang/System$Logger.java', 'java/lang/System$Doppi
   'sun/invoke/util/VerifyAccess.java']);
 const supportEntries = [
   'javax/naming/NamingException.class', 'javax/naming/Name.class',
+  // Desktop signatures and supertypes are supplied by the unchanged SDK.
+  'java/awt/', 'sun/awt/', 'java/beans/', 'javax/accessibility/', 'javax/print/attribute/', 'javax/swing/',
   'java/sql/Connection.class', 'java/sql/SQLException.class', 'java/sql/SQLType.class',
   'java/sql/Wrapper.class', 'javax/sql/PooledConnection.class', 'javax/sql/XAConnection.class',
   // Compile the model replacements against unchanged Java 8 language-model
@@ -41,7 +43,9 @@ function sourceFiles(directory) {
   return files;
 }
 
-// Keep the sealed language level local to the Class-File API and its implementation.
+// The sealed print attribute and its sole permitted provider form a separate
+// java.desktop compilation. All remaining desktop sources target Java 9.
+const isSealedPrint = relative => /^(javax\/print\/attribute\/standard\/OutputBin|sun\/print\/CustomOutputBin)\.(java|class)$/.test(relative);
 // Release 17 supplies the actual boxed/String nominal interfaces for compiler bridges.
 const implementation = 'jdk/internal/doppio/classfile';
 const isFacade = relative => relative.startsWith('java/lang/classfile/') ||
@@ -63,7 +67,8 @@ function compileClassFileMetadata({root, classlib, output, support, inputs, chec
   assert.deepEqual(fs.readdirSync(output), [], 'Compilation starts without stale implementation classes');
   const sourceHashes = inputs.map(file => [file, sha(fs.readFileSync(file))]);
   const runtime = path.join(root, 'vendor/java_home/lib/rt.jar'), runtimeHash = sha(fs.readFileSync(runtime));
-  const shims = inputs.filter(file => !special.has(relative(file)) && !isFacade(relative(file)));
+  const print = inputs.filter(file => isSealedPrint(relative(file)));
+  const shims = inputs.filter(file => !special.has(relative(file)) && !isFacade(relative(file)) && !isSealedPrint(relative(file)));
   const facade = inputs.filter(file => isFacade(relative(file)));
   const host = inputs.filter(file => special.has(relative(file)));
   assert.ok(shims.length && facade.some(file => relative(file).startsWith(implementation + '/')));
@@ -73,7 +78,9 @@ function compileClassFileMetadata({root, classlib, output, support, inputs, chec
     {command: 'javac', arguments: ['-J-Dfile.encoding=UTF8', '--release', '9', '-implicit:none',
       '--patch-module', 'java.base=' + classlib + path.delimiter + support, '-d', output, ...shims], cwd: root},
     {command: 'javac', arguments: ['-J-Dfile.encoding=UTF8', '--release', '17', '-implicit:none',
-      '--patch-module', 'java.base=' + output + path.delimiter + classlib, '-d', output, ...facade], cwd: root}
+      '--patch-module', 'java.base=' + output + path.delimiter + classlib, '-d', output, ...facade], cwd: root},
+    {command: 'javac', arguments: ['-J-Dfile.encoding=UTF8', '--release', '17', '-implicit:none',
+      '--patch-module', 'java.desktop=' + classlib, '-d', output, ...print], cwd: root}
   ];
   if (includeSpecial) operations.push({command: 'javac', arguments: [
     '-J-Dfile.encoding=UTF8', '-source', '9', '-target', '9', '-implicit:none',
@@ -90,7 +97,7 @@ function compileClassFileMetadata({root, classlib, output, support, inputs, chec
     assert.ok(stat.isFile() && item.endsWith('.class'));
     const bytes = fs.readFileSync(filename);
     assert.equal(bytes.readUInt32BE(0), 0xcafebabe, item);
-    assert.equal(bytes.readUInt32BE(4), isFacade(slash(item)) ? 61 : 53, item);
+    assert.equal(bytes.readUInt32BE(4), isFacade(slash(item)) || isSealedPrint(slash(item)) ? 61 : 53, item);
     emitted.add(slash(item));
   }
   for (const file of inputs) assert.ok(emitted.has(relative(file).replace(/\.java$/, '.class')), file);
