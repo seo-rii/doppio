@@ -1,3 +1,4 @@
+import {foreignSignature, foreignCall, foreignCallback} from '../ForeignCalls';
 import * as JVMTypes from '../../includes/JVMTypes';
 import * as Doppio from '../doppiojvm';
 import * as fs from 'fs';
@@ -418,51 +419,36 @@ export default function (): any {
     }
   }
 
-  // (import "m" "f" (func $f (param i32)))
-  // (func (export "abs") (param i32) (result i32)
-  //   local.get 0 local.get 0 i32.const 31 i32.shr_s i32.xor
-  //   local.get 0 i32.const 31 i32.shr_s i32.sub)
-  // (func (export "call") (param i32) local.get 0 call $f)
-  // Upcalls bridge the guest's asynchronous stack. The import schedules the
-  // guest frame and its continuation supplies the result on that thread.
-  let unaryModule: WebAssembly.Module;
-  function unaryInstance(callback: (value: number) => void): any {
-    if (!unaryModule) unaryModule = new WebAssembly.Module(new Uint8Array([
-      0,97,115,109,1,0,0,0,
-      1,10,2,96,1,127,1,127,96,1,127,0,
-      2,7,1,1,109,1,102,0,1,
-      3,3,2,0,1,
-      7,14,2,3,97,98,115,0,1,4,99,97,108,108,0,2,
-      10,25,2,16,0,32,0,32,0,65,31,117,115,32,0,65,31,117,107,11,
-      6,0,32,0,16,0,11
-    ]));
-    return new WebAssembly.Instance(unaryModule, {m: {f: callback}}).exports;
-  }
   class ForeignLinker {
-    public static 'abs0(I)I'(thread: JVMThread, value: number): number {
+    public static 'signature0(Ljava/lang/String;)Ljava/lang/String;'(thread: JVMThread,
+        name: JVMTypes.java_lang_String): JVMTypes.java_lang_String {
+      const signature = foreignSignature(name.toString());
+      return signature ? Doppio.VM.Util.initString(thread.getBsCl(), signature) : null;
+    }
+    public static 'call0(Ljava/lang/String;[J)J'(thread: JVMThread, name: JVMTypes.java_lang_String,
+        words: JVMTypes.JVMArray<Long>): Long {
       try {
-        return unaryInstance(() => {}).abs(value);
+        return foreignCall(name.toString(), words.array);
       } catch (e) {
-        thread.throwNewException('Ljava/lang/UnsupportedOperationException;', 'WebAssembly execution unavailable');
+        thread.throwNewException('Ljava/lang/UnsupportedOperationException;', 'WebAssembly scalar call unavailable');
       }
     }
   }
   class ForeignSegment {
-    public static 'upcall0(I)I'(thread: JVMThread, segment: any, value: number): void {
-      let instance: any;
+    public static 'upcall0(Ljava/lang/String;[J)Ljava/lang/Object;'(thread: JVMThread, segment: any,
+        signature: JVMTypes.java_lang_String, words: JVMTypes.JVMArray<Long>): void {
       try {
-        instance = unaryInstance((argument: number) => {
+        foreignCallback(signature.toString(), words.array, () => {
           thread.setStatus(ThreadStatus.ASYNC_WAITING);
-          segment['dispatch(I)I'](thread, [argument], (error: JVMTypes.java_lang_Throwable, result: number) => {
-            if (error) thread.throwException(error);
-            else thread.asyncReturn(result);
-          });
+          segment['dispatch([J)Ljava/lang/Object;'](thread, [words],
+            (error: JVMTypes.java_lang_Throwable, result: JVMTypes.java_lang_Object) => {
+              if (error) thread.throwException(error);
+              else thread.asyncReturn(result);
+            });
         });
       } catch (e) {
-        thread.throwNewException('Ljava/lang/UnsupportedOperationException;', 'WebAssembly execution unavailable');
-        return;
+        thread.throwNewException('Ljava/lang/UnsupportedOperationException;', 'WebAssembly callback unavailable');
       }
-      instance.call(value);
     }
   }
 

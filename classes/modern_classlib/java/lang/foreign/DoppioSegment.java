@@ -7,9 +7,9 @@ import java.util.Optional;
 
 final class DoppioSegment implements MemorySegment {
   final DoppioArena arena;
-  java.lang.invoke.MethodHandle callback;
-  native int upcall0(int value);
-  int dispatch(int value) throws Throwable { return (int)callback.invokeExact(value); }
+  DoppioLinker.Function function;
+  native Object upcall0(String signature, long[] words);
+  Object dispatch(long[] words) throws Throwable { return DoppioLinker.dispatch(this, words); }
   private final DoppioRegion region;
   private final int start, length;
   private final boolean readOnly;
@@ -34,15 +34,20 @@ final class DoppioSegment implements MemorySegment {
     Objects.requireNonNull(thread);
     return arena.owner == null || arena.owner == thread;
   }
+  private DoppioSegment view(int index, int bytes, boolean immutable) {
+    DoppioSegment segment = new DoppioSegment(arena, region, index, bytes, immutable);
+    if (index == start) segment.function = function;
+    return segment;
+  }
   public MemorySegment asReadOnly() {
-    return readOnly ? this : new DoppioSegment(arena, region, start, length, true);
+    return readOnly ? this : view(start, length, true);
   }
   private int bounds(long offset, long bytes) {
     if (offset < 0 || bytes < 0 || offset > length - bytes) throw new IndexOutOfBoundsException();
     return start + (int)offset;
   }
   public MemorySegment asSlice(long offset, long size) {
-    return new DoppioSegment(arena, region, bounds(offset, size), (int)size, readOnly);
+    return view(bounds(offset, size), (int)size, readOnly);
   }
   static long offset(ValueLayout layout, long index) {
     long size = layout.byteSize();
