@@ -1,0 +1,6 @@
+mix.plain.Main$Good
+mix.plain.Main$Good
+mix.plain.Main$Broken
+mix.plain.Main$NoConstructor
+mix.plain.Main$Missing
+mix.plain.Main

@@ -38,8 +38,8 @@ const binding = 'MODULES|transitive|service-only|cache|reload|uses|direct-denied
 const dynamic = 'MODULES|dynamic|caller|reflection|lookup|direct|delegated|unnamed|uses\n';
 const automatic = 'MODULES|automatic|filename|manifest|reads|opens|constructor|service\n';
 const automaticRoot = 'MODULES|automatic-root|service|manifest-main\n';
-const mixed = 'MODULES|mixed|caller|uses|context|explicit|isolation|order|dedup|reload\n';
-const plain = 'SERVICES|classpath|context|explicit|dedup|cache|reload\n';
+const mixed = 'MODULES|mixed|caller|uses|context|explicit|isolation|order|dedup|reload|stream|factory|errors\n';
+const plain = 'SERVICES|classpath|context|explicit|dedup|cache|reload|stream|errors\n';
 console.log(output);
 save();
 

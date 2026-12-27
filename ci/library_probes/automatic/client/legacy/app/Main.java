@@ -23,6 +23,9 @@ public class Main {
     check(api.canUse(Greeter.class) && api.addUses(String.class) == api);
     check(api.getDescriptor().uses().isEmpty() && Run.read() == 73);
     Iterator<Greeter> services = ServiceLoader.load(ModuleLayer.boot(), Greeter.class).iterator();
+    ServiceLoader.Provider<Greeter> provider =
+        ServiceLoader.load(ModuleLayer.boot(), Greeter.class).stream().findFirst().orElseThrow();
+    check(provider.type().getName().equals("legacy.plugin.Greeting") && provider.get().value() == 73);
     Greeter instance = services.next();
     check(instance.value() == 73 && instance.getClass().getModule() == plugin);
     // Automatic descriptor derivation preserves repeated provider declarations.
