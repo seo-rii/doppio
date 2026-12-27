@@ -1,6 +1,5 @@
 package java.net.http;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.ByteBuffer;
@@ -14,16 +13,20 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Flow;
 import javax.net.ssl.SSLSession;
 
-/** One bounded, cancellable exchange. Fetch is opt-in at VM creation. */
+/**
+ * One bounded, cancellable exchange. Fetch is opt-in at VM creation. The
+ * host streams requests in Node and with confirmed browser HTTP/2 or HTTP/3.
+ * Browser HTTP/1.x buffers at most 16 MiB and dispatches only on completion.
+ * Never replay a failed stream as a second request.
+ */
 final class DoppioHttpExchange<T> extends CompletableFuture<HttpResponse<T>>
     implements Runnable, HttpResponse.ResponseInfo, Flow.Subscription {
   private final HttpRequest request;
   private final HttpResponse.BodyHandler<T> handler;
   private volatile boolean cancelled;
   private long demand;
-  private volatile CompletableFuture<byte[]> publishing;
+  private volatile DoppioHttpUpload upload;
   private boolean invalid;
-  private volatile Flow.Subscription publisher;
   private volatile Thread worker;
   private HttpHeaders headers;
   // Initialized by the host before returning the response payload.
@@ -31,7 +34,11 @@ final class DoppioHttpExchange<T> extends CompletableFuture<HttpResponse<T>>
   private int status;
 
   static native boolean enabled();
-  private native void fetch(String uri, String method, String headers, byte[] body, int timeout) throws IOException;
+  native void prepareUpload(boolean buffer);
+  native void writeUpload(byte[] data) throws IOException;
+  native void finishUpload();
+  native void failUpload();
+  private native void fetch(String uri, String method, String headers, int timeout) throws IOException;
   private native byte[] readChunk() throws IOException;
   private native void abort();
   private native void release();
@@ -88,45 +95,9 @@ final class DoppioHttpExchange<T> extends CompletableFuture<HttpResponse<T>>
     Thread running = worker;
     if (interrupt && running != null) running.interrupt();
     synchronized (this) { notifyAll(); }
-    Flow.Subscription pending = publisher;
-    if (pending != null) pending.cancel();
-    CompletableFuture<byte[]> waiting = publishing;
-    if (waiting != null) waiting.cancel(false);
+    DoppioHttpUpload pending = upload;
+    if (pending != null) pending.stop();
     return true;
-  }
-
-  private byte[] payload() throws Exception {
-    if (!request.bodyPublisher().isPresent()) return null;
-    HttpRequest.BodyPublisher body = request.bodyPublisher().get();
-    CompletableFuture<byte[]> result = new CompletableFuture<>();
-    publishing = result;
-    if (cancelled) return null;
-    ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-    body.subscribe(new Flow.Subscriber<ByteBuffer>() {
-      public void onSubscribe(Flow.Subscription s) {
-        publisher = s;
-        if (cancelled) s.cancel();
-        else s.request(Long.MAX_VALUE);
-      }
-      public void onNext(ByteBuffer buffer) {
-        if (cancelled || result.isDone()) return;
-        if (buffer.remaining() > 16777216 - bytes.size()) {
-          result.completeExceptionally(new IOException("HTTP request exceeds 16 MiB"));
-          publisher.cancel();
-          return;
-        }
-        byte[] chunk = new byte[buffer.remaining()];
-        buffer.get(chunk);
-        bytes.write(chunk,0,chunk.length);
-      }
-      public void onError(Throwable error) { result.completeExceptionally(error); }
-      public void onComplete() { result.complete(bytes.toByteArray()); }
-    });
-    byte[] data = result.get();
-    publishing = null;
-    publisher = null;
-    if (body.contentLength() >= 0 && data.length != body.contentLength()) throw new IOException("Invalid HTTP content length");
-    return data;
   }
 
   public void run() {
@@ -137,10 +108,18 @@ final class DoppioHttpExchange<T> extends CompletableFuture<HttpResponse<T>>
       request.headers().map().forEach((name,values) -> {
         for (String value : values) lines.append(name).append(':').append(value).append('\n');
       });
-      byte[] bytes = payload();
+      Optional<HttpRequest.BodyPublisher> publisher = request.bodyPublisher();
       if (cancelled) return;
       int timeout = request.timeout().map(d -> (int)Math.min(Integer.MAX_VALUE, Math.max(1, d.toMillis()))).orElse(0);
-      fetch(request.uri().toASCIIString(),request.method(),lines.toString(),bytes,timeout);
+      String uri = request.uri().toASCIIString();
+      String method = request.method();
+      if (publisher.isPresent() && !cancelled) {
+        upload = new DoppioHttpUpload(this, publisher.get());
+        if (cancelled) return;
+        upload.start(method);
+      }
+      fetch(uri,method,lines.toString(),timeout);
+      upload = null;
       if (cancelled) return;
       Map<String,List<String>> received = new LinkedHashMap<>();
       for (String line : responseLines.split("\n")) {
@@ -185,12 +164,13 @@ final class DoppioHttpExchange<T> extends CompletableFuture<HttpResponse<T>>
     } catch (ExecutionException error) {
       completeExceptionally(error.getCause());
     } catch (Throwable error) {
-      completeExceptionally(error);
+      Throwable cause = upload == null ? null : upload.failure;
+      completeExceptionally(cause == null || error instanceof HttpTimeoutException ? error : cause);
     } finally {
       release();
-      publishing = null;
+      if (upload != null) upload.stop();
+      upload = null;
       worker = null;
-      publisher = null;
     }
   }
 }

@@ -1,11 +1,13 @@
 package java.net.http;
 
 import java.io.FileNotFoundException;
+import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Iterator;
@@ -102,7 +104,7 @@ public abstract class HttpRequest {
 
     public static BodyPublisher fromPublisher(Flow.Publisher<? extends ByteBuffer> publisher, long contentLength) {
       Objects.requireNonNull(publisher);
-      if (contentLength < 0L) {
+      if (contentLength <= 0L) {
         throw new IllegalArgumentException();
       }
       return new FixedLengthPublisher(publisher, contentLength);
@@ -139,8 +141,7 @@ public abstract class HttpRequest {
     public static BodyPublisher ofFile(Path path) throws FileNotFoundException {
       Objects.requireNonNull(path);
       try {
-        byte[] bytes = java.nio.file.Files.readAllBytes(path);
-        return new ByteArrayPublisher(bytes, 0, bytes.length);
+        return new InputStreamPublisher(path, Files.size(path));
       } catch (java.io.IOException e) {
         FileNotFoundException exception = new FileNotFoundException(path.toString());
         exception.initCause(e);
@@ -163,7 +164,7 @@ public abstract class HttpRequest {
       for (int i = 0; i < publishers.length; i++) {
         BodyPublisher publisher = Objects.requireNonNull(publishers[i]);
         long length = publisher.contentLength();
-        if (length < 0L || total < 0L) {
+        if (length < 0L || total < 0L || length > Long.MAX_VALUE - total) {
           total = -1L;
         } else {
           total += length;
@@ -347,12 +348,17 @@ public abstract class HttpRequest {
     }
 
     public void subscribe(Flow.Subscriber<? super ByteBuffer> subscriber) {
-      Objects.requireNonNull(subscriber);
-      subscriber.onSubscribe(new EmptySubscription());
-      if (length > 0) {
-        subscriber.onNext(ByteBuffer.wrap(bytes, offset, length));
-      }
-      subscriber.onComplete();
+      new DoppioHttpSubscription.Source(subscriber) {
+        private int position;
+        ByteBuffer read() {
+          int size = Math.min(16384, length - position);
+          if (size == 0) return null;
+          ByteBuffer part = ByteBuffer.wrap(bytes, offset + position, size).slice();
+          position += size;
+          done = position == length;
+          return part;
+        }
+      }.start();
     }
   }
 
@@ -368,55 +374,68 @@ public abstract class HttpRequest {
     }
 
     public void subscribe(Flow.Subscriber<? super ByteBuffer> subscriber) {
-      Objects.requireNonNull(subscriber);
-      subscriber.onSubscribe(new EmptySubscription());
-      try {
-        Iterator<byte[]> iterator = iterable.iterator();
-        while (iterator.hasNext()) {
-          byte[] bytes = Objects.requireNonNull(iterator.next());
-          if (bytes.length > 0) {
-            subscriber.onNext(ByteBuffer.wrap(bytes));
+      new DoppioHttpSubscription.Source(subscriber) {
+        private Iterator<byte[]> iterator;
+        ByteBuffer read() {
+          if (iterator == null) iterator = iterable.iterator();
+          while (iterator.hasNext()) {
+            byte[] bytes = Objects.requireNonNull(iterator.next());
+            if (bytes.length > 0) {
+              done = !iterator.hasNext();
+              return ByteBuffer.wrap(bytes);
+            }
           }
+          return null;
         }
-        subscriber.onComplete();
-      } catch (Throwable throwable) {
-        subscriber.onError(throwable);
-      }
+      }.start();
     }
   }
 
   private static final class InputStreamPublisher implements BodyPublisher {
     private final Supplier<? extends InputStream> streamSupplier;
+    private final Path path;
+    private final long length;
 
     private InputStreamPublisher(Supplier<? extends InputStream> streamSupplier) {
       this.streamSupplier = streamSupplier;
+      this.path = null;
+      this.length = -1;
+    }
+
+    private InputStreamPublisher(Path path, long length) {
+      this.streamSupplier = null;
+      this.path = path;
+      this.length = length;
     }
 
     public long contentLength() {
-      return -1L;
+      return length;
     }
 
     public void subscribe(Flow.Subscriber<? super ByteBuffer> subscriber) {
       Objects.requireNonNull(subscriber);
-      subscriber.onSubscribe(new EmptySubscription());
-      InputStream stream = streamSupplier.get();
-      if (stream == null) {
-        subscriber.onError(new java.io.IOException("streamSupplier returned null"));
+      InputStream source;
+      try {
+        source = path == null ? streamSupplier.get() : Files.newInputStream(path);
+      } catch (IOException error) {
+        new DoppioHttpSubscription.Source(subscriber) {
+          ByteBuffer read() throws IOException { throw error; }
+        }.start();
         return;
       }
-      try {
-        try {
-          byte[] bytes = stream.readAllBytes();
-          if (bytes.length > 0) {
-            subscriber.onNext(ByteBuffer.wrap(bytes));
-          }
-        } finally {
-          stream.close();
+      new DoppioHttpSubscription.Source(subscriber) {
+        ByteBuffer read() throws IOException {
+          if (source == null) throw new IOException("streamSupplier returned null");
+          byte[] chunk = new byte[16384];
+          int n = source.read(chunk);
+          return n < 0 ? null : ByteBuffer.wrap(chunk, 0, n);
         }
-        subscriber.onComplete();
-      } catch (Throwable throwable) {
-        subscriber.onError(throwable);
-      }
+        void close() {
+          if (source != null) {
+            try { source.close(); } catch (IOException ignored) {}
+          }
+        }
+      }.start();
     }
   }
 
@@ -434,44 +453,8 @@ public abstract class HttpRequest {
     }
 
     public void subscribe(Flow.Subscriber<? super ByteBuffer> subscriber) {
-      Objects.requireNonNull(subscriber);
-      subscriber.onSubscribe(new EmptySubscription());
-      try {
-        for (int i = 0; i < publishers.length; i++) {
-          ConcatForwardingSubscriber forwarding = new ConcatForwardingSubscriber(subscriber);
-          publishers[i].subscribe(forwarding);
-          if (forwarding.error != null) {
-            throw forwarding.error;
-          }
-        }
-        subscriber.onComplete();
-      } catch (Throwable throwable) {
-        subscriber.onError(throwable);
-      }
+      new DoppioHttpSubscription.Concat(subscriber, publishers).start();
     }
-  }
-
-  private static final class ConcatForwardingSubscriber implements Flow.Subscriber<ByteBuffer> {
-    private final Flow.Subscriber<? super ByteBuffer> target;
-    private Throwable error;
-
-    private ConcatForwardingSubscriber(Flow.Subscriber<? super ByteBuffer> target) {
-      this.target = target;
-    }
-
-    public void onSubscribe(Flow.Subscription subscription) {
-      subscription.request(Long.MAX_VALUE);
-    }
-
-    public void onNext(ByteBuffer item) {
-      target.onNext(item);
-    }
-
-    public void onError(Throwable throwable) {
-      error = throwable;
-    }
-
-    public void onComplete() {}
   }
 
   private static final class UnknownLengthPublisher implements BodyPublisher {
@@ -506,11 +489,6 @@ public abstract class HttpRequest {
     public void subscribe(Flow.Subscriber<? super ByteBuffer> subscriber) {
       publisher.subscribe(subscriber);
     }
-  }
-
-  private static final class EmptySubscription implements Flow.Subscription {
-    public void request(long n) {}
-    public void cancel() {}
   }
 
   private static String requireHeaderName(String name) {

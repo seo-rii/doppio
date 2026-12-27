@@ -368,6 +368,80 @@ export default function (): any {
     }
   }
 
+  const HTTP_LIMIT = 16 * 1024 * 1024;
+
+  // A fetch body has one in-flight write. Resolving writer.write means the
+  // host has pulled that chunk, so the guest may request another Flow item.
+  // Browsers cannot stream HTTP/1.x requests. Unless the granted origin has
+  // negotiated HTTP/2 or HTTP/3, send a bounded body after completion instead.
+  function streamingUpload(origin: string): boolean {
+    if (typeof host.TransformStream !== 'function') return false;
+    if (!util.are_in_browser()) return true;
+    if (!/^https:\/\//.test(origin) || !host.Request || !('duplex' in host.Request.prototype) ||
+        !host.performance || !host.performance.getEntriesByType) return false;
+    const entries = host.performance.getEntriesByType('resource').concat(host.performance.getEntriesByType('navigation'));
+    return entries.some((entry: any) => /^h[23]$/.test(entry.nextHopProtocol) &&
+      entry.name.indexOf(origin + '/') === 0);
+  }
+
+  class HttpUpload {
+    public finished: Promise<void>;
+    public stream: any;
+    public buffer = new Uint8Array(0);
+    public size = 0;
+    private writer: any;
+    private controller: any;
+    private resolve: () => void;
+    private reject: (failure: Error) => void;
+    private settled = false;
+    public failed = false;
+
+    constructor(streaming: boolean) {
+      this.finished = new Promise<void>((resolve, reject) => {
+        this.resolve = resolve;
+        this.reject = reject;
+      });
+      // A synchronous publisher can fail before fetch starts.
+      this.finished.catch(() => {});
+      if (streaming) {
+        this.stream = new host.TransformStream({start: (controller: any) => { this.controller = controller; }});
+        this.writer = this.stream.writable.getWriter();
+      }
+    }
+
+    public write(bytes: Uint8Array): Promise<void> | void {
+      if (this.settled) throw new Error('HTTP upload stopped');
+      const end = this.size + bytes.length;
+      if (end > HTTP_LIMIT) throw new Error('HTTP request exceeds 16 MiB');
+      this.size = end;
+      if (this.writer) return this.writer.write(bytes);
+      if (end > this.buffer.length) {
+        const grown = new Uint8Array(Math.min(HTTP_LIMIT, Math.max(8192, end, 2 * this.buffer.length)));
+        grown.set(this.buffer);
+        this.buffer = grown;
+      }
+      this.buffer.set(bytes, end - bytes.length);
+    }
+
+    public finish(): void {
+      if (this.settled) return;
+      const complete = () => {
+        this.settled = true;
+        this.resolve();
+      };
+      if (this.writer) this.writer.close().then(complete, (error: Error) => this.fail(error));
+      else complete();
+    }
+
+    public fail(error: Error): void {
+      if (this.settled) return;
+      this.settled = true;
+      this.failed = true;
+      if (this.controller) this.controller.error(error);
+      this.reject(error);
+    }
+  }
+
   // This property belongs to the host's VM startup options. Java code cannot
   // expand the grant by changing java.lang.System properties at runtime.
   class java_net_http_DoppioHttpExchange {
@@ -378,12 +452,44 @@ export default function (): any {
 
     public static 'abort()V'(thread: JVMThread, receiver: any): void {
       if (receiver.$cancel) receiver.$cancel();
+      else if (receiver.$upload) receiver.$upload.fail(new Error('HTTP request aborted'));
     }
 
-    public static 'fetch(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;[BI)V'(
+    public static 'prepareUpload(Z)V'(thread: JVMThread, receiver: any, buffer: boolean): void {
+      const origin = thread.getJVM().getSystemProperty('doppio.http.origin');
+      receiver.$upload = new HttpUpload(!buffer && streamingUpload(origin));
+    }
+
+    public static 'writeUpload([B)V'(thread: JVMThread, receiver: any, bytes: JVMTypes.JVMArray<number>): void {
+      try {
+        const upload: HttpUpload = receiver.$upload;
+        if (!upload) throw new Error('HTTP upload stopped');
+        const written = upload.write(new Uint8Array(<any>bytes.array));
+        if (!written) return;
+        thread.setStatus(ThreadStatus.ASYNC_WAITING);
+        written.then(() => {
+          if (thread.getStatus() === ThreadStatus.ASYNC_WAITING) thread.asyncReturn();
+        }, failure => {
+          if (thread.getStatus() === ThreadStatus.ASYNC_WAITING) thread.throwNewException('Ljava/io/IOException;', String(failure));
+        });
+      } catch (failure) {
+        thread.throwNewException('Ljava/io/IOException;', String(failure));
+      }
+    }
+
+    public static 'finishUpload()V'(thread: JVMThread, receiver: any): void {
+      if (receiver.$upload) receiver.$upload.finish();
+    }
+
+    public static 'failUpload()V'(thread: JVMThread, receiver: any): void {
+      if (receiver.$upload) receiver.$upload.fail(new Error('HTTP body publisher failed'));
+    }
+
+    public static 'fetch(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)V'(
         thread: JVMThread, receiver: any, uri: JVMTypes.java_lang_String,
         method: JVMTypes.java_lang_String, lines: JVMTypes.java_lang_String,
-        payload: JVMTypes.JVMArray<number>, timeout: number): void {
+        timeout: number): void {
+      const upload: HttpUpload = receiver.$upload;
       const prefix = 'java/net/http/DoppioHttpExchange/';
       // Guest request accessors can yield after the worker's last check.
       // Make the final check and controller publication one host operation.
@@ -393,6 +499,7 @@ export default function (): any {
         // JVMThread.halt bypasses the guest finally block. Drop the timer
         // and release a live reader even while a read is pending.
         if (timer !== null) clearTimeout(timer);
+        if (upload) upload.fail(new Error('HTTP request aborted'));
         controller.abort();
         const reader = receiver.$reader;
         if (reader) {
@@ -406,7 +513,7 @@ export default function (): any {
         cancel();
       }, timeout) : null;
       receiver.$cancel = cancel;
-      receiver.$remaining = 16777216;
+      receiver.$remaining = HTTP_LIMIT;
       thread.abortHostRequest = cancel;
       thread.setStatus(ThreadStatus.ASYNC_WAITING);
       function waiting(): boolean {
@@ -429,11 +536,24 @@ export default function (): any {
           }
           headers.append(name, line.slice(i + 1));
         }
-        const result = await host.fetch(url, {
+        const options: any = {
           method: method.toString(), headers, signal: controller.signal, credentials: 'omit',
-          body: payload && payload.array.length ? new Uint8Array(<any>payload.array) : undefined,
           referrerPolicy: 'no-referrer', redirect: 'manual', cache: 'no-store'
-        });
+        };
+        if (upload) {
+          if (upload.failed) throw new Error('HTTP body publisher failed');
+          if (upload.stream) {
+            options.body = upload.stream.readable;
+            options.duplex = 'half';
+          } else {
+            await upload.finished;
+            if (upload.size > 0) options.body = upload.buffer.subarray(0, upload.size);
+            upload.buffer = null;
+          }
+        }
+        if (controller.signal.aborted || receiver[prefix + 'cancelled']) throw new Error('HTTP request aborted');
+        const response = host.fetch(url, options);
+        const result = upload && upload.stream ? (await Promise.all([response, upload.finished]))[0] : await response;
         if (controller.signal.aborted) throw new Error('HTTP request aborted');
         if (result.type === 'opaqueredirect') throw new Error('Opaque redirect response');
         receiver[prefix + 'status'] = result.status;
@@ -445,6 +565,7 @@ export default function (): any {
       exchange().then(() => {
         if (waiting()) thread.asyncReturn();
       }, failure => {
+        cancel();
         if (waiting()) thread.throwNewException(timedOut ? 'Ljava/net/http/HttpTimeoutException;' :
           'Ljava/io/IOException;', timedOut ? 'HTTP request timed out' : String(failure));
       });
@@ -488,6 +609,8 @@ export default function (): any {
     public static 'release()V'(thread: JVMThread, receiver: any): void {
       if (thread.abortHostRequest === receiver.$cancel) thread.abortHostRequest = null;
       if (receiver.$reader) receiver.$cancel();
+      if (receiver.$upload) receiver.$upload.fail(new Error('HTTP upload stopped'));
+      receiver.$upload = null;
       receiver.$cancel = null;
     }
   }
