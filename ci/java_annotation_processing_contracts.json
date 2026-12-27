@@ -1,0 +1,21 @@
+{
+  "ProcessingDefaults": {
+    "source": "fad399ea8925abdd382e88dd5a0b3aaecb3dd1f9615e8bb7b3a2b65826a36f96",
+    "trees": {
+      "21": "23fc26aa24df77cc0660a1a61e36da6b1666c7be7ed8442edf2c1058fc5777e7",
+      "25": "001312faecb9757ff48f2949a76b9c29fc2d18e7c9258de5f4e28362648007f1"
+    },
+    "output": {
+      "21": [
+        "GENERATED|source=true|targets=[PACKAGE, TYPE, METHOD, CONSTRUCTOR, FIELD, LOCAL_VARIABLE, PARAMETER]",
+        "MESSAGES|[ERROR/1, ERROR/2/a, WARNING/3, WARNING/4/a, NOTE/5, NOTE/6/a]",
+        "ROUND|direct=[a, c, b]|classes=[c, b, a]|modifiable=false"
+      ],
+      "25": [
+        "GENERATED|source=true|targets=[PACKAGE, TYPE, METHOD, CONSTRUCTOR, FIELD, LOCAL_VARIABLE, PARAMETER]",
+        "MESSAGES|[ERROR/1, ERROR/2/a, WARNING/3, WARNING/4/a, NOTE/5, NOTE/6/a]",
+        "ROUND|direct=[a, c, b]|classes=[c, b, a]|modifiable=false"
+      ]
+    }
+  }
+}
