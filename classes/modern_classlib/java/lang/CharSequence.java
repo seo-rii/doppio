@@ -13,6 +13,14 @@ public interface CharSequence {
 
   char charAt(int index);
 
+  default void getChars(int start, int end, char[] destination, int offset) {
+    int size = length();
+    if (start < 0 || start > end || end > size) throw new IndexOutOfBoundsException();
+    int available = destination.length - (end - start);
+    if (offset < 0 || offset > available) throw new IndexOutOfBoundsException();
+    for (int i = start; i < end; i++) destination[offset++] = charAt(i);
+  }
+
   default boolean isEmpty() {
     return length() == 0;
   }

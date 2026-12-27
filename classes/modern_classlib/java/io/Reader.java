@@ -1,6 +1,10 @@
 package java.io;
 
 import java.nio.CharBuffer;
+import java.nio.ReadOnlyBufferException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 public abstract class Reader implements Readable, Closeable {
   private static final int TRANSFER_BUFFER_SIZE = 8192;
@@ -20,7 +24,14 @@ public abstract class Reader implements Readable, Closeable {
   }
 
   public int read(CharBuffer target) throws IOException {
+    if (target.isReadOnly()) throw new ReadOnlyBufferException();
     int len = target.remaining();
+    if (target.hasArray()) {
+      int position = target.position();
+      int count = read(target.array(), target.arrayOffset() + position, len);
+      if (count > 0) ((java.nio.Buffer)target).position(position + count);
+      return count;
+    }
     char[] cbuf = new char[len];
     int count = read(cbuf, 0, len);
     if (count > 0) {
@@ -130,6 +141,107 @@ public abstract class Reader implements Readable, Closeable {
           throw new IOException("Stream closed");
         }
       }
+    };
+  }
+
+  private String remainingText() throws IOException {
+    StringBuilder text = new StringBuilder();
+    char[] chunk = new char[TRANSFER_BUFFER_SIZE];
+    int length;
+    while ((length = read(chunk, 0, chunk.length)) != -1) text.append(chunk, 0, length);
+    return text.toString();
+  }
+
+  public String readAllAsString() throws IOException {
+    return remainingText();
+  }
+
+  public List<String> readAllLines() throws IOException {
+    return linesOf(remainingText());
+  }
+
+  private static List<String> linesOf(String text) {
+    List<String> lines = new ArrayList<>();
+    int start = 0;
+    for (int i = 0; i < text.length(); i++) {
+      char ch = text.charAt(i);
+      if (ch != '\r' && ch != '\n') continue;
+      lines.add(text.substring(start, i));
+      if (ch == '\r' && i + 1 < text.length() && text.charAt(i + 1) == '\n') i++;
+      start = i + 1;
+    }
+    if (start < text.length()) lines.add(text.substring(start));
+    return Collections.unmodifiableList(lines);
+  }
+
+  // Keep a live sequence. In particular, appending to a StringBuilder can
+  // make additional characters available after an earlier EOF.
+  public static Reader of(CharSequence source) {
+    if (source == null) throw new NullPointerException();
+    return new Reader() {
+      private boolean closed;
+      private int position;
+      private int saved;
+
+      private void ensureOpen() throws IOException {
+        if (closed) throw new IOException("Stream closed");
+      }
+
+      public int read() throws IOException {
+        ensureOpen();
+        return position < source.length() ? source.charAt(position++) : -1;
+      }
+
+      public int read(char[] target, int offset, int length) throws IOException {
+        ensureOpen();
+        validateBufferBounds(target, offset, length);
+        if (length == 0) return 0;
+        int count = Math.min(length, source.length() - position);
+        if (count <= 0) return -1;
+        source.getChars(position, position + count, target, offset);
+        position += count;
+        return count;
+      }
+
+      public String readAllAsString() throws IOException {
+        ensureOpen();
+        String remaining = source.subSequence(position, source.length()).toString();
+        position += remaining.length();
+        return remaining;
+      }
+
+      public List<String> readAllLines() throws IOException {
+        return linesOf(readAllAsString());
+      }
+
+      public long skip(long count) throws IOException {
+        ensureOpen();
+        int available = source.length() - position;
+        if (available <= 0) return 0;
+        long skipped = Math.max(-position, Math.min(count, available));
+        position += (int) skipped;
+        return skipped;
+      }
+
+      public boolean ready() throws IOException {
+        ensureOpen();
+        return true;
+      }
+
+      public boolean markSupported() { return true; }
+
+      public void mark(int readAheadLimit) throws IOException {
+        if (readAheadLimit < 0) throw new IllegalArgumentException("Read-ahead limit < 0");
+        ensureOpen();
+        saved = position;
+      }
+
+      public void reset() throws IOException {
+        ensureOpen();
+        position = saved;
+      }
+
+      public void close() { closed = true; }
     };
   }
 

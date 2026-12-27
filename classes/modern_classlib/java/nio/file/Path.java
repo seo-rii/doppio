@@ -4,6 +4,7 @@ import java.io.File;
 import java.io.IOException;
 import java.net.URI;
 import java.util.Iterator;
+import java.util.NoSuchElementException;
 
 public interface Path extends Comparable<Path>, Iterable<Path>, Watchable {
   static Path of(String first, String... more) {
@@ -32,21 +33,45 @@ public interface Path extends Comparable<Path>, Iterable<Path>, Watchable {
 
   boolean startsWith(Path other);
 
-  boolean startsWith(String other);
+  default boolean startsWith(String other) {
+    return startsWith(getFileSystem().getPath(other));
+  }
 
   boolean endsWith(Path other);
 
-  boolean endsWith(String other);
+  default boolean endsWith(String other) {
+    return endsWith(getFileSystem().getPath(other));
+  }
 
   Path normalize();
 
   Path resolve(Path other);
 
-  Path resolve(String other);
+  default Path resolve(String other) {
+    return resolve(getFileSystem().getPath(other));
+  }
 
-  Path resolveSibling(Path other);
+  default Path resolve(Path first, Path... more) {
+    Path result = resolve(first);
+    for (Path next : more) result = result.resolve(next);
+    return result;
+  }
 
-  Path resolveSibling(String other);
+  default Path resolve(String first, String... more) {
+    Path result = resolve(first);
+    for (String next : more) result = result.resolve(next);
+    return result;
+  }
+
+  default Path resolveSibling(Path other) {
+    if (other == null) throw new NullPointerException();
+    Path parent = getParent();
+    return parent == null ? other : parent.resolve(other);
+  }
+
+  default Path resolveSibling(String other) {
+    return resolveSibling(getFileSystem().getPath(other));
+  }
 
   Path relativize(Path other);
 
@@ -56,7 +81,12 @@ public interface Path extends Comparable<Path>, Iterable<Path>, Watchable {
 
   Path toRealPath(LinkOption... options) throws IOException;
 
-  File toFile();
+  default File toFile() {
+    if (getFileSystem() != FileSystems.getDefault()) {
+      throw new UnsupportedOperationException("Path not associated with default file system.");
+    }
+    return new File(toString());
+  }
 
   WatchKey register(
     WatchService watcher,
@@ -64,9 +94,22 @@ public interface Path extends Comparable<Path>, Iterable<Path>, Watchable {
     WatchEvent.Modifier... modifiers
   ) throws IOException;
 
-  WatchKey register(WatchService watcher, WatchEvent.Kind<?>... events) throws IOException;
+  default WatchKey register(WatchService watcher, WatchEvent.Kind<?>... events) throws IOException {
+    return register(watcher, events, new WatchEvent.Modifier[0]);
+  }
 
-  Iterator<Path> iterator();
+  default Iterator<Path> iterator() {
+    return new Iterator<Path>() {
+      private int index;
+      public boolean hasNext() { return index < getNameCount(); }
+      public Path next() {
+        if (!hasNext()) throw new NoSuchElementException();
+        Path name = getName(index);
+        index++;
+        return name;
+      }
+    };
+  }
 
   int compareTo(Path other);
 
