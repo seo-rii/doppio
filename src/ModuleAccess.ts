@@ -3,17 +3,8 @@ import {Method} from './methods';
 import {ClassData} from './ClassData';
 import {ThreadStatus} from './enums';
 import * as JVMTypes from '../includes/JVMTypes';
-import {moduleGraph, moduleAccess, RuntimeModule} from './ModuleGraph';
-
-type Obj = JVMTypes.java_lang_Object;
-export interface ProviderList {
-  service: ClassData;
-  entries: {owner: RuntimeModule; name: string}[];
-}
-
-// Do not expose authority through a guest-settable field or a provider name.
-export const layerServices = new WeakMap<Obj, Obj>();
-export const serviceProviders = new WeakMap<Obj, ProviderList>();
+import {moduleGraph, moduleAccess} from './ModuleGraph';
+import {serviceEntry} from './ModuleServices';
 
 export function moduleCaller(thread: JVMThread, wrapper?: string): ClassData {
   const trace = thread.getStackTrace(), bootstrap = thread.getBsCl();
@@ -57,15 +48,8 @@ export function moduleEntry(thread: JVMThread, method: Method, locals: any[]): b
     thread.throwNewException('Ljava/lang/IllegalAccessException;', 'Inaccessible target ' + target.$cls.getExternalName());
     return true;
   }
-  if (owner === 'Ljava/util/ServiceLoader;' && (name === 'iterator' || name === 'reload')) {
-    const helper: any = layerServices.get(locals[0]);
-    if (!helper) return false;
-    thread.setStatus(ThreadStatus.ASYNC_WAITING);
-    helper[method.signature](thread, [], (error: JVMTypes.java_lang_Throwable, value: Obj) => {
-      if (error) thread.throwException(error);
-      else thread.asyncReturn(value);
-    });
-    return true;
+  if (owner === 'Ljava/util/ServiceLoader;') {
+    return serviceEntry(thread, name === 'load' ? moduleCaller(thread) : null, method, locals);
   }
   const accessible = owner === 'Ljava/lang/reflect/AccessibleObject;';
   const enable = accessible && (name === 'trySetAccessible' || name === 'setAccessible');

@@ -3,8 +3,9 @@ import {ClassData, ReferenceClassData} from './ClassData';
 import {ThreadStatus} from './enums';
 import * as util from './util';
 import * as JVMTypes from '../includes/JVMTypes';
-import {moduleGraph, moduleAccess, RuntimeModule, ModuleTarget} from './ModuleGraph';
-import {layerServices, serviceProviders, ProviderList, moduleCaller} from './ModuleAccess';
+import {moduleGraph, RuntimeModule, ModuleTarget} from './ModuleGraph';
+import {moduleCaller} from './ModuleAccess';
+import {loadServices, serviceProviders} from './ModuleServices';
 
 type Obj = JVMTypes.java_lang_Object;
 type JClass = JVMTypes.java_lang_Class;
@@ -150,41 +151,11 @@ function serviceError(thread: JVMThread, reason: string): void {
 export const serviceMethods = {
   'load(Ljava/lang/ModuleLayer;Ljava/lang/Class;)Ljava/util/ServiceLoader;':
       (thread: JVMThread, layer: Obj, service: JClass) => {
-    if (!layer || !service) {
+    if (!layer) {
       thread.throwNewException('Ljava/lang/NullPointerException;', '');
       return;
     }
-    const bootstrap = thread.getBsCl(), graph = moduleGraph(bootstrap);
-    const caller = moduleCaller(thread), source = graph && caller && graph.owner(caller);
-    const name = service.$cls.getExternalName();
-    if (source && (!source.canUse(service.$cls) || !moduleAccess(caller, service.$cls))) {
-      serviceError(thread, source.name + ' cannot use ' + name);
-      return;
-    }
-    const list: ProviderList = {service: service.$cls, entries: []};
-    if (graph) graph.modules.forEach(owner => {
-      const providers = owner.providers.get(name);
-      if (providers) providers.forEach(provider => list.entries.push({owner, name: provider}));
-    });
-    // Retain the guest ServiceLoader object and its stock classpath methods.
-    // A private association selects the layer-specific iterator and reload.
-    thread.setStatus(ThreadStatus.ASYNC_WAITING);
-    bootstrap.initializeClass(thread, 'Ljava/util/DoppioLayerServices;', (helper: Reference) => {
-      if (!helper) return;
-      const type = <Reference> bootstrap.getInitializedClass(thread, 'Ljava/util/ServiceLoader;');
-      const loader: any = new (type.getConstructor(thread))(thread);
-      loader['<init>(Ljava/lang/Class;Ljava/lang/ClassLoader;)V'](thread,
-        [service, service.$cls.getLoader().getLoaderObject()], (error: Exception) => {
-          if (error) { thread.throwException(error); return; }
-          const instance: any = new (helper.getConstructor(thread))(thread);
-          instance['<init>(I)V'](thread, [list.entries.length], (failure: Exception) => {
-            if (failure) { thread.throwException(failure); return; }
-            serviceProviders.set(instance, list);
-            layerServices.set(loader, instance);
-            thread.asyncReturn(loader);
-          });
-        });
-    });
+    loadServices(thread, moduleCaller(thread), service);
   }
 };
 
