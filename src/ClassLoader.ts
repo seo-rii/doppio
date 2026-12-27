@@ -4259,6 +4259,164 @@ function addReferenceIdentityOverlay(data: Buffer): Buffer {
     Buffer.concat([clear.slice(0, 5), enqueue]));
 }
 
+/**
+ * Publish complete method_info entries for the compiler, reflection and
+ * ordinary JVM linkage. Delegates use erased helper descriptors internally.
+ */
+function addArrayAtomicBufferMethods(data: Buffer, typeStr: string): Buffer {
+  const atomic = /^Ljava\/util\/concurrent\/atomic\/Atomic(Boolean|Integer|Long|Reference)(Array)?;$/.exec(typeStr);
+  const buffer = /^Ljava\/nio\/(Byte|Char|Double|Float|Int|Long|Short|MappedByte)?Buffer;$/.exec(typeStr);
+  if (!atomic && !buffer && typeStr !== 'Ljava/util/Arrays;') return data;
+
+  const names: {[index: number]: string} = {}, pool = constantPoolEnd(data, names);
+  const table = methodsInfo(data, pool.offset), constants: Buffer[] = [], methods: Buffer[] = [];
+  const cache = new Map<string, number>();
+  function entry(key: string, bytes: () => Buffer): number {
+    if (!cache.has(key)) cache.set(key, pool.count + constants.push(bytes()) - 1);
+    return cache.get(key);
+  }
+  function utf(value: string): number {
+    return entry('utf:' + value, () => utf8Constant(value));
+  }
+  function cls(type: string): number {
+    return entry('class:' + type, () => Buffer.concat([Buffer.from([7]), u2(utf(type.slice(1, -1)))]));
+  }
+  function ref(owner: string, name: string, desc: string): number {
+    const pair = entry('pair:' + name + desc, () =>
+      Buffer.concat([Buffer.from([12]), u2(utf(name)), u2(utf(desc))]));
+    return entry(owner + name + desc, () => Buffer.concat([Buffer.from([10]), u2(cls(owner)), u2(pair)]));
+  }
+
+  const base = 'Ljava/nio/Buffer;', byteBuffer = 'Ljava/nio/ByteBuffer;';
+  const existing = new Set<string>();
+  let original = data;
+  for (let i = 0, at = table.countOffset + 2; i < table.count; i++, at = skipMember(data, at)) {
+    const key = names[data.readUInt16BE(at + 2)] + names[data.readUInt16BE(at + 4)];
+    existing.add(key);
+    // Typed buffers override these methods on modern JDKs.
+    if (typeStr === base && /^(position\(I|limit\(I|mark\(|reset\(|clear\(|flip\(|rewind\()\)Ljava\/nio\/Buffer;$/.test(key)) {
+      if (original === data) original = Buffer.from(data);
+      original.writeUInt16BE(data.readUInt16BE(at) & ~0x10, at);
+    }
+  }
+
+  function method(flags: number, name: string, args: string, result: string,
+      target: string, targetName: string, targetDesc: string, virtual = false, signature?: string): void {
+    const desc = '(' + args + ')' + result;
+    if (existing.has(name + desc)) return;
+    existing.add(name + desc);
+    const loads: number[] = [];
+    let slots = 0;
+    const params = (flags & 8 ? '' : typeStr) + args;
+    for (const p of params.match(/\[*(?:L[^;]+;|[BCDFIJSZ])/g) || []) {
+      loads.push(p === 'J' ? 0x16 : p[0] === 'L' || p[0] === '[' ? 0x19 : 0x15, slots);
+      slots += p === 'J' ? 2 : 1;
+    }
+    const body = [Buffer.from(loads.concat([virtual ? 0xb6 : 0xb8])), u2(ref(target, targetName, targetDesc))];
+    if (result[0] === 'L' && targetDesc.slice(targetDesc.indexOf(')') + 1) !== result) {
+      body.push(Buffer.from([0xc0]), u2(cls(result)));
+    }
+    body.push(Buffer.from([result === 'V' ? 0xb1 : result === 'J' ? 0xad : result[0] === 'L' ? 0xb0 : 0xac]));
+    const code = Buffer.concat(body);
+    const attrs = signature ? [u2(utf('Signature')), u4(2), u2(utf(signature))] : [];
+    methods.push(Buffer.concat([u2(flags), u2(utf(name)), u2(utf(desc)), u2(signature ? 2 : 1),
+      u2(utf('Code')), u4(code.length + 12), u2(Math.max(slots, result === 'J' ? 2 : 1)),
+      u2(slots), u4(code.length), code, u2(0), u2(0), ...attrs]));
+  }
+
+  const object = 'Ljava/lang/Object;';
+  if (atomic) {
+    const value = ({Boolean: 'Z', Integer: 'I', Long: 'J', Reference: object} as {[kind: string]: string})[atomic[1]];
+    const index = atomic[2] ? 'I' : '';
+    // The retained CAS and volatile accesses provide the required ordering
+    // (stronger for plain, opaque, acquire/release and weak operations).
+    const operation = (name: string, target: string, values: string, result: string): void => {
+      const desc = '(' + index + values + ')' + result;
+      const sig = value === object ? desc.split(object).join(index ? 'TE;' : 'TV;') : undefined;
+      const exchange = target === 'exchange';
+      method(atomic[1] === 'Boolean' && name === 'weakCompareAndSetPlain' ? 1 : 17,
+        name, index + values, result, exchange ? 'Ljava/util/concurrent/atomic/DoppioAtomic;' : typeStr,
+        target, exchange ? '(' + typeStr + desc.slice(1) : desc, !exchange, sig);
+    };
+    for (const suffix of ['Plain', 'Opaque', 'Acquire']) operation('get' + suffix, 'get', '', value);
+    for (const suffix of ['Plain', 'Opaque', 'Release']) operation('set' + suffix, 'set', value, 'V');
+    for (const suffix of ['Plain', 'Volatile', 'Acquire', 'Release']) {
+      operation('weakCompareAndSet' + suffix, 'compareAndSet', value + value, 'Z');
+    }
+    for (const suffix of ['', 'Acquire', 'Release']) {
+      operation('compareAndExchange' + suffix, 'exchange', value + value, value);
+    }
+  } else if (!buffer) {
+    const helper = 'Ljava/util/DoppioArrayOps;', comparator = 'Ljava/util/Comparator;';
+    for (const range of ['', 'II']) {
+      const arrays = (name: string, element: string, cmp = false): void => {
+        const arg = '[' + element + range, erased = object + range;
+        const result = name === 'equals' ? 'Z' : 'I';
+        const type = '[TT;' + range;
+        const signature = cmp ? '<T:Ljava/lang/Object;>(' + type + type + 'Ljava/util/Comparator<-TT;>;)' + result :
+          element === 'Ljava/lang/Comparable;' ? '<T::Ljava/lang/Comparable<-TT;>;>(' + type + type + ')I' : undefined;
+        method(9, name, arg + arg + (cmp ? comparator : ''), result, helper, name,
+          '(' + erased + erased + (cmp ? comparator : '') + ')' + result, false, signature);
+      };
+      for (const element of ['Z', 'B', 'C', 'D', 'F', 'I', 'J', 'S', object]) {
+        arrays('compare', element === object ? 'Ljava/lang/Comparable;' : element);
+        arrays('mismatch', element);
+        if (range) arrays('equals', element);
+        if ('BIJS'.indexOf(element) >= 0) arrays('compareUnsigned', element);
+      }
+      for (const name of ['compare', 'equals', 'mismatch']) arrays(name, object, true);
+    }
+  } else {
+    const helper = 'Ljava/nio/DoppioBuffers;', mapped = buffer[1] === 'MappedByte';
+    if (typeStr === base) {
+      for (const key of ['duplicate()', 'slice()', 'slice(II)']) {
+        const split = key.indexOf('(');
+        if (!existing.has(key + base)) {
+          methods.push(Buffer.concat([u2(0x401), u2(utf(key.slice(0, split))), u2(utf(key.slice(split) + base)), u2(0)]));
+        }
+      }
+    } else {
+      for (const name of ['clear', 'flip', 'limit', 'mark', 'position', 'reset', 'rewind']) {
+        const arg = name === 'limit' || name === 'position' ? 'I' : '';
+        method(mapped ? 17 : 1, name, arg, typeStr, base, name, '(' + arg + ')' + base, true);
+      }
+      if (mapped) {
+        for (const name of ['compact', 'duplicate', 'slice']) {
+          method(1, name, '', typeStr, byteBuffer, name, '()' + byteBuffer, true);
+        }
+        method(1, 'slice', 'II', typeStr, byteBuffer, 'slice', '(II)' + byteBuffer, true);
+      } else {
+        for (const name of ['duplicate', 'slice']) {
+          method(0x1041, name, '', base, typeStr, name, '()' + typeStr, true);
+        }
+        method(0x1041, 'slice', 'II', base, typeStr, 'slice', '(II)' + typeStr, true);
+        method(1, 'slice', 'II', typeStr, helper, 'slice', '(' + base + 'II)' + base);
+        method(1, 'mismatch', typeStr, 'I', helper, 'mismatch', '(' + base + base + ')I');
+        const element = ({Byte:'B', Char:'C', Double:'D', Float:'F', Int:'I', Long:'J', Short:'S'} as
+          {[kind: string]: string})[buffer[1]];
+        for (const name of ['get', 'put']) {
+          for (const range of ['', 'II']) {
+            method(1, name, 'I[' + element + range, typeStr, helper, name,
+              '(' + base + 'I' + object + range + ')' + base);
+          }
+        }
+        method(1, 'put', 'I' + typeStr + 'II', typeStr, helper, 'put', '(' + base + 'I' + base + 'II)' + base);
+        if (typeStr === byteBuffer) {
+          method(17, 'alignmentOffset', 'II', 'I', helper, 'alignmentOffset', '(' + typeStr + 'II)I');
+          method(17, 'alignedSlice', 'I', typeStr, helper, 'alignedSlice', '(' + typeStr + 'I)' + typeStr);
+        } else if (buffer[1] === 'Char') {
+          method(1, 'getChars', 'II[CI', 'V', helper, 'getChars', '(' + typeStr + 'II[CI)V');
+          method(17, 'isEmpty', '', 'Z', helper, 'isEmpty', '(' + typeStr + ')Z');
+        }
+      }
+    }
+  }
+  return Buffer.concat([original.slice(0, 8), u2(pool.count + constants.length),
+    original.slice(10, pool.offset), ...constants, original.slice(pool.offset, table.countOffset),
+    u2(table.count + methods.length), original.slice(table.countOffset + 2, table.endOffset),
+    ...methods, original.slice(table.endOffset)]);
+}
+
 export function applyModernBootstrapOverlays(typeStr: string, data: Buffer): Buffer {
   if (typeStr === 'Ljava/lang/Thread;') {
     data = addStaticNoopModernOverlay(data, 'onSpinWait', '()V', 0,
@@ -4367,6 +4525,7 @@ export function applyModernBootstrapOverlays(typeStr: string, data: Buffer): Buf
   if (typeStr === 'Ljava/nio/MappedByteBuffer;') {
     data = addJavaNioMappedByteBufferModernOverlays(data);
   }
+  data = addArrayAtomicBufferMethods(data, typeStr);
   // Keep this last so pre-existing String overlay CP operands do not change.
   if (typeStr === 'Ljava/lang/Integer;' || typeStr === 'Ljava/lang/Long;' ||
       typeStr === 'Ljava/lang/Float;' || typeStr === 'Ljava/lang/Double;' ||

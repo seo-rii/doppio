@@ -38,7 +38,26 @@ const {applyModernBootstrapOverlays, ClassLoader} = load('ClassLoader');
 const {decodeMethodCode, BytecodeVerificationError} = load('BytecodeVerifier');
 const {verifyMethodTypes} = load('BytecodeTypeVerifier');
 const rtJar = path.join(repoRoot, 'vendor/java_home/lib/rt.jar');
+const additions = [
+  'java/nio/Buffer',
+  'java/nio/ByteBuffer',
+  'java/nio/CharBuffer',
+  'java/nio/DoubleBuffer',
+  'java/nio/FloatBuffer',
+  'java/nio/IntBuffer',
+  'java/nio/LongBuffer',
+  'java/nio/ShortBuffer',
+  'java/util/Arrays',
+  'java/util/concurrent/atomic/AtomicBoolean',
+  'java/util/concurrent/atomic/AtomicInteger',
+  'java/util/concurrent/atomic/AtomicIntegerArray',
+  'java/util/concurrent/atomic/AtomicLong',
+  'java/util/concurrent/atomic/AtomicLongArray',
+  'java/util/concurrent/atomic/AtomicReference',
+  'java/util/concurrent/atomic/AtomicReferenceArray'
+];
 const exactClasses = [
+  ...additions,
   'java/lang/Thread', 'java/lang/ref/Reference', 'java/lang/Class', 'java/lang/reflect/Executable',
   'java/lang/reflect/Constructor', 'java/lang/reflect/AccessibleObject', 'java/lang/reflect/Field',
   'sun/reflect/annotation/TypeAnnotation$LocationInfo', 'sun/reflect/annotation/AnnotatedTypeFactory',
@@ -305,9 +324,9 @@ const lifecycle = (owner, name, descriptor) => lifecycleMethods.some(([cls, meth
 const sequences = ['java/util/Collections', 'java/util/LinkedList', 'java/util/LinkedHashSet', 'java/util/LinkedHashMap'];
 
 test('E1 and ServiceLoader add 18 delegates while preserving the 152 D4 and earlier overlay bodies', () => {
-  assert.equal(inventory.selected.length, 46);
-  assert.equal(inventory.generated.length, 170);
-  assert.equal(inventory.unchanged, 1671);
+  assert.equal(inventory.selected.length, 62);
+  assert.equal(inventory.generated.length, 454);
+  assert.equal(inventory.unchanged, 2182);
   assert.equal(inventory.generated.filter(entry => isNominalConstantDelegate(entry.className, entry.member.name)).length, 3);
   assert.equal(nominalDescriptorAliases.length, 1, 'Only the held-type descriptor native redirects a stock MethodType method');
   assert.equal(inventory.generated.filter(entry => isHiddenClassDelegate(entry.className, entry.member.name)).length, 15);
@@ -316,7 +335,13 @@ test('E1 and ServiceLoader add 18 delegates while preserving the 152 D4 and earl
   const identity = inventory.generated.map(({className, member, bytes}) =>
     [className, member.name, member.descriptor, member.flags, member.code.maxStack, member.code.maxLocals,
       bytes.toString('hex')]);
-  const e1Identity = identity.filter(([owner, name]) => !(owner === 'java/util/ServiceLoader' && name === 'findFirst'));
+  const earlier = identity.filter(([owner,name]) => !additions.includes(owner) &&
+    !(owner === 'java/nio/MappedByteBuffer' && name !== 'force'));
+  const added = identity.filter(row => !earlier.includes(row));
+  assert.equal(added.filter(([owner]) => owner === 'java/util/Arrays').length,59);
+  assert.equal(added.filter(([owner]) => owner.startsWith('java/util/concurrent/atomic/')).length,91);
+  assert.equal(added.filter(([owner]) => owner.startsWith('java/nio/')).length,134);
+  const e1Identity = earlier.filter(([owner, name]) => !(owner === 'java/util/ServiceLoader' && name === 'findFirst'));
   assert.equal(e1Identity.length, 169);
   const d4Identity = e1Identity.filter(([className]) => !sequences.includes(className));
   assert.equal(d4Identity.length, 152);
@@ -723,12 +748,12 @@ test('every generated overlay body passes pure decoding and type checking withou
   const {failures, obligations} = verifyAll(inventory.generated);
   assert.deepEqual(failures, []);
   assert.ok(obligations > 0, 'symbolic obligations are retained, not bypassed or claimed discharged');
-  t.diagnostic('170 generated methods checked; ' + obligations + ' metadata obligations remain for linking');
+  t.diagnostic('454 generated methods checked; ' + obligations + ' metadata obligations remain for linking');
 });
 
 test('all original and generated Code methods in transformed bootstrap classes pass pure verification', t => {
-  assert.equal(inventory.all.length, 1841);
+  assert.equal(inventory.all.length, 2636);
   const {failures, obligations} = verifyAll(inventory.all);
   assert.deepEqual(failures, []);
-  t.diagnostic('1841 methods checked; ' + obligations + ' metadata obligations remain for linking');
+  t.diagnostic('2636 methods checked; ' + obligations + ' metadata obligations remain for linking');
 });

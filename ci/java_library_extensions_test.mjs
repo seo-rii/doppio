@@ -14,6 +14,21 @@ const filename = path.join(root, 'build/java-library-extensions-results.json');
 const sha = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 const timeoutMs = 120000;
 const drivers = {
+  ArrayAtomicBuffers: {
+    phase:'D3/E1/F1',
+    profile:true,
+    source:'06d8527dddc2fcf21b8aa238231ddf48bb432173957e18a33d7ab03a5c5924cd',
+    trees:{
+      21:'12b1085d590dc07c136abee33dd71398fd68a6b1a017ba07759c5f74afb2ef5e',
+      25:'bb431c789d6656f89bf2f0125ab6fa97e4f255cbf7f206f94ebe10f38923b1be'
+    },
+    output:[
+      'ARRAYS|primitives=8|unsigned=4|nulls=true|ranges=true|float=total-order',
+      'ATOMIC|classes=7|witness=true|identity=true|long=exact|bounds=true',
+      'BUFFERS|typed=7|heap=true|direct=true|marks=true|overlap=true|bounds=true'
+    ],
+    byRelease:{21:'ALIGN|heap=8|invalid=rejected',25:'ALIGN|heap=1|invalid=rejected'}
+  },
   FutureObservations: {
     phase:'D3',
     source:'8ecf67bc457ac1b39842e9a1c5ba6f42205bb2f509ae67a107518db6bf70f549',
@@ -99,16 +114,19 @@ try {
         const prefix = host === 'chromium' ? ['chromium','Doppio.VM.CLI'] :
           host === 'node' ? [process.execPath,'--no-deprecation',runner] :
             [path.join(home,'bin/java'),'-XX:-UsePerfData','-Xverify:all'];
+        const javaRelease = plan.profile ? release : undefined;
+        const expected = plan.byRelease ? [...plan.output,plan.byRelease[release]] : plan.output;
+        if (javaRelease && host !== 'native') prefix.push('-Ddoppio.java.release=' + release);
         const command = [...prefix,'-cp',host === 'chromium' ? '/classes' : classesPath,mainClass];
         const cell = {phase:plan.phase,name,release,host};
         ledger.executions.push(cell);
-        cell.result = host === 'chromium' ? await browser.execute({classesPath,mainClass,timeoutMs}) :
+        cell.result = host === 'chromium' ? await browser.execute({classesPath,mainClass,timeoutMs,javaRelease}) :
           await runCommand(command[0],command.slice(1),{cwd:scratch,timeoutMs});
         save();
-        check(cell.result,command,host === 'chromium' ? '/work' : scratch,plan.output);
+        check(cell.result,command,host === 'chromium' ? '/work' : scratch,expected);
         if (host === 'chromium') assert.deepEqual(cell.result.browserErrors,[]);
         assert.equal(treeDigest(classesPath),compiled.treeSha256);
-        cell.outcomes = plan.output.length;
+        cell.outcomes = expected.length;
         console.log(name,release,host,cell.outcomes,'outcomes');
       }
     }

@@ -218,7 +218,7 @@ export async function createBrowserSession({ repoRoot = defaultRepoRoot,
         return { ...verified, chromiumExecutableSha256: provenance.chromiumExecutable.sha256,
           adapterSha256: provenance.adapter.sha256 };
       },
-      async execute({ classesPath, mainClass, arguments: programArguments = [], timeoutMs, unicodeRelease, httpOrigin,
+      async execute({ classesPath, mainClass, arguments: programArguments = [], timeoutMs, unicodeRelease, javaRelease, httpOrigin,
         moduleName, standardInput = '', maxOutputBytes = outputLimitBytes, requestHostCollection = false }) {
         requireCondition(!closed && !active, 'Browser sessions require one active execution at a time.');
         requireCondition(typeof mainClass === 'string' && mainClass.length > 0 &&
@@ -232,6 +232,9 @@ export async function createBrowserSession({ repoRoot = defaultRepoRoot,
         requireCondition(unicodeRelease === undefined || [21, 25].includes(unicodeRelease),
           'Unicode data requires a pinned release.');
         const vmOptions = unicodeRelease === undefined ? [] : ['-Ddoppio.unicode.release=' + unicodeRelease];
+        requireCondition(javaRelease === undefined || [21, 25].includes(javaRelease),
+          'Library behavior requires a pinned release.');
+        if (javaRelease !== undefined) vmOptions.push('-Ddoppio.java.release=' + javaRelease);
         if (httpOrigin !== undefined) {
           const origin = new URL(httpOrigin);
           requireCondition(origin.origin === httpOrigin && origin.protocol === 'http:' &&

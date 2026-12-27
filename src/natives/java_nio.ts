@@ -452,12 +452,27 @@ export default function (): any {
     }
   }
 
+  class DoppioBuffers {
+    public static 'alignmentOffset0(Ljava/nio/ByteBuffer;II)I'(thread: JVMThread, b: any,
+        index: number, unit: number): number {
+      // Backing-array offsets are also valid on sliced read-only heap views.
+      const heap = b['java/nio/ByteBuffer/hb'] != null;
+      if (heap && unit > (thread.getJVM().getSystemProperty('doppio.java.release') === '21' ? 8 : 1)) {
+        thread.throwNewException('Ljava/lang/UnsupportedOperationException;', 'Unit size unsupported for non-direct buffers: ' + unit);
+        return 0;
+      }
+      const origin = heap ? b['java/nio/ByteBuffer/offset'] : b['java/nio/Buffer/address'].toNumber();
+      return (origin + index) & (unit - 1);
+    }
+  }
+
   // Export line. This is what DoppioJVM sees.
   return {
     'java/lang/foreign/DoppioRegion': ForeignRegion,
     'java/lang/foreign/DoppioLinker': ForeignLinker,
     'java/lang/foreign/DoppioSegment': ForeignSegment,
     'sun/misc/Cleaner': DirectBufferCleaner,
+    'java/nio/DoppioBuffers': DoppioBuffers,
     'java/nio/Bits': java_nio_Bits,
     'java/nio/MappedByteBuffer': java_nio_MappedByteBuffer
   };
