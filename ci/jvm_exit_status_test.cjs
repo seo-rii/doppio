@@ -6,6 +6,8 @@ const runtimeRoot = path.resolve(process.env.DOPPIO_RELEASE_CLI_ROOT ||
   path.join(__dirname, '../build/release-cli'));
 const JVM = require(path.join(runtimeRoot, 'src/jvm')).default;
 const {JVMThread} = require(path.join(runtimeRoot, 'src/threading'));
+const ThreadPool = require(path.join(runtimeRoot, 'src/threadpool')).default;
+const Parker = require(path.join(runtimeRoot, 'src/parker')).default;
 const {JVMStatus, ThreadStatus} = require(path.join(runtimeRoot, 'src/enums'));
 
 let scenarios = 0;
@@ -14,27 +16,8 @@ let scenarios = 0;
 // is represented by pending frames so completion occurs only after the caller's
 // internal frame has unwound, and dispatch must finish before ordinary shutdown.
 function makeThread(vm) {
-  const thread = {
-    stack: [], status: ThreadStatus.ASYNC_WAITING, dispatches: [], statuses: [], closed: 0,
-    setStatus(status) {
-      if (status === ThreadStatus.TERMINATED) {
-        this.stack.length = 0;
-      }
-      this.status = status;
-      this.statuses.push(status);
-    },
-    throwException(error) {
-      JVMThread.prototype.throwException.call(this, error);
-    },
-    throwNewException(descriptor, message) {
-      this.throwException({descriptor, message});
-    },
-    handleUncaughtException(error) {
-      JVMThread.prototype.handleUncaughtException.call(this, error);
-    },
-    close() { this.closed++; }
-  };
-  thread.jvmThreadObj = {
+  const mirror = {
+    ref: ++vm.nextRef, 'java/lang/Thread/daemon': 0,
     'dispatchUncaughtException(Ljava/lang/Throwable;)V'(actualThread, args) {
       assert.equal(actualThread, thread);
       assert.equal(thread.stack.length, 0, 'The launch continuation must unwind before dispatch.');
@@ -43,17 +26,40 @@ function makeThread(vm) {
       thread.setStatus(ThreadStatus.RUNNABLE);
     }
   };
+  const thread = new JVMThread(vm, vm.threadPool, mirror);
+  Object.assign(thread, {
+    dispatches: [], closed: 0,
+    // Synthetic Java frames do not run Thread.exit(). Still publish every
+    // transition to the real pool so it can schedule, cancel and drain.
+    setStatus(status) {
+      if (status === ThreadStatus.TERMINATED) this.stack.length = 0;
+      this.rawSetStatus(status);
+    },
+    throwNewException(descriptor, message) {
+      this.throwException({descriptor, message});
+    },
+    close() { this.closed++; }
+  });
+  thread.setStatus(ThreadStatus.ASYNC_WAITING);
   return thread;
 }
 
 function makeLaunch(major, options = {}) {
+  const parker = new Parker();
   const vm = {
+    nextRef: 0, emptySignals: 0,
+    isJITDisabled: () => true, getBootstrapClassLoader: () => vm.bsCl, getParker: () => parker,
     status: JVMStatus.BOOTED, exitCode: 0, dumpJITStats: false,
     completions: [], shutdownCodes: [], calls: [],
     hasVMBooted: JVM.prototype.hasVMBooted
   };
-  const thread = vm.firstThread = makeThread(vm);
-  vm.threadPool = {getThreads() { return [thread]; }};
+  // Record each notification. The scenario explicitly advances the JVM
+  // callback after it has checked the intermediate launch/shutdown state.
+  vm.threadPool = new ThreadPool(() => {
+    assert.deepEqual(vm.threadPool.getThreads(), []);
+    vm.emptySignals++;
+    return false;
+  });
 
   function invoke(name, actualThread, args, callback) {
     assert.equal(actualThread, thread);
@@ -127,6 +133,7 @@ function makeLaunch(major, options = {}) {
       }; }};
     }
   };
+  const thread = vm.firstThread = makeThread(vm);
   return vm;
 }
 
@@ -144,7 +151,7 @@ function finishCall(vm, name, error) {
   assert.ok(vm.firstThread.stack.some((frame) => frame.kind === 'internal'));
   // InternalStackFrame.run pops itself and suspends before entering its JS continuation.
   vm.firstThread.stack.length = 0;
-  vm.firstThread.status = ThreadStatus.ASYNC_WAITING;
+  vm.firstThread.setStatus(ThreadStatus.ASYNC_WAITING);
   call.callback(error);
   assert.deepEqual(vm.completions, [], 'Main completion must not finish the JVM early.');
 }
@@ -163,12 +170,14 @@ function finishHandler(vm, error) {
 
 function finishShutdown(vm, expected) {
   assert.equal(vm.firstThread.status, ThreadStatus.TERMINATED);
+  assert.equal(vm.emptySignals, 1);
   assert.equal(JVM.prototype.threadPoolIsEmpty.call(vm), false);
   assert.equal(vm.status, JVMStatus.TERMINATING);
   assert.deepEqual(vm.shutdownCodes, [expected]);
   assert.deepEqual(vm.completions, []);
   vm.firstThread.stack.length = 0;
   vm.firstThread.setStatus(ThreadStatus.TERMINATED);
+  assert.equal(vm.emptySignals, 2);
   assert.equal(JVM.prototype.threadPoolIsEmpty.call(vm), true);
   assert.equal(vm.status, JVMStatus.TERMINATED);
   assert.deepEqual(vm.completions, [expected]);
@@ -239,7 +248,14 @@ for (const code of [0, 7]) {
       assert.equal(vm.firstThread.dispatches[0].exitCode, 1);
     }
     // System.exit can terminate either the executing main or its handler.
+    let cancellations = 0;
+    vm.firstThread.sleepCancellation = () => cancellations++;
     JVM.prototype.halt.call(vm, code);
+    assert.equal(cancellations, 1);
+    assert.equal(vm.firstThread.sleepCancellation, null);
+    assert.equal(vm.threadPool.isHalted(), true);
+    assert.equal(vm.firstThread.isHalted(), true);
+    assert.equal(vm.emptySignals, 1);
     assert.equal(vm.exitCode, code);
     assert.equal(vm.status, JVMStatus.TERMINATING);
     assert.equal(vm.firstThread.stack.length, 0);
@@ -282,6 +298,7 @@ child.throwException(childError);
 assert.equal(child.dispatches[0].error, childError);
 assert.equal(child.dispatches[0].exitCode, 0);
 assert.equal(parent.exitCode, 0, 'A child-thread failure is not a launcher-main failure.');
+child.setStatus(ThreadStatus.TERMINATED);
 finishCall(parent, 'main');
 finishShutdown(parent, 0);
 scenarios++;
