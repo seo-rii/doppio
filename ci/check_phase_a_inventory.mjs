@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync, gunzipSync } from 'node:zlib';
+import { createPackageReview } from './phase_a_package_review.mjs';
 import { validateSpecGapLedger } from './check_plan_spec_obligations.mjs';
 import { validateSourceIndex } from './plan_spec_source_index.mjs';
 import { JAVA_SE_MODULES, summarizeCensus, verifyBaseline } from './check_java_se_api_census.mjs';
@@ -54,7 +55,7 @@ export function validatePinnedComponent(actual, expected, currentHashes) {
   }
 }
 
-export function validateApiCatalogue(text, edition) {
+export function validateApiCatalogue(text, edition, visit) {
   assert.equal(sha256(text), edition.catalogueSha256, 'API catalogue digest');
   assert.ok(text.endsWith('\n'), 'API catalogue must be line terminated');
   const ids = new Set();
@@ -93,6 +94,7 @@ export function validateApiCatalogue(text, edition) {
       assert.equal(typeof unit.sourceLocator.erasedParameters, 'string');
       assert.equal(typeof unit.sourceLocator.documentedAnchor, 'boolean');
     }
+    visit?.(unit);
     byOwner[unit.ownerPackage] = (byOwner[unit.ownerPackage] || 0) + 1;
     byClassification[unit.classification] = (byClassification[unit.classification] || 0) + 1;
     declarations.set(unit.id, sha256(encoded({ declaration: unit.declaration, classification: unit.classification })));
@@ -166,6 +168,7 @@ export function checkPhaseAInventory() {
     toolchainLockSha256: digest('ci/java_compatibility_toolchains.lock.json'),
   });
   assert.deepEqual(api.toolchains.map(edition => edition.feature), [21, 25], 'Both API editions are mandatory');
+  const review = createPackageReview(read('docs/compatibility-roadmap.md').toString('utf8'), owners, api.toolchains);
   const apiEditions = [];
   for (const edition of api.toolchains) {
     assert.equal(edition.id, `jdk${edition.feature}`, 'API toolchain identity');
@@ -181,7 +184,8 @@ export function checkPhaseAInventory() {
       'Retained official API and preview indexes must reconcile exactly');
     assert.equal(edition.oracle.documentedTypes, edition.countByKind.type, 'Official API type coverage');
     assert.equal(edition.oracle.documentedMembers, edition.oracle.exactMemberMatches, 'Official API overload coverage');
-    const catalogue = validateApiCatalogue(inflated(`build/java-se-api-census/${edition.id}.catalogue.jsonl.gz`).toString('utf8'), edition);
+    const catalogue = validateApiCatalogue(
+      inflated(`build/java-se-api-census/${edition.id}.catalogue.jsonl.gz`).toString('utf8'), edition, review.addApi);
     for (const [ref, metadata] of catalogue.refs) retainRef(refs, ref,
       { ...metadata, unitId: `SE${edition.feature}:${metadata.unitId}`,
         unitIds: metadata.unitIds?.map(id => `SE${edition.feature}:${id}`) });
@@ -253,7 +257,7 @@ export function checkPhaseAInventory() {
   const summary = { schemaVersion: 1, profile: 'java-se-21-25-final',
     inventoryGranularity: 'whole-source-contract', completeJavaSeInventory: true,
     semanticAssessmentComplete: false, fullJavaSeConformance: false,
-    resolutions, specification,
+    resolutions, specification, packageReview: review.finish(spec, contracts, supplementary),
     api: api.toolchains.map(edition => ({ release: edition.feature, modules: edition.modules.length,
       types: edition.countByKind.type, memberViews: edition.countByKind.member,
       documentedMembers: edition.oracle.documentedMembers, catalogueRecords: edition.catalogueRecords })),

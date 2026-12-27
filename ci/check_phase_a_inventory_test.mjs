@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import test from 'node:test';
+import { createPackageReview } from './phase_a_package_review.mjs';
 import { compareEditions, linkSeedRequirements, validateApiCatalogue, validatePinnedComponent } from './check_phase_a_inventory.mjs';
 
 const sha256 = value => crypto.createHash('sha256').update(value).digest('hex');
@@ -115,4 +116,102 @@ test('shared inherited member anchors retain all source contracts, while a decla
     sourceLocator: { ...member.sourceLocator, declarationOwner: 'java.lang.String' } };
   assert.equal(project([...records, declared]).unitId, 'MEMBER:Declared');
   assert.equal(project([declared, ...records]).unitId, 'MEMBER:Declared');
+});
+
+function packageFixture() {
+  const owners = new Set(['JVM-011', 'JVM-004', 'LIB-008', 'TOOL-001', 'OUT-OF-SCOPE']);
+  const roadmap = '| JVM-011 | modules |\n| JVM-004 | lookup |\n| LIB-008 | core |\n| TOOL-001 | deferred |';
+  const base = fixture().units[0];
+  const api = [
+    base,
+    { ...base, id: 'MODULE:java.base', kind: 'module', ownerPackage: 'JVM-011', classification: 'Java-SE-module-contract' },
+    { ...base, id: 'PREVIEW', classification: 'preview-excluded-from-final-only-profile' },
+    { ...base, id: 'MEMBER', kind: 'member' },
+  ];
+  const editions = [{ feature: 21, catalogueRecords: 4,
+    modules: [{ name: 'java.base', records: 4, counts: { type: 2, module: 1, member: 1 } }],
+    projection: { byOwner: { 'LIB-008': 3, 'JVM-011': 1 }, byClassification: {
+      'Java-SE-module-contract': 1, 'Java-SE-exported-API': 2, 'preview-excluded-from-final-only-profile': 1 } } }];
+  const section = { id: 'JVMS-21:1', spec: 'JVMS', release: 21, ownerPackageId: 'JVM-011',
+    applicability: 'guest-runtime-contract', assessmentStatus: 'unassessed', pendingTestId: 'TEST-JVMS-21:1' };
+  const spec = { units: [section, { ...section, id: 'JVMS-21:2', pendingTestId: 'TEST-JVMS-21:2',
+    applicability: 'non-normative-navigation' }] };
+  const shared = { id: 'SE21-service', owners: ['JVM-011', 'LIB-008'], applicability: 'target-contract',
+    implementationState: 'unassessed', tests: { state: 'planned' } };
+  const contracts = { releases: [{ release: 21, units: [shared, { ...shared, id: 'SE21-provider',
+    applicability: 'jdk-implementation-evidence', implementationState: 'not-applicable',
+    tests: { state: 'not-applicable' } }] }] };
+  const pinned = { releases: [{ release: 21, units: 2, applicability: {
+    'target-contract': 1, 'jdk-implementation-evidence': 1 } }] };
+  return { roadmap, owners, api, editions, spec, contracts, pinned };
+}
+
+function reviewFixture({ roadmap, owners, api, editions, spec, contracts, pinned }) {
+  const review = createPackageReview(roadmap, owners, editions);
+  api.forEach(review.addApi);
+  return review.finish(spec, contracts, pinned);
+}
+
+test('package attribution retains empty packages and counts shared contracts once per edition', () => {
+  const result = reviewFixture(packageFixture());
+  assert.equal(result.semanticAssessmentComplete, false);
+  assert.equal(result.fullJavaSeConformance, false);
+  assert.deepEqual(result.deferredPackages, ['TOOL-001']);
+  const [edition] = result.releases;
+  assert.deepEqual(edition.inputRows, { specification: 2, api: 4, supplementary: 2 });
+  assert.deepEqual(edition.distinctSources,
+    { JLS: 0, JVMS: 1, moduleContracts: 1, publicTypes: 1, memberViews: 1, supplementary: 1 });
+  assert.equal(edition.unassessed, 5);
+  assert.equal(edition.pendingTests, 5);
+  assert.equal(edition.ownerAssignments, 6);
+  assert.deepEqual(edition.packagesWithoutApplicableRows, ['JVM-004', 'TOOL-001']);
+  assert.equal(edition.byPackage['JVM-004'].unassessed, 0);
+  assert.equal(edition.byPackage['LIB-008'].sources.supplementary, 1);
+  assert.equal(edition.byPackage['JVM-011'].sources.supplementary, 1);
+  assert.deepEqual(edition.byPackage['LIB-008'].modules['java.base'],
+    { moduleContracts: 0, publicTypes: 1, memberViews: 1 });
+  assert.deepEqual(edition.nonTargetByReason.api, { 'preview-excluded-from-final-only-profile': 1 });
+});
+
+test('package review refuses dropped, duplicate and misattributed source rows', () => {
+  for (const [change, expected] of [
+    [f => { f.roadmap = f.roadmap.split('\n').slice(1).join('\n'); }, /each planning package/],
+    [f => { f.roadmap += '\n| JVM-011 | duplicate |'; }, /each planning package/],
+    [f => f.api.pop(), /API applicability totals/],
+    [f => { f.api[2].id = f.api[0].id; }, /duplicate source/],
+    [f => { f.api[0].module = 'java.missing'; }, /Unknown Java SE module/],
+    [f => { f.api[0].kind = 'member'; }, /API rows by module/],
+    [f => { f.api[0].ownerPackage = 'JVM-011'; }, /API ownership totals/],
+    [f => { f.api[0].ownerPackage = 'OUT-OF-SCOPE'; }, /no planning package/],
+    [f => f.spec.units.push(f.spec.units[0]), /duplicate source/],
+    [f => { f.spec.units[0].ownerPackageId = 'JVM-999'; }, /Unknown planning owner/],
+    [f => { f.spec.units[0].release = 25; }, /Unknown source edition/],
+    [f => { f.spec.units[0].assessmentStatus = 'verified'; }, /cannot promote/],
+    [f => f.contracts.releases[0].units.pop(), /Supplementary applicability totals/],
+    [f => f.contracts.releases[0].units[0].owners.push('JVM-011'), /repeated planning owner/],
+    [f => { f.contracts.releases[0].units[0].tests.state = 'passed'; }, /planned/],
+  ]) {
+    const input = packageFixture();
+    change(input);
+    assert.throws(() => reviewFixture(input), expected);
+  }
+});
+
+test('stable API IDs retain an independent assignment in each edition', () => {
+  const data = packageFixture();
+  const later = packageFixture();
+  later.editions[0].feature = 25;
+  later.contracts.releases[0].release = 25;
+  later.pinned.releases[0].release = 25;
+  data.editions.push(...later.editions);
+  data.contracts.releases.push(...later.contracts.releases);
+  data.pinned.releases.push(...later.pinned.releases);
+  data.api.push(...later.api.map(unit => ({ ...unit, edition: 25 })));
+  data.spec.units.push(...later.spec.units.map(unit =>
+    ({ ...unit, release: 25, id: unit.id.replace('-21:', '-25:') })));
+  const { releases } = reviewFixture(data);
+  assert.deepEqual(releases.map(e => [e.release, e.byPackage['LIB-008'].sources.publicTypes]),
+    [[21, 1], [25, 1]]);
+  data.api.pop();
+  assert.throws(() => reviewFixture(data), /API applicability totals/);
 });
