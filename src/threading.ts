@@ -722,6 +722,7 @@ export class JVMThread implements Thread {
   // The cleaner daemon owns its host registrations until its final exit.
   public cleanerQueue: {stop(): void} = null;
   private halted: boolean = false;
+  public abortHostRequest: () => void = null;
   private dispatchLimit = maximumDispatches;
   private dispatchSamples = 1;
   public jitDisabled: boolean;
@@ -1183,6 +1184,11 @@ export class JVMThread implements Thread {
   public halt(): void {
     if (this.halted) return;
     this.halted = true;
+    if (this.abortHostRequest) {
+      const abort = this.abortHostRequest;
+      this.abortHostRequest = null;
+      abort();
+    }
     this.cancelSleep();
     if (this.monitor) {
       this.monitor.cancel(this);

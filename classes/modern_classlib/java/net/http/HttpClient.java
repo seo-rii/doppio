@@ -229,7 +229,7 @@ public abstract class HttpClient {
       throws IOException, InterruptedException {
       Objects.requireNonNull(request);
       Objects.requireNonNull(responseBodyHandler);
-      throw new UnsupportedOperationException("HTTP send is not implemented");
+      return DoppioHttpExchange.await(sendAsync(request, responseBodyHandler));
     }
 
     public <T> CompletableFuture<HttpResponse<T>> sendAsync(
@@ -237,7 +237,7 @@ public abstract class HttpClient {
       HttpResponse.BodyHandler<T> responseBodyHandler) {
       Objects.requireNonNull(request);
       Objects.requireNonNull(responseBodyHandler);
-      return failedFuture(new UnsupportedOperationException("HTTP send is not implemented"));
+      return DoppioHttpExchange.start(this, request, responseBodyHandler);
     }
 
     public <T> CompletableFuture<HttpResponse<T>> sendAsync(

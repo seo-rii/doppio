@@ -218,7 +218,7 @@ export async function createBrowserSession({ repoRoot = defaultRepoRoot,
         return { ...verified, chromiumExecutableSha256: provenance.chromiumExecutable.sha256,
           adapterSha256: provenance.adapter.sha256 };
       },
-      async execute({ classesPath, mainClass, arguments: programArguments = [], timeoutMs, unicodeRelease,
+      async execute({ classesPath, mainClass, arguments: programArguments = [], timeoutMs, unicodeRelease, httpOrigin,
         standardInput = '', maxOutputBytes = outputLimitBytes }) {
         requireCondition(!closed && !active, 'Browser sessions require one active execution at a time.');
         requireCondition(typeof mainClass === 'string' && mainClass.length > 0 &&
@@ -232,6 +232,12 @@ export async function createBrowserSession({ repoRoot = defaultRepoRoot,
         requireCondition(unicodeRelease === undefined || [21, 25].includes(unicodeRelease),
           'Unicode data requires a pinned release.');
         const vmOptions = unicodeRelease === undefined ? [] : ['-Ddoppio.unicode.release=' + unicodeRelease];
+        if (httpOrigin !== undefined) {
+          const origin = new URL(httpOrigin);
+          requireCondition(origin.origin === httpOrigin && origin.protocol === 'http:' &&
+            origin.hostname === '127.0.0.1' && origin.port, 'HTTP tests require an explicit loopback port.');
+          vmOptions.push('-Ddoppio.http.origin=' + httpOrigin);
+        }
         active = true;
         const started = Date.now();
         const record = { command: ['chromium', 'Doppio.VM.CLI', ...vmOptions, '-cp', '/classes', mainClass, ...programArguments],

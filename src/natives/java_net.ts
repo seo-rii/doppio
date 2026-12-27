@@ -1,4 +1,5 @@
 import * as Doppio from '../doppiojvm';
+import host from '../global';
 import JVMThread = Doppio.VM.Threading.JVMThread;
 import ReferenceClassData = Doppio.VM.ClassFile.ReferenceClassData;
 import IJVMConstructor = Doppio.VM.ClassFile.IJVMConstructor;
@@ -367,7 +368,96 @@ export default function (): any {
     }
   }
 
+  // This property belongs to the host's VM startup options. Java code cannot
+  // expand the grant by changing java.lang.System properties at runtime.
+  class java_net_http_DoppioHttpExchange {
+    public static 'enabled()Z'(thread: JVMThread): boolean {
+      return !!thread.getJVM().getSystemProperty('doppio.http.origin') &&
+        typeof host.fetch === 'function' && typeof host.AbortController === 'function';
+    }
+
+    public static 'abort()V'(thread: JVMThread, receiver: any): void {
+      if (receiver.$controller) receiver.$controller.abort();
+    }
+
+    public static 'fetch(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;[BI)[B'(
+        thread: JVMThread, receiver: any, uri: JVMTypes.java_lang_String,
+        method: JVMTypes.java_lang_String, lines: JVMTypes.java_lang_String,
+        payload: JVMTypes.JVMArray<number>, timeout: number): void {
+      const controller = new host.AbortController();
+      const cancel = () => controller.abort();
+      let timedOut = false;
+      const timer = timeout > 0 ? setTimeout(() => {
+        timedOut = true;
+        cancel();
+      }, timeout) : null;
+      const prefix = 'java/net/http/DoppioHttpExchange/';
+      receiver.$controller = controller;
+      thread.abortHostRequest = cancel;
+      thread.setStatus(ThreadStatus.ASYNC_WAITING);
+      function cleanup(): boolean {
+        if (timer !== null) clearTimeout(timer);
+        receiver.$controller = null;
+        if (thread.abortHostRequest !== cancel) return false;
+        thread.abortHostRequest = null;
+        return thread.getStatus() === ThreadStatus.ASYNC_WAITING;
+      }
+      async function exchange(): Promise<number[]> {
+        const url = new host.URL(uri.toString());
+        if (url.origin !== thread.getJVM().getSystemProperty('doppio.http.origin') ||
+            !/^https?:$/.test(url.protocol) || url.username || url.password) {
+          throw new Error('HTTP origin is outside this VM grant');
+        }
+        const headers = new host.Headers();
+        for (const line of lines.toString().split('\n')) {
+          const i = line.indexOf(':');
+          if (i < 1) continue;
+          const name = line.slice(0, i);
+          if (/^(?:host|connection|content-length|transfer-encoding|cookie|origin|upgrade|proxy-.*|sec-.*)$/i.test(name)) {
+            throw new Error('Restricted HTTP header');
+          }
+          headers.append(name, line.slice(i + 1));
+        }
+        const result = await host.fetch(url, {
+          method: method.toString(), headers, signal: controller.signal, credentials: 'omit',
+          body: payload && payload.array.length ? new Uint8Array(<any>payload.array) : undefined,
+          referrerPolicy: 'no-referrer', redirect: 'manual', cache: 'no-store'
+        });
+        if (result.type === 'opaqueredirect') throw new Error('Opaque redirect response');
+        receiver[prefix + 'status'] = result.status;
+        let responseHeaders = '';
+        result.headers.forEach((value: string, key: string) => { responseHeaders += key + ':' + value + '\n'; });
+        receiver[prefix + 'responseLines'] = util.initString(thread.getBsCl(), responseHeaders);
+        const data: number[] = [];
+        if (result.body) {
+          const reader = result.body.getReader();
+          try {
+            while (true) {
+              const chunk = await reader.read();
+              if (chunk.done) break;
+              if (chunk.value.length > 16777216 - data.length) {
+                cancel();
+                throw new Error('HTTP response exceeds 16 MiB');
+              }
+              for (let i = 0; i < chunk.value.length; i++) data.push((chunk.value[i] << 24) >> 24);
+            }
+          } finally {
+            reader.releaseLock();
+          }
+        }
+        return data;
+      }
+      exchange().then(data => {
+        if (cleanup()) thread.asyncReturn(util.newArrayFromData<number>(thread, thread.getBsCl(), '[B', data));
+      }, failure => {
+        if (cleanup()) thread.throwNewException(timedOut ? 'Ljava/net/http/HttpTimeoutException;' :
+          'Ljava/io/IOException;', timedOut ? 'HTTP request timed out' : String(failure));
+      });
+    }
+  }
+
   return {
+    'java/net/http/DoppioHttpExchange': java_net_http_DoppioHttpExchange,
     'java/net/Inet4Address': java_net_Inet4Address,
     'java/net/Inet4AddressImpl': java_net_Inet4AddressImpl,
     'java/net/Inet6Address': java_net_Inet6Address,
