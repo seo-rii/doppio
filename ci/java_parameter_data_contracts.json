@@ -1,0 +1,42 @@
+{
+  "ParameterContracts": {
+    "source": "46f6906f22c2a91c324729eb61aec934e83f994fa09ecabefb12758eaa9fe85a",
+    "trees": {
+      "21": "b4dbe7e7471cea6874f9f883e859655218d16de91055a418c39ef5b757aaddc2",
+      "25": "0dcbf58941f0e6a6fa4326dd2c9d29260b1589fba4ef06f0cc83419a1f8e2a6f"
+    },
+    "output": {
+      "21": [
+        "NAMED|Ed25519|X448|copies=3|rejected=6",
+        "FORMATS|PKCS#8|X.509|copies=2|rejected=3",
+        "REQUESTS|[pr_and_reseed, reseed_only, none]|copies=4|rejected=5",
+        "PARAMETERS|PSSParameterSpec[hashAlgorithm=A, maskGenAlgorithm=MGF1ParameterSpec[hashAlgorithm=SHA3-384], saltLength=0, trailerField=1]|references=5|rejected=4",
+        "IDENTIFIERS|URICertStoreParameters: urn:example:opaque|[1190614337, -1506410667, -971169040, 1285224180]",
+        "KEY|aes128-cts-hmac-sha1-96|Destroyed EncryptionKey|hash=17|rejected=4",
+        "MESSAGE|KRB_CRED from A@EXAMPLE.TEST to B@EXAMPLE.TEST|Destroyed KerberosCredMessage|hash=-1|rejected=3"
+      ],
+      "25": [
+        "NAMED|Ed25519|X448|copies=3|rejected=6",
+        "FORMATS|PKCS#8|X.509|copies=2|rejected=3",
+        "REQUESTS|[pr_and_reseed, reseed_only, none]|copies=4|rejected=5",
+        "PARAMETERS|PSSParameterSpec[hashAlgorithm=A, maskGenAlgorithm=MGF1ParameterSpec[hashAlgorithm=SHA3-384], saltLength=0, trailerField=1]|references=5|rejected=4",
+        "IDENTIFIERS|URICertStoreParameters: urn:example:opaque|[1190614337, -1506410667, -971169040, 1285224180]",
+        "KEY|aes128-cts-hmac-sha1-96|Destroyed EncryptionKey|hash=17|rejected=4",
+        "MESSAGE|KRB_CRED from A@EXAMPLE.TEST to B@EXAMPLE.TEST|Destroyed KerberosCredMessage|hash=-1|rejected=3"
+      ]
+    }
+  },
+  "ParameterMetadata25": {
+    "source": "a8482da9d599a6ccdf8ab9e3c4e64108ce5b5e8c16e2def05d5ba5276a8c46a4",
+    "trees": {
+      "25": "8753733b473ec90b031c7b6d9746ba6e02b2cdf1cbf1f478bd6a73a50966276f"
+    },
+    "output": {
+      "25": [
+        "INTERFACES|defaults=10|bridges=6|absent=true",
+        "LABELS|ML-DSA-44|ML-DSA-65|ML-DSA-87|ML-KEM-512|ML-KEM-768|ML-KEM-1024|xml=-1203589515",
+        "SNAPSHOTS|bytes=Generic|copied=true|rejected=7"
+      ]
+    }
+  }
+}
