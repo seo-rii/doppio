@@ -401,9 +401,59 @@ export default function (): any {
     }
   }
 
+  // (import "m" "f" (func $f (param i32)))
+  // (func (export "abs") (param i32) (result i32)
+  //   local.get 0 local.get 0 i32.const 31 i32.shr_s i32.xor
+  //   local.get 0 i32.const 31 i32.shr_s i32.sub)
+  // (func (export "call") (param i32) local.get 0 call $f)
+  // Upcalls bridge the guest's asynchronous stack. The import schedules the
+  // guest frame and its continuation supplies the result on that thread.
+  let unaryModule: WebAssembly.Module;
+  function unaryInstance(callback: (value: number) => void): any {
+    if (!unaryModule) unaryModule = new WebAssembly.Module(new Uint8Array([
+      0,97,115,109,1,0,0,0,
+      1,10,2,96,1,127,1,127,96,1,127,0,
+      2,7,1,1,109,1,102,0,1,
+      3,3,2,0,1,
+      7,14,2,3,97,98,115,0,1,4,99,97,108,108,0,2,
+      10,25,2,16,0,32,0,32,0,65,31,117,115,32,0,65,31,117,107,11,
+      6,0,32,0,16,0,11
+    ]));
+    return new WebAssembly.Instance(unaryModule, {m: {f: callback}}).exports;
+  }
+  class ForeignLinker {
+    public static 'abs0(I)I'(thread: JVMThread, value: number): number {
+      try {
+        return unaryInstance(() => {}).abs(value);
+      } catch (e) {
+        thread.throwNewException('Ljava/lang/UnsupportedOperationException;', 'WebAssembly execution unavailable');
+      }
+    }
+  }
+  class ForeignSegment {
+    public static 'upcall0(I)I'(thread: JVMThread, segment: any, value: number): void {
+      let instance: any;
+      try {
+        instance = unaryInstance((argument: number) => {
+          thread.setStatus(ThreadStatus.ASYNC_WAITING);
+          segment['dispatch(I)I'](thread, [argument], (error: JVMTypes.java_lang_Throwable, result: number) => {
+            if (error) thread.throwException(error);
+            else thread.asyncReturn(result);
+          });
+        });
+      } catch (e) {
+        thread.throwNewException('Ljava/lang/UnsupportedOperationException;', 'WebAssembly execution unavailable');
+        return;
+      }
+      instance.call(value);
+    }
+  }
+
   // Export line. This is what DoppioJVM sees.
   return {
     'java/lang/foreign/DoppioRegion': ForeignRegion,
+    'java/lang/foreign/DoppioLinker': ForeignLinker,
+    'java/lang/foreign/DoppioSegment': ForeignSegment,
     'java/nio/Bits': java_nio_Bits,
     'java/nio/MappedByteBuffer': java_nio_MappedByteBuffer
   };

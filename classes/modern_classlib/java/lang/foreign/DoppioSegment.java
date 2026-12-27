@@ -7,6 +7,9 @@ import java.util.Optional;
 
 final class DoppioSegment implements MemorySegment {
   final DoppioArena arena;
+  java.lang.invoke.MethodHandle callback;
+  native int upcall0(int value);
+  int dispatch(int value) throws Throwable { return (int)callback.invokeExact(value); }
   private final DoppioRegion region;
   private final int start, length;
   private final boolean readOnly;
