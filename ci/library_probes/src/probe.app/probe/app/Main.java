@@ -43,6 +43,15 @@ public final class Main {
               !lib.isExported("probe.friend") && !lib.isOpen("probe.friend", app), "qualified export");
         check(lib.isOpen("probe.vault", app) && !lib.isOpen("probe.vault", other) &&
               !lib.isOpen("probe.vault"), "qualified open");
+        MethodHandles.Lookup publicLookup = MethodHandles.publicLookup();
+        check(!Object.class.getModule().canRead(lib) && publicLookup.accessClass(Greeting.class) == Greeting.class,
+              "unqualified export without java.base read edge");
+        check("bound".equals((String) publicLookup.findVirtual(Greeting.class, "greet",
+              MethodType.methodType(String.class)).invokeExact(found)), "public lookup of exported method");
+        try {
+            publicLookup.accessClass(Secret.class);
+            throw new AssertionError("public lookup used app's qualified export");
+        } catch (IllegalAccessException expected) {}
         MethodHandles.Lookup lookup = MethodHandles.lookup();
         MethodType signature = MethodType.methodType(int.class);
         check(Secret.code() == 41 && (int) Secret.class.getMethod("code").invoke(null) == 41 &&
@@ -52,7 +61,7 @@ public final class Main {
               (int) MethodHandles.privateLookupIn(vault, lookup).findStatic(vault, "code", signature)
                   .invokeExact() == 43, "opened member");
         System.out.println("ACCESS|probe.app|direct=41|reflection=41,43|lookup=41,43");
-        Observer.denied(Secret.class, vault);
+        Observer.denied(Secret.class, vault, found);
         System.out.println("DENIED|probe.observer|public=reflection,lookup|private=reflection,lookup");
     }
 }

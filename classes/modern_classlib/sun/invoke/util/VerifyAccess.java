@@ -97,6 +97,13 @@ public class VerifyAccess {
 
     int mods = getClassModifiers(refc);
     if (Modifier.isPublic(mods)) {
+      // accessClass passes modern lookupModes(), while the retained Lookup
+      // passes its Java 8 PUBLIC mode and Object lookup class for member checks.
+      // A public lookup needs an unqualified export, not a java.base read edge.
+      if (allowedModes == UNCONDITIONAL_ALLOWED ||
+          (allowedModes == Modifier.PUBLIC && lookupClass == Object.class)) {
+        return refc.isPrimitive() || refc.getModule().isExported(getPackageName(refc));
+      }
       Module lookupModule = lookupClass == null ? null : lookupClass.getModule();
       Module previousLookupModule = previousLookupClass == null ? null : previousLookupClass.getModule();
       return isModuleAccessible(refc, lookupModule, previousLookupModule);

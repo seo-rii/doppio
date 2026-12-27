@@ -55,6 +55,10 @@ public final class Main {
         Field field = hidden.getField("number");
         require(!field.canAccess(null) && !field.trySetAccessible());
         try {
+            field.canAccess(first);
+            throw new AssertionError("static field accepted a receiver");
+        } catch (IllegalArgumentException expected) {}
+        try {
             field.setAccessible(true);
             throw new AssertionError("illegal deep access");
         } catch (InaccessibleObjectException expected) {}

@@ -87,6 +87,13 @@ export function moduleEntry(thread: JVMThread, method: Method, locals: any[]): b
     const target = declaring.$cls;
     const publicMember = target.accessFlags.isPublic() && (member[prefix + 'modifiers'] & 1) !== 0;
     if (moduleAccess(caller, target, enable && !publicMember, true)) continue;
+    if (name === 'canAccess') {
+      // Preserve the original receiver checks and IllegalArgumentException
+      // before reporting a module denial, even for an inaccessible member.
+      const receiver = locals[1];
+      const instance = prefix !== 'java/lang/reflect/Constructor/' && !(member[prefix + 'modifiers'] & 0x0008);
+      if (instance ? receiver === null || !receiver.getClass().isCastable(target) : receiver !== null) return false;
+    }
     if (test) thread.asyncReturn(0);
     else thread.throwNewException(enable ? 'Ljava/lang/reflect/InaccessibleObjectException;' :
       'Ljava/lang/IllegalAccessException;', caller.getExternalName() + ' cannot access ' + target.getExternalName());
