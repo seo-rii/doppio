@@ -141,7 +141,7 @@ export default function (): any {
     }
 
     public static 'getProcessId()I'(thread: JVMThread, javaThis: JVMTypes.sun_management_VMManagementImpl): number {
-      return 1;
+      return typeof process !== 'undefined' && process.pid !== undefined ? process.pid : 1;
     }
 
     public static 'getVmArguments0()[Ljava/lang/String;'(thread: JVMThread, javaThis: JVMTypes.sun_management_VMManagementImpl): JVMTypes.JVMArray<JVMTypes.java_lang_String> {

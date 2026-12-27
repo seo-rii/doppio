@@ -1,3 +1,4 @@
+import {ProcessHost, stopChildProcesses} from '../ProcessHost';
 import CleanerQueue from '../CleanerQueue';
 import hostGlobal from '../global';
 import * as Doppio from '../doppiojvm';
@@ -1689,6 +1690,7 @@ export default function (): any {
   class java_lang_Shutdown {
 
     public static 'halt0(I)V'(thread: JVMThread, status: number): void {
+      stopChildProcesses(thread.getJVM());
       thread.getJVM().halt(status);
     }
 
@@ -2330,28 +2332,6 @@ export default function (): any {
         element = util.newObjectFromClass<JVMTypes.java_lang_StackTraceElement>(thread, stackTraceElementCls);
       writeStackTraceElement(thread, element, frames[depth]);
       return element;
-    }
-
-  }
-
-  class java_lang_UNIXProcess {
-
-    public static 'waitForProcessExit(I)I'(thread: JVMThread, javaThis: JVMTypes.java_lang_UNIXProcess, arg0: number): number {
-      thread.throwNewException('Ljava/lang/UnsatisfiedLinkError;', 'Native method not implemented.');
-      // Satisfy TypeScript return type.
-      return 0;
-    }
-
-    public static 'forkAndExec(I[B[B[BI[BI[B[IZ)I'(thread: JVMThread, javaThis: JVMTypes.java_lang_UNIXProcess): void {
-      thread.throwNewException('Ljava/lang/Error;', "Doppio doesn't support forking processes.");
-    }
-
-    public static 'destroyProcess(IZ)V'(thread: JVMThread, arg0: number): void {
-      thread.throwNewException('Ljava/lang/UnsatisfiedLinkError;', 'Native method not implemented.');
-    }
-
-    public static 'init()V'(thread: JVMThread): void {
-      thread.throwNewException('Ljava/lang/UnsatisfiedLinkError;', 'Native method not implemented.');
     }
 
   }
@@ -3584,7 +3564,7 @@ export default function (): any {
     'java/lang/System': java_lang_System,
     'java/lang/Thread': java_lang_Thread,
     'java/lang/Throwable': java_lang_Throwable,
-    'java/lang/UNIXProcess': java_lang_UNIXProcess,
+    'java/lang/UNIXProcess': ProcessHost,
     'java/lang/invoke/MethodHandles': java_lang_invoke_MethodHandles,
     'java/lang/invoke/MethodHandles$Lookup': java_lang_invoke_MethodHandles$Lookup,
     'java/lang/invoke/DoppioMethodHandles': java_lang_invoke_DoppioMethodHandles,

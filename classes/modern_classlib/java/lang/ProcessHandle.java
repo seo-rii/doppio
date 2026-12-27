@@ -32,16 +32,18 @@ public interface ProcessHandle extends Comparable<ProcessHandle> {
       return Optional.of(new CurrentProcessHandle(pid));
     }
     long parentPid = CurrentProcessHandle.parentPid0();
+    for (ProcessHandle child : UNIXProcess.childrenSnapshot()) {
+      if (child.pid() == pid) return Optional.of(child);
+    }
     return parentPid > 0 && parentPid == pid ? Optional.of(new CurrentProcessHandle(pid)) : Optional.empty();
   }
 
   static Stream<ProcessHandle> allProcesses() {
     ProcessHandle current = current();
     long parentPid = CurrentProcessHandle.parentPid0();
-    if (parentPid > 0 && parentPid != current.pid()) {
-      return Stream.of(current, new CurrentProcessHandle(parentPid));
-    }
-    return Stream.of(current);
+    Stream<ProcessHandle> family = parentPid > 0 && parentPid != current.pid()
+        ? Stream.of(current, new CurrentProcessHandle(parentPid)) : Stream.of(current);
+    return Stream.concat(family, current.children());
   }
 
   Optional<ProcessHandle> parent();
@@ -103,16 +105,15 @@ public interface ProcessHandle extends Comparable<ProcessHandle> {
       if (pid == parentPid && parentPid > 0 && parentPid != current.pid()) {
         return Stream.of(current);
       }
-      return Stream.empty();
+      return pid == current.pid() ? Arrays.stream(UNIXProcess.childrenSnapshot()) : Stream.empty();
     }
 
     public Stream<ProcessHandle> descendants() {
       ProcessHandle current = current();
-      long parentPid = parentPid0();
-      if (pid == parentPid && parentPid > 0 && parentPid != current.pid()) {
-        return Stream.of(current);
+      if (pid != current.pid() && pid == parentPid0()) {
+        return Stream.concat(Stream.of(current), current.children());
       }
-      return Stream.empty();
+      return children();
     }
 
     public CompletableFuture<ProcessHandle> onExit() {
@@ -132,6 +133,7 @@ public interface ProcessHandle extends Comparable<ProcessHandle> {
     }
 
     public int compareTo(ProcessHandle other) {
+      if (other instanceof UNIXProcess.Handle) return Long.compare(pid(), other.pid());
       CurrentProcessHandle handle = (CurrentProcessHandle) other;
       return Long.compare(pid(), handle.pid());
     }
