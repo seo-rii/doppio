@@ -10,7 +10,8 @@ import {runCommand, runtimeSnapshot, validateToolchains} from './run_java_compat
 const root = process.cwd(), runner = path.resolve('build/release-cli/console/runner.js');
 const source = path.resolve('ci/library_probes/ForeignProbe.java');
 const expected = 'memory: layouts scalars endian slice overlap utf8 bounds alignment readonly owner shared expired\n' +
-  'linker: int(int) downcall upcall absent\n';
+  'linker: int(int) downcall upcall absent\n' +
+  'scalar calls: i32 i64 f32 f64 signed-zero mixed narrow void unbound closed\n';
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const marker = JSON.parse(fs.readFileSync('build/java-compatibility-toolchains/toolchains.json'));
 const lock = fs.readFileSync('ci/java_compatibility_toolchains.lock.json');

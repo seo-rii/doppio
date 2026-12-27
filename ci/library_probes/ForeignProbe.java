@@ -15,6 +15,74 @@ public final class ForeignProbe {
     throw new AssertionError(type);
   }
   static int plusTwo(int value) { return value + 2; }
+  static long mix(long base, double scaled, int offset, float fractional) {
+    return base + (long)(scaled * 4) + offset + (long)(fractional * 8);
+  }
+  static int effects;
+  static void notice() { effects++; }
+  static double difference(double first, double second) { return first - second; }
+  static short narrow(byte b, char c, short s, boolean add) { return (short)(b + c + (add ? s : -s)); }
+
+  static void typedCalls(Linker linker) throws Throwable {
+    var symbols = linker.defaultLookup();
+    check(linker.canonicalLayouts().get("int").equals(JAVA_INT));
+    check(linker.canonicalLayouts().get("jdouble").equals(JAVA_DOUBLE));
+    var longType = FunctionDescriptor.of(JAVA_LONG, JAVA_LONG);
+    var absolute = linker.downcallHandle(longType);
+    check(absolute.type().equals(MethodType.methodType(long.class, MemorySegment.class, long.class)));
+    long wide = 0x123456781234567L;
+    for (String name : new String[]{"llabs", "labs"}) {
+      MemorySegment address = symbols.find(name).orElseThrow();
+      check((long)absolute.invokeExact(address, -wide) == wide);
+      check((long)absolute.invokeExact(address, wide) == wide);
+    }
+    String[] math = {"fabs", "ceil", "floor", "trunc", "sqrt"};
+    double[] inputs = {-1.25, -1.25, -1.25, -1.25, 12.25};
+    double[] expected = {1.25, -1.0, -2.0, -1.0, 3.5};
+    for (int i = 0; i < math.length; i++) {
+      MethodHandle d = linker.downcallHandle(symbols.find(math[i]).orElseThrow(),
+          FunctionDescriptor.of(JAVA_DOUBLE, JAVA_DOUBLE));
+      MethodHandle f = linker.downcallHandle(symbols.find(math[i] + "f").orElseThrow(),
+          FunctionDescriptor.of(JAVA_FLOAT, JAVA_FLOAT));
+      check((double)d.invokeExact(inputs[i]) == expected[i]);
+      check((float)f.invokeExact((float)inputs[i]) == (float)expected[i]);
+    }
+    var two = FunctionDescriptor.of(JAVA_DOUBLE, JAVA_DOUBLE, JAVA_DOUBLE);
+    var sign = linker.downcallHandle(symbols.find("copysign").orElseThrow(), two);
+    check(Double.doubleToRawLongBits((double)sign.invokeExact(0.0, -1.0)) == Long.MIN_VALUE);
+    var signf = linker.downcallHandle(symbols.find("copysignf").orElseThrow(),
+        FunctionDescriptor.of(JAVA_FLOAT, JAVA_FLOAT, JAVA_FLOAT));
+    check((float)signf.invokeExact(17.5f, -0.0f) == -17.5f);
+
+    var lookup = MethodHandles.lookup();
+    MethodHandle mixed;
+    try (Arena arena = Arena.ofConfined()) {
+      var mix = FunctionDescriptor.of(JAVA_LONG, JAVA_LONG, JAVA_DOUBLE, JAVA_INT, JAVA_FLOAT);
+      var stub = linker.upcallStub(lookup.findStatic(ForeignProbe.class, "mix", mix.toMethodType()), mix, arena);
+      mixed = linker.downcallHandle(stub, mix);
+      check((long)mixed.invokeExact(wide, 2.5, -20, 0.25f) == wide - 8);
+      var sub = linker.upcallStub(lookup.findStatic(ForeignProbe.class, "difference", two.toMethodType()), two, arena);
+      var diff = linker.downcallHandle(two);
+      check((double)diff.invokeExact(sub, 0.75, -1.5) == 2.25);
+      var tiny = FunctionDescriptor.of(JAVA_SHORT, JAVA_BYTE, JAVA_CHAR, JAVA_SHORT, JAVA_BOOLEAN);
+      var narrow = linker.downcallHandle(linker.upcallStub(
+          lookup.findStatic(ForeignProbe.class, "narrow", tiny.toMethodType()), tiny, arena), tiny);
+      check((short)narrow.invokeExact((byte)-3, 'A', (short)-7, true) == 55);
+      check((short)narrow.invokeExact((byte)-3, 'A', (short)-7, false) == 69);
+      var notify = FunctionDescriptor.ofVoid();
+      var counter = linker.downcallHandle(linker.upcallStub(
+          lookup.findStatic(ForeignProbe.class, "notice", notify.toMethodType()), notify, arena), notify);
+      counter.invokeExact();
+      counter.invokeExact();
+      check(effects == 2);
+    }
+    try {
+      long unexpected = (long)mixed.invokeExact(123L, 1.0, 2, 0.5f);
+      throw new AssertionError(unexpected);
+    } catch (IllegalStateException closed) { }
+    System.out.println("scalar calls: i32 i64 f32 f64 signed-zero mixed narrow void unbound closed");
+  }
+
   public static void main(String[] args) throws Throwable {
     MemorySegment expired;
     try (Arena arena = Arena.ofConfined()) {
@@ -94,5 +162,6 @@ public final class ForeignProbe {
       check((int)callback.invokeExact(40) == 42);
     }
     System.out.println("linker: int(int) downcall upcall absent");
+    typedCalls(linker);
   }
 }
