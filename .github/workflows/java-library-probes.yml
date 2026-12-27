@@ -1,0 +1,152 @@
+name: Java library and host probes
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: java-library-probes-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probes:
+    name: Java 21 and 25 on Linux, Node and Chromium
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: yarn
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install dependencies
+        timeout-minutes: 15
+        run: |
+          npm install -g yarn@1.22.22
+          TRAVIS=true yarn install --frozen-lockfile --ignore-engines --network-timeout 600000
+
+      - name: Install Java compatibility Chromium
+        timeout-minutes: 10
+        run: ./node_modules/.bin/playwright install --with-deps chromium
+
+      - name: Build release CLI runner
+        timeout-minutes: 20
+        run: ./node_modules/.bin/grunt --stack modern-ci-release-cli --grunt-ignore-compile-errors
+
+      - name: Build Java compatibility browser runtime
+        timeout-minutes: 10
+        run: ./node_modules/.bin/grunt --stack make_build_dir:release vite-release listings:release --grunt-ignore-compile-errors
+
+      - name: Prepare pinned Java compatibility toolchains
+        id: toolchains
+        timeout-minutes: 25
+        run: node ci/prepare_java_compatibility_toolchains.mjs
+
+      # Reuse one runtime and retain independent failures without hiding them.
+      - name: Check collection and stream comparison contracts
+        timeout-minutes: 5
+        run: node --test --test-concurrency=1 ci/java_sequenced_collections_contract_test.mjs ci/java_streams_contract_test.mjs
+
+      - name: E1 sequenced collections
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 55
+        run: |
+          node ci/java_sequenced_collections_test.mjs --browser
+          test -s build/java-sequenced-collections-results.json
+
+      - name: E2 streams, collectors and gatherers
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 55
+        run: |
+          node ci/java_streams_test.mjs --browser
+          test -s build/java-streams-results.json
+
+      - name: Check Unicode tables against the locked JDKs
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 10
+        run: node ci/unicode_tables.mjs
+
+      - name: E3 core data
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 55
+        run: |
+          node ci/library_probes.mjs E3
+          test -s build/E3-diagnostic-*/results.json
+
+      - name: Check BrowserFS hard links and symbolic links
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 3
+        run: node --test ci/browserfs_links_test.cjs
+
+      - name: F1 file providers and channels
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 35
+        run: |
+          node ci/library_probes.mjs F1
+          test -s build/F1-diagnostic-*/results.json
+
+      - name: F2 loopback HTTP exchanges
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          node ci/http_exchange.mjs
+          test -s build/http-probe-*/results.json
+
+      - name: F3 process lifecycle
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 25
+        run: |
+          node ci/java_process_lifecycle_test.mjs
+          test -s build/java-process-lifecycle-results.json
+
+      - name: F4 foreign memory
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node ci/foreign_memory.mjs
+          test -s build/foreign-memory-results.json
+
+      - name: G1 and G2 module layers on Node
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 30
+        run: node --test ci/module_layer_test.cjs
+
+      - name: G1 and G2 module layers in Chromium
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 30
+        run: |
+          node ci/module_layer_browser.mjs
+          test -s build/module-layer-*/results.json
+
+      - name: Upload available probe results
+        if: always() && steps.toolchains.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: java-library-probes-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            build/java-sequenced-collections-results.json
+            build/java-streams-results.json
+            build/E3-diagnostic-*/results.json
+            build/F1-diagnostic-*/results.json
+            build/http-probe-*/results.json
+            build/java-process-lifecycle-results.json
+            build/foreign-memory-results.json
+            build/module-layer-*/results.json
+          if-no-files-found: error
+          retention-days: 7
