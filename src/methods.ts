@@ -1,6 +1,7 @@
 import {Flags, descriptor2typestr, forwardResult, initString, reescapeJVMName, getTypes} from './util';
 import * as util from './util';
 import ByteStream from './ByteStream';
+import {characterMethods} from './UnicodeProperties';
 import {IAttribute, AttributeContext, makeAttributes, Signature, RuntimeVisibleAnnotations, Code, ConstantValue, Exceptions, InnerClasses} from './attributes';
 import {ConstantPool, ConstUTF8, ClassReference, MethodReference, InterfaceMethodReference} from './ConstantPool';
 import {ReferenceClassData, ArrayClassData, ClassData} from './ClassData';
@@ -85,6 +86,7 @@ function kotlinCheckNotNull(thread: JVMThread, value: JVMTypes.java_lang_Object,
 }
 
 var trapped_methods: { [clsName: string]: { [methodName: string]: Function } } = {
+  'java/lang/Character': characterMethods,
   'java/lang/Class': {
     'getSimpleName()Ljava/lang/String;': function(thread: JVMThread, javaThis: JVMTypes.java_lang_Class): JVMTypes.java_lang_String {
       var cls = javaThis.$cls,

@@ -124,9 +124,9 @@ async function run(phase) {
         for (const host of hosts) {
           const timeoutMs = host==='native' ? 30000 : 60000;
           const result = host==='chromium' ?
-            await browser.execute({classesPath:out,mainClass,arguments:[group],timeoutMs}) :
+            await browser.execute({classesPath:out,mainClass,arguments:[group],timeoutMs,unicodeRelease:release}) :
             await runCommand(host==='native'?path.join(home,'bin/java'):process.execPath,[
-              ...(host==='native'?['-XX:-UsePerfData','-Xverify:all','-Djava.io.tmpdir='+tmp]:['--no-deprecation',runner]),
+              ...(host==='native'?['-XX:-UsePerfData','-Xverify:all','-Djava.io.tmpdir='+tmp]:['--no-deprecation',runner,'-Ddoppio.unicode.release='+release]),
               '-cp',out,mainClass,group],{cwd:tmp,timeoutMs});
           const match = agrees(result,expected[i]);
           data.rows.push({host,group,release,match,result});

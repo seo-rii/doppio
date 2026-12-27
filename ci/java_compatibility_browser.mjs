@@ -218,7 +218,7 @@ export async function createBrowserSession({ repoRoot = defaultRepoRoot,
         return { ...verified, chromiumExecutableSha256: provenance.chromiumExecutable.sha256,
           adapterSha256: provenance.adapter.sha256 };
       },
-      async execute({ classesPath, mainClass, arguments: programArguments = [], timeoutMs,
+      async execute({ classesPath, mainClass, arguments: programArguments = [], timeoutMs, unicodeRelease,
         standardInput = '', maxOutputBytes = outputLimitBytes }) {
         requireCondition(!closed && !active, 'Browser sessions require one active execution at a time.');
         requireCondition(typeof mainClass === 'string' && mainClass.length > 0 &&
@@ -229,9 +229,12 @@ export async function createBrowserSession({ repoRoot = defaultRepoRoot,
         requireCondition(Number.isSafeInteger(timeoutMs) && timeoutMs > 0 &&
           Number.isSafeInteger(maxOutputBytes) && maxOutputBytes > 0,
         'Positive execution timeout and output limits are required.');
+        requireCondition(unicodeRelease === undefined || [21, 25].includes(unicodeRelease),
+          'Unicode data requires a pinned release.');
+        const vmOptions = unicodeRelease === undefined ? [] : ['-Ddoppio.unicode.release=' + unicodeRelease];
         active = true;
         const started = Date.now();
-        const record = { command: ['chromium', 'Doppio.VM.CLI', '-cp', '/classes', mainClass, ...programArguments],
+        const record = { command: ['chromium', 'Doppio.VM.CLI', ...vmOptions, '-cp', '/classes', mainClass, ...programArguments],
           cwd: '/work', timeoutMs, status: 'running', exitCode: null, signal: null, timedOut: false,
           outputLimitExceeded: false, stdout: '', stderr: '', error: null, browserErrors: [] };
         const chunks = { stdout: [], stderr: [] };
@@ -267,7 +270,7 @@ export async function createBrowserSession({ repoRoot = defaultRepoRoot,
           timer = setTimeout(() => { record.timedOut = true; stop(); }, timeoutMs);
           const execution = (async () => {
             await page.goto(assets.baseUrl, { waitUntil: 'load', timeout: timeoutMs });
-            record.exitCode = await page.evaluate(async ({ baseUrl, registered, mainClass, programArguments,
+            record.exitCode = await page.evaluate(async ({ baseUrl, registered, mainClass, programArguments, vmOptions,
               standardInput, maxOutputBytes }) => {
               const BFS = window.BrowserFS;
               const load = (listingUrl, fileBaseUrl) => new Promise((resolve, reject) => {
@@ -310,13 +313,13 @@ export async function createBrowserSession({ repoRoot = defaultRepoRoot,
               await new Promise((resolve) => process.nextTick(resolve));
               return new Promise((resolve, reject) => {
                 try {
-                  window.Doppio.VM.CLI(['-cp', '/classes', mainClass, ...programArguments],
+                  window.Doppio.VM.CLI([...vmOptions, '-cp', '/classes', mainClass, ...programArguments],
                     { doppioHomePath: '/sys', tmpDir: '/tmp' },
                     (exitCode) => new Promise((drained) => process.nextTick(drained))
                       .then(() => outputDelivery).then(() => resolve(exitCode), reject));
                 } catch (error) { reject(error); }
               });
-            }, { baseUrl: assets.baseUrl, registered, mainClass, programArguments, standardInput, maxOutputBytes });
+            }, { baseUrl: assets.baseUrl, registered, mainClass, programArguments, vmOptions, standardInput, maxOutputBytes });
           })();
           const settled = execution.catch((error) => { record.error = error.message; });
           await Promise.race([settled, stopped]);
