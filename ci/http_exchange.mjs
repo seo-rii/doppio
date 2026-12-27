@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import http from 'node:http';
+import {execFileSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import {createBrowserSession} from './java_compatibility_browser.mjs';
+import {runCommand,runtimeSnapshot,validateToolchains} from './run_java_compatibility.mjs';
+
+const root=process.cwd(), runner=path.resolve('build/release-cli/console/runner.js');
+const source=path.resolve('ci/library_probes/HttpExchangeProbe.java');
+const expected='HTTP|GET=200|header=request|POST=201|binary=5|timeout=true|cancel=true\n';
+const hash=b=>createHash('sha256').update(b).digest('hex');
+const marker=JSON.parse(fs.readFileSync('build/java-compatibility-toolchains/toolchains.json'));
+const lock=fs.readFileSync('ci/java_compatibility_toolchains.lock.json');
+validateToolchains(marker,JSON.parse(lock),hash(lock),[21,25]);
+const revision=()=>execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
+const ledger={commit:revision(),runtime:runtimeSnapshot(root,runner),source:hash(fs.readFileSync(source)),rows:[]};
+const folder=fs.mkdtempSync(path.join(root,'build/http-probe-'));
+const save=()=>fs.writeFileSync(path.join(folder,'results.json'),JSON.stringify(ledger,null,2)+'\n');
+console.log(folder);
+const seen=[];
+const server=http.createServer((req,res)=>{
+  res.setHeader('Access-Control-Allow-Origin','*');
+  res.setHeader('Access-Control-Allow-Headers','x-example,content-type');
+  res.setHeader('Access-Control-Expose-Headers','X-Reply');
+  res.setHeader('Access-Control-Allow-Methods','GET, POST, OPTIONS');
+  if (req.method==='OPTIONS') {res.writeHead(204).end();return;}
+  seen.push(req.method+' '+req.url);
+  if (req.method==='GET' && req.url==='/value') {
+    res.setHeader('X-Reply',req.headers['x-example']||'absent');
+    res.end('Hi \u2603');
+  } else if (req.method==='POST' && req.url==='/echo') {
+    res.writeHead(201);
+    req.pipe(res);
+  } else if (req.url==='/slow') {
+    const timer=setTimeout(()=>res.end('late'),4000);
+    res.once('close',()=>clearTimeout(timer));
+  } else res.writeHead(404).end();
+});
+await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+const origin='http://127.0.0.1:'+server.address().port;
+const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'doppio-http-'));
+let browser;
+try {
+  browser=await createBrowserSession({repoRoot:root});
+  const mainClass='classes.modern_test.HttpExchangeProbe';
+  for(const release of [21,25]){
+    const home=marker.toolchains.find(t=>t.feature===release).home;
+    const out=path.join(tmp,String(release));fs.mkdirSync(out);
+    execFileSync(path.join(home,'bin/javac'),['--release',String(release),'-proc:none','-g','-d',out,source],{cwd:tmp});
+    const readDriver=()=>hash(fs.readFileSync(path.join(out,'classes/modern_test/HttpExchangeProbe.class')));
+    const driver=readDriver();
+    for(const host of ['native','node','chromium']){
+      seen.length=0;
+      const result=host==='chromium'?await browser.execute({classesPath:out,mainClass,httpOrigin:origin,arguments:[origin],timeoutMs:60000}):
+        await runCommand(host==='native'?path.join(home,'bin/java'):process.execPath,[
+          ...(host==='native'?['-Xverify:all','-XX:-UsePerfData']:['--no-deprecation',runner,'-Ddoppio.http.origin='+origin]),
+          '-cp',out,mainClass,origin],{cwd:tmp,timeoutMs:60000});
+      ledger.rows.push({release,host,driver,result,requests:[...seen]});
+      save();
+      console.log(release,host,result.exitCode,result.stdout.trim(),result.stderr.slice(0,390),result.browserErrors);
+      assert.equal(readDriver(),driver);
+    }
+  }
+  ledger.browserIntegrity=browser.verifyIntegrity();
+  assert.equal(revision(),ledger.commit);
+  assert.deepEqual(runtimeSnapshot(root,runner),ledger.runtime);
+  save();
+  for(const {result,requests} of ledger.rows) {
+    assert.equal(result.exitCode,0);
+    assert.equal(result.stdout,expected);
+    assert.equal(result.stderr,'');
+    assert.ok(!result.error && !result.timedOut && !result.outputLimitExceeded);
+    assert.deepEqual(result.browserErrors||[],[]);
+    for (const cancelled of result.httpAborts||[]) {
+      assert.deepEqual(cancelled, {url:origin+'/slow',reason:'net::ERR_ABORTED'});
+    }
+    assert.deepEqual(requests.slice(0,2),['GET /value','POST /echo']);
+    assert.ok(requests.includes('GET /slow'));
+  }
+  assert.equal(ledger.rows.length,6);
+} finally {
+  if (browser) await browser.close();
+  server.closeAllConnections();
+  server.close();
+  fs.rmSync(tmp,{recursive:true,force:true});
+}

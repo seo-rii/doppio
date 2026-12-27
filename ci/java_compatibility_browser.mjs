@@ -261,8 +261,16 @@ export async function createBrowserSession({ repoRoot = defaultRepoRoot,
           page.on('console', (message) => {
             if (message.type() === 'error') browserError(message.text());
           });
-          page.on('requestfailed', (request) => browserError(
-            `${request.failure()?.errorText || 'Request failed'} ${new URL(request.url()).pathname}`));
+          page.on('requestfailed', (request) => {
+              const url = new URL(request.url());
+              const reason = request.failure()?.errorText || 'Request failed';
+              // A transport diagnostic deliberately aborts its own fetch. Keep
+              // each cancellation visible to its caller for exact verification.
+              if (httpOrigin && url.origin === httpOrigin && request.resourceType() === 'fetch' &&
+                  reason === 'net::ERR_ABORTED') {
+                (record.httpAborts ||= []).push({url: request.url(), reason});
+              } else browserError(reason + ' ' + url.pathname);
+            });
           page.on('response', (response) => {
             if (response.status() >= 400) browserError(`HTTP ${response.status()} ${new URL(response.url()).pathname}`);
           });
