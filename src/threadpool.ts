@@ -136,6 +136,11 @@ class WeightedRoundRobinScheduler<T extends Thread> implements Scheduler<T> {
  */
 export default class ThreadPool<T extends Thread> {
   private threads: T[] = [];
+  // Management sees platform threads only. Keep lifetime counters here so
+  // workers that start and finish before the first MXBean query still count.
+  private platformThreads = new Set<T>();
+  private platformStarts = 0;
+  private platformPeak = 0;
   private halted: boolean = false;
   private halting: boolean = false;
   private runningThread: T;
@@ -148,7 +153,7 @@ export default class ThreadPool<T extends Thread> {
    */
   private emptyCallback: () => boolean;
 
-  constructor(emptyCallback: () => boolean) {
+  constructor(emptyCallback: () => boolean, private isPlatform: (thread: T) => boolean = () => true) {
     this.emptyCallback = emptyCallback;
   }
 
@@ -158,6 +163,22 @@ export default class ThreadPool<T extends Thread> {
   public getThreads(): T[] {
     // Return a copy of our internal array.
     return this.threads.slice(0);
+  }
+
+  public getPlatformThreads(): T[] {
+    return Array.from(this.platformThreads);
+  }
+
+  public getPlatformStarts(): number {
+    return this.platformStarts;
+  }
+
+  public getPlatformPeak(): number {
+    return this.platformPeak;
+  }
+
+  public resetPlatformPeak(): void {
+    this.platformPeak = this.platformThreads.size;
   }
 
   public isHalted(): boolean {
@@ -207,6 +228,7 @@ export default class ThreadPool<T extends Thread> {
     assert(idx >= 0);
     // Remove the specified thread from the threadpool.
     this.threads.splice(idx, 1);
+    this.platformThreads.delete(thread);
 
     this.notifyEmpty();
   }
@@ -232,6 +254,12 @@ export default class ThreadPool<T extends Thread> {
     if (oldStatus === ThreadStatus.NEW || oldStatus === ThreadStatus.TERMINATED) {
       if (this.threads.indexOf(thread) === -1) {
         this.threads.push(thread);
+        if (newStatus !== ThreadStatus.TERMINATED && this.isPlatform(thread)) {
+          this.platformThreads.add(thread);
+          // The VM re-enters the same bootstrap thread between launch stages.
+          if (oldStatus === ThreadStatus.NEW) this.platformStarts++;
+          this.platformPeak = Math.max(this.platformPeak, this.platformThreads.size);
+        }
       }
     }
 

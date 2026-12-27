@@ -165,19 +165,19 @@ export default function (): any {
     }
 
     public static 'getTotalThreadCount()J'(thread: JVMThread, javaThis: JVMTypes.sun_management_VMManagementImpl): Long {
-      return Long.fromNumber(thread.getThreadPool().getThreads().length);
+      return Long.fromNumber(thread.getThreadPool().getPlatformStarts());
     }
 
     public static 'getLiveThreadCount()I'(thread: JVMThread, javaThis: JVMTypes.sun_management_VMManagementImpl): number {
-      return thread.getThreadPool().getThreads().length;
+      return thread.getThreadPool().getPlatformThreads().length;
     }
 
     public static 'getPeakThreadCount()I'(thread: JVMThread, javaThis: JVMTypes.sun_management_VMManagementImpl): number {
-      return thread.getThreadPool().getThreads().length;
+      return thread.getThreadPool().getPlatformPeak();
     }
 
     public static 'getDaemonThreadCount()I'(thread: JVMThread, javaThis: JVMTypes.sun_management_VMManagementImpl): number {
-      return thread.getThreadPool().getThreads().filter((thread: JVMThread) => thread.isDaemon()).length;
+      return thread.getThreadPool().getPlatformThreads().filter((thread: JVMThread) => thread.isDaemon()).length;
     }
 
     public static 'getSafepointCount()J'(thread: JVMThread, javaThis: JVMTypes.sun_management_VMManagementImpl): Long {
@@ -237,6 +237,16 @@ export default function (): any {
   }
 
   class sun_management_ThreadImpl {
+    public static 'getThreads()[Ljava/lang/Thread;'(thread: JVMThread): JVMTypes.JVMArray<JVMTypes.java_lang_Thread> {
+      const threads = thread.getThreadPool().getPlatformThreads();
+      return util.newArrayFromData<JVMTypes.java_lang_Thread>(thread, thread.getBsCl(), '[Ljava/lang/Thread;',
+        threads.map(candidate => candidate.getJVMObject()));
+    }
+
+    public static 'resetPeakThreadCount0()V'(thread: JVMThread): void {
+      thread.getThreadPool().resetPlatformPeak();
+    }
+
     public static 'setThreadCpuTimeEnabled0(Z)V'(thread: JVMThread, enabled: number): void {
     }
 

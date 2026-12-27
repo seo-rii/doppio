@@ -12,10 +12,13 @@ const runner = path.join(root, 'build/release-cli/console/runner.js');
 const fixture = path.join(root, 'classes/modern_fixture/ProcessLifecycle.java');
 const record = path.join(root, 'build/java-process-lifecycle-results.json');
 const main = 'classes.modern_test.ProcessLifecycle';
+const management = 'classes.modern_test.ThreadManagement';
+const managementFixture = path.join(root, 'classes/modern_fixture/ThreadManagement.java');
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const releases = [21, 25];
 const ledger = {schemaVersion:1, officialGate:false, broaderClaims:false, status:'started',
-  fixtureSha256:sha(fs.readFileSync(fixture)), runtime:runtimeSnapshot(root, runner),
+  fixtureSha256:sha(fs.readFileSync(fixture)), managementSha256:sha(fs.readFileSync(managementFixture)),
+  runtime:runtimeSnapshot(root, runner),
   compilations:[], executions:[]};
 const save = () => fs.writeFileSync(record, JSON.stringify(ledger, null, 2) + '\n');
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'doppio-process-'));
@@ -23,6 +26,7 @@ const child = path.join(scratch, 'echo');
 const missing = path.join(scratch, 'absent');
 const timeoutMs = 60000;
 const expected = {
+  threads:'THREADS|live=2|daemon=1|peak=retained|total=retained|reset=live|virtual=excluded\n',
   metadata:'METADATA|current=true|uptime=true|loaded=true\n',
   child:'CHILD|argv=3|pipes=3|exit=7|cancel=2|reaped=true\n',
   browser:'LAUNCH|browser\n', denied:'LAUNCH|denied\n', missing:'LAUNCH|missing\n'
@@ -70,14 +74,16 @@ try {
     const classes = path.join(scratch, String(release));
     fs.mkdirSync(classes);
     const result = await runCommand(path.join(home, 'bin/javac'),
-      ['--release', String(release), '-g', '-d', classes, fixture], {cwd:scratch, timeoutMs});
+      ['--release', String(release), '-g', '-d', classes, fixture, managementFixture], {cwd:scratch, timeoutMs});
     const compilation = {release, result};
     ledger.compilations.push(compilation);
     save();
     check(result, '');
     compilation.files = inspectClassFiles(classes, release, main);
 
+    assert.deepEqual(inspectClassFiles(classes, release, management), compilation.files);
     const run = async (host, group, requested, approved) => {
+      const mainClass = group === 'threads' ? management : main;
       const args = requested ? [group, requested] : [group];
       const entry = {release, host, group, approved:approved ?? null};
       ledger.executions.push(entry);
@@ -85,15 +91,18 @@ try {
       assert.deepEqual(inspectClassFiles(classes, release, main), compilation.files);
       const environment = {LANG:'C.UTF-8', TZ:'UTC', F3_PARENT_ONLY:'1'};
       if (approved) environment.DOPPIO_TRUSTED_PROCESS = approved;
-      entry.result = host === 'chromium' ? await browser.execute({classesPath:classes, mainClass:main,
+      entry.result = host === 'chromium' ? await browser.execute({classesPath:classes, mainClass,
         arguments:args, standardInput:'', timeoutMs}) :
         await runCommand(host === 'node' ? process.execPath : path.join(home, 'bin/java'),
           [...(host === 'node' ? ['--no-deprecation',runner] : ['-XX:-UsePerfData','-Xverify:all']),
-            '-cp',classes,main,...args], {cwd:scratch, environment, timeoutMs});
+            '-cp',classes,mainClass,...args], {cwd:scratch, environment, timeoutMs});
       save();
       check(entry.result, expected[group]);
     };
-    for (const host of ['native','node','chromium']) await run(host, 'metadata');
+    for (const host of ['native','node','chromium']) {
+      await run(host, 'threads');
+      await run(host, 'metadata');
+    }
     await run('native', 'child', child);
     await run('node', 'child', child, child);
     await run('node', 'denied', child);
@@ -101,12 +110,13 @@ try {
     await run('node', 'missing', missing, missing);
     await run('chromium', 'browser', child);
   }
-  assert.equal(ledger.executions.length, 18);
+  assert.equal(ledger.executions.length, 24);
+  assert.equal(sha(fs.readFileSync(managementFixture)), ledger.managementSha256);
   assert.equal(sha(fs.readFileSync(fixture)), ledger.fixtureSha256);
   assert.deepEqual(runtimeSnapshot(root, runner), ledger.runtime);
   await browser.verifyIntegrity();
   ledger.status = 'passed';
-  console.log('Process lifecycle diagnostics passed (18 executions)');
+  console.log('Process lifecycle diagnostics passed (24 executions)');
 } catch (error) {
   ledger.status = 'failed';
   ledger.failure = String(error);

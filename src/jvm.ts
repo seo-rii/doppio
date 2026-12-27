@@ -213,7 +213,8 @@ class JVM {
      * the first thread.
      */
     bootupTasks.push((next: (err?: any) => void): void => {
-      this.threadPool = new ThreadPool<JVMThread>((): boolean => { return this.threadPoolIsEmpty(); });
+      this.threadPool = new ThreadPool<JVMThread>(() => this.threadPoolIsEmpty(),
+        candidate => candidate.getJVMObject().getClass() !== this.bsCl.getLoadedClass('Ljava/lang/Thread$DoppioVirtual;'));
       // Resolve Ljava/lang/Thread so we can fake a thread.
       // NOTE: This should never actually use the Thread object unless
       // there's an error loading java/lang/Thread and associated classes.
