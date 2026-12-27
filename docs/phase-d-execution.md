@@ -143,6 +143,37 @@ explicit carrier reuse on a child thread without implicit inheritance.
 Structured task scopes, arbitrary subscriber races and the full executor
 and concurrent-library contracts remain outside this evidence.
 
+### Immediate Future observations
+
+[Future](../classes/modern_classlib/java/util/concurrent/Future.java)
+adds the four `Future.State` constants and default implementations of
+`state()`, `resultNow()` and `exceptionNow()`. A running task returns
+`RUNNING` and rejects both value queries without calling `get()`. For a
+completed task the defaults distinguish cancellation, a successful result
+including null, and the cause of a failed computation. A completed read
+that throws `InterruptedException` is retried and restores the caller's
+interrupt status before returning or propagating an exception.
+
+[FutureObservations](../classes/modern_fixture/FutureObservations.java)
+checks these methods through `Future` and concrete task references. The
+four outputs cover `FutureTask`, `CompletableFuture` including a restricted
+minimal stage, a custom interruptible implementation and an executor that starts
+a virtual thread per task. The tests check object identity, exception
+identity and zero blocking reads before completion. They leave races
+between completion and cancellation and optimized overrides in other
+implementations open.
+
+Run `node ci/java_library_extensions_test.mjs` to reproduce this and the
+[E1 map-backed set checks](phase-e-libraries.md#sets-backed-by-sequenced-maps).
+The [runner](../ci/java_library_extensions_test.mjs) pins source and class
+tree hashes and sends the same compiled inputs to the native JVM, Node
+and Chromium for each release. The run with runtime SHA-256
+`16f3da85f2d29efbef45b17ee3e16a0eb05780e13aa9ca48b17b2fbab2b83129`
+passed all six Future cells with 24 outcomes. The two drivers together
+recorded 12 cells and 48 outcomes in
+`build/java-library-extensions-results.json`. These are separate from
+the original D3 gate below.
+
 ## D4 references and cleanup
 
 The retained reference overlay compares the referent field directly for
@@ -182,9 +213,62 @@ clear, delivery and shutdown with controlled host callbacks. The separate
 `node ci/java_reference_collection_test.mjs` diagnostic records native,
 Node and Chromium observations for both releases under explicit host GC
 requests. Inspect `build/java-reference-collection-results.json`. An
-inconclusive run is not evidence of automatic release. This does not
-establish soft-reference policy, atomic tracing of a complete Java object
-graph, general fence equivalence or delivery by a deadline.
+inconclusive run is not evidence of automatic release. Atomic tracing of
+a complete Java object graph, general fence equivalence and delivery by
+a deadline remain open.
+
+### Soft references under allocation pressure
+
+On hosts with `WeakRef` and `FinalizationRegistry`, the
+[reference processor](../src/ReferenceProcessing.ts) gives each VM a
+soft-reference retention budget. A weak map from live wrappers to their
+referents lets the host collect an abandoned wrapper even when its
+referent points back to it. A successful `SoftReference.get()` renews
+recency. Reading the field for `refersTo` does not. The processor evicts
+the least recently used entries beyond 2,048 wrappers or 16 MiB of
+direct typed-array referents. Each wrapper consumes budget, including
+aliases. An individual root larger than the byte budget receives no
+extra retention.
+
+After the first soft registration, [array construction](../src/ClassData.ts)
+reports new typed-array buffers of at least 64 KiB. The processor counts
+their bytes until host finalization reports their release. Reaching
+32 MiB of outstanding demand or calling [`throwNewException`](../src/threading.ts)
+for `OutOfMemoryError` drops that VM's protection.
+A strong owner can still keep a referent alive. Collection and automatic
+queue delivery depend on actual host reachability. Explicit clear retires
+the registration and pending notification. Neither a budget crossing
+nor an allocation error generates a queue entry.
+
+The byte counters cover selected backing buffers. They cannot measure
+arbitrary object graphs or ensure that all softly reachable objects have
+been cleared before an allocation error. Hosts without both weak-link
+primitives keep the ordinary strong field. They provide no automatic
+soft-reference processing.
+
+```sh
+node --test ci/soft_reference_test.cjs
+node ci/java_soft_reference_test.mjs
+```
+
+[SoftReferenceLifecycle](../classes/modern_fixture/SoftReferenceLifecycle.java)
+checks explicit clear and enqueue, an unregistered wrapper and a race
+among three platform and three virtual threads. Two separate observations
+exercise an abandoned cycle and a 12 MiB target while 32 MiB of other
+touched arrays stay live. The latter checks two registered soft aliases,
+one unregistered soft alias, weak and phantom delivery, a detached
+wrapper and a strongly owned control. The native pressure run uses a
+44 MiB heap with Serial GC and `-XX:NewRatio=5`. Node requests
+collection via exposed GC and Chromium uses DevTools. Missing delivery
+during the observation window is inconclusive. A wrong identity,
+premature delivery, duplicate or guest error fails the check.
+
+At `f5a19432d00ef84c0da00ac85161e773872cd928` the original 36 D4
+cells passed, all six weak and phantom observations completed and the
+[new diagnostic](../ci/java_soft_reference_test.mjs) recorded 12 control
+cells and 12 completed observations in
+`build/java-soft-reference-results.json`. Automatic collection remains
+outside the gate counts below.
 
 ## Shared D1–D4 verification
 

@@ -32,6 +32,32 @@ and write-through behaviors. The full bridge metadata, fail-fast behavior
 under all mutations, access-order subclasses, view serialization and
 arbitrary sorted subranges remain open.
 
+### Sets backed by sequenced maps
+
+`Collections.newSequencedSetFromMap` now delegates to a
+[map-backed set](../classes/modern_classlib/java/util/DoppioSequencedCollections.java).
+The public factory requires an empty map. A reversed set wraps the
+reversed map directly, including existing mappings. Ordinary insertion
+uses the backing map's encounter order. Positional insertion uses
+`putFirst` and `putLast` so a linked map can reposition its original
+key object and a sorted map can reject the operation.
+
+[SequencedMapSet](../classes/modern_fixture/SequencedMapSet.java) checks
+the generic factory signature, invalid inputs, empty endpoints, null
+keys, changes through both views, ordered traversal, iterator removal
+and detection of a conflicting reorder. It checks positional failures
+on a tree map and writes rejected by an unmodifiable map. A linked set
+round trip restores an independent ordered set. Serializing its reversed
+view fails because the reversed backing map is not serializable.
+Cross-runtime object streams and arbitrary backing maps remain untested.
+
+Run `node ci/java_library_extensions_test.mjs` for the shared
+[D3 and E1 checks](phase-d-execution.md#immediate-future-observations).
+The E1 driver matched all four outputs on Java 21 and 25
+across native, Node and Chromium, adding six cells and 24 outcomes to
+`build/java-library-extensions-results.json`. These checks are separate
+from the eight original groups.
+
 ## E2 streams and collectors
 
 [StreamContracts](../classes/modern_fixture/StreamContracts.java) runs
