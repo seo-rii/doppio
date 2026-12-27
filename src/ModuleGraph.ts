@@ -21,6 +21,7 @@ export class RuntimeModule {
   public mirror: JVMTypes.java_lang_Object = null;
   public mainClass: string = null;
   public open = false;
+  public automatic = false;
   public version: string = null;
 
   // Runtime mutations must not affect the descriptor, resolution or the
@@ -35,11 +36,11 @@ export class RuntimeModule {
   }
 
   public canRead(target: ModuleTarget): boolean {
-    return target instanceof RuntimeModule && this.reads.has(target) || this.extraReads.has(target);
+    return this.automatic || (target instanceof RuntimeModule && this.reads.has(target)) || this.extraReads.has(target);
   }
 
   public canUse(service: ClassData): boolean {
-    return this.uses.has(service.getExternalName()) || this.extraUses.has(service);
+    return this.automatic || this.uses.has(service.getExternalName()) || this.extraUses.has(service);
   }
 
   public grant(pkg: string, target: ModuleTarget, deep: boolean): void {
@@ -50,7 +51,7 @@ export class RuntimeModule {
 
   public permits(pkg: string, target: ModuleTarget, deep = false): boolean {
     if (!this.packages.has(pkg)) return false;
-    if (this === target || this.open) return true;
+    if (this === target || this.open || this.automatic) return true;
     const matches = (targets: Set<string>, added: WeakSet<ModuleTarget>) =>
       (targets !== undefined && (!targets.size || target instanceof RuntimeModule && targets.has(target.name))) ||
       (target !== null && added !== undefined && added.has(target));

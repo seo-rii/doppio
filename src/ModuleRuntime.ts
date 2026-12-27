@@ -106,6 +106,7 @@ export const moduleMethods = {
     owner.grant(name, targetModule(thread, other), !!deep);
   },
   'addUses0(Ljava/lang/Class;)V': (thread: JVMThread, self: Obj, service: JClass) => {
+    if (moduleGraph(thread.getBsCl()).byMirror(self).automatic) return;
     const owner = authority(thread, self);
     if (owner) owner.extraUses.add(service.$cls);
   },
@@ -120,6 +121,7 @@ export const moduleMethods = {
         value[prefix + 'main'] = mod.mainClass && util.initString(bootstrap, mod.mainClass);
         value[prefix + 'version'] = mod.version && util.initString(bootstrap, mod.version);
         value[prefix + 'open'] = mod.open ? 1 : 0;
+        value[prefix + 'automatic'] = mod.automatic ? 1 : 0;
         value[prefix + 'packages'] = strings(thread, mod.packages);
         value[prefix + 'uses'] = strings(thread, mod.uses);
         descriptors.set(mod, value);
@@ -189,7 +191,10 @@ export const serviceMethods = {
 export const providerMethods = {
   'create(I)Ljava/lang/Object;': (thread: JVMThread, helper: Obj, index: number) => {
     const list = serviceProviders.get(helper), entry = list && list.entries[index];
-    if (!entry) { serviceError(thread, 'No matching provider declaration'); return; }
+    if (!entry || !entry.owner.classes.has(entry.name)) {
+      serviceError(thread, entry ? 'Missing provider ' + entry.name : 'No matching provider declaration');
+      return;
+    }
     thread.setStatus(ThreadStatus.ASYNC_WAITING);
     entry.owner.loader.initializeClass(thread, util.int_classname(entry.name), (cls: Reference) => {
       if (!cls) return;
@@ -198,7 +203,9 @@ export const providerMethods = {
         serviceError(thread, 'Invalid provider class ' + entry.name);
         return;
       }
-      const factory = cls.getMethods().filter(method => method.name === 'provider' &&
+      // A META-INF/services provider in an automatic module follows
+      // the constructor contract even if it also declares provider().
+      const factory = entry.owner.automatic ? [] : cls.getMethods().filter(method => method.name === 'provider' &&
         !method.parameterTypes.length && method.accessFlags.isPublic() && method.accessFlags.isStatic());
       const accept = (error: Exception, value: Obj) => {
         if (error || !value || !value.getClass().isCastable(list.service)) serviceError(thread, entry.name);

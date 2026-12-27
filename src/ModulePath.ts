@@ -2,16 +2,77 @@ import * as fs from 'fs';
 import * as path from 'path';
 import ByteStream from './ByteStream';
 import {ConstantPool, ConstUTF8, ClassReference, ModuleReference, PackageReference} from './ConstantPool';
-import {ConstantPoolItemType as Tag} from './enums';
+import {ConstantPoolItemType as Tag, TriState} from './enums';
 import {ClassLoader} from './ClassLoader';
 import {ClasspathFolder, IClasspathItem, UnindexedClasspathJar} from './classpath';
 import {ModuleGraph, RuntimeModule} from './ModuleGraph';
+
+const keywords = new Set(('abstract assert boolean break byte case catch char class const continue default do double ' +
+  'else enum extends final finally float for goto if implements import instanceof int interface long native new ' +
+  'package private protected public return short static strictfp super switch synchronized this throw throws ' +
+  'transient try void volatile while _ true false null').split(' '));
+const javaIdentifier = new RegExp('^[\\p{L}\\p{Nl}\\p{Sc}\\p{Pc}][\\p{L}\\p{Nl}\\p{Sc}\\p{Pc}\\p{Mn}\\p{Mc}\\p{Nd}\\p{Cf}]*$', 'u');
+
+function validName(name: string): boolean {
+  return name.split('.').every(part => javaIdentifier.test(part) && !keywords.has(part));
+}
+
+/** Derive an automatic descriptor only for a JAR without module-info.
+ * Read the manifest main section, never per-entry attributes. */
+function automaticModule(jar: UnindexedClasspathJar, loader: ClassLoader): RuntimeModule {
+  const read = (file: string) => jar.getFS().getCentralDirectoryEntry(file).getData();
+  const manifest = '/META-INF/MANIFEST.MF';
+  const attributes = new Map<string, string>();
+  if (jar.tryStatSync(manifest)) {
+    // Manifest continuation lines may divide a UTF-8 code point.
+    const bytes = read(manifest).toString('latin1').replace(/(?:\r\n|\n|\r) /g, '');
+    for (const line of Buffer.from(bytes, 'latin1').toString('utf8').split(/\r\n|\n|\r/)) {
+      if (!line) break;
+      const separator = line.indexOf(': ');
+      if (separator < 1) throw new Error('Invalid manifest in ' + jar.getPath());
+      attributes.set(line.slice(0, separator).toLowerCase(), line.slice(separator + 2));
+    }
+  }
+  const file = path.basename(jar.getPath(), '.jar');
+  const suffix = file.search(/-[0-9]+(?:\.|$)/);
+  const base = suffix < 0 ? file : file.slice(0, suffix);
+  const name = attributes.has('automatic-module-name') ? attributes.get('automatic-module-name') :
+    base.replace(/[^A-Za-z0-9]+/g, '.').replace(/^\.|\.$/g, '');
+  if (!validName(name) || name === 'java.base') throw new Error('Invalid automatic module name: ' + name);
+  const result = new RuntimeModule(name, jar, loader);
+  result.automatic = true;
+  result.requires.set('java.base', 0x8000);
+  if (suffix >= 0) result.version = file.slice(suffix + 1);
+  scanPackages(result);
+  const main = (attributes.get('main-class') || '').trim().replace(/\//g, '.');
+  if (validName(main) && result.packages.has(main.slice(0, main.lastIndexOf('.')))) result.mainClass = main;
+
+  const dir = '/META-INF/services/';
+  for (const service of jar.tryReaddirSync(dir) || []) {
+    if (!validName(service) || !jar.tryStatSync(dir + service).isFile()) continue;
+    const providers: string[] = [];
+    for (const line of read(dir + service).toString('utf8').split(/\r\n|\n|\r/)) {
+      const provider = line.split('#', 1)[0].trim();
+      if (!provider) continue;
+      if (!validName(provider) || !result.packages.has(provider.slice(0, provider.lastIndexOf('.')))) {
+        throw new Error('Invalid provider ' + provider + ' in module ' + name);
+      }
+      providers.push(provider);
+    }
+    if (providers.length) result.providers.set(service, providers);
+  }
+  return result;
+}
 
 /** Read JVMS 4.7.25-27 from the original module-info.class. Do not define
  * module-info as a Java class or treat directory names as module names. */
 export function readModule(source: IClasspathItem, loader: ClassLoader): RuntimeModule {
   const bytes = source.tryLoadClassSync('module-info');
-  if (!bytes) throw new Error('Missing module descriptor in ' + source.getPath());
+  if (!bytes) {
+    if (source instanceof UnindexedClasspathJar && source.hasClass('module-info') === TriState.FALSE &&
+        source.getFS()) return automaticModule(source, loader);
+    throw new Error('Missing module descriptor in ' + source.getPath());
+  }
   const input = new ByteStream(bytes), pool = new ConstantPool();
   const requireValid = (ok: boolean) => {
     if (!ok) throw new Error('Invalid module descriptor in ' + source.getPath());
@@ -85,7 +146,19 @@ export function readModule(source: IClasspathItem, loader: ClassLoader): Runtime
   requireValid(!input.hasBytes() && !!result && !!result.name && result.name !== 'java.base' &&
     result.requires.has('java.base') && !(result.requires.get('java.base') & 0x60));
   result.mainClass = main;
-  const jar = source instanceof UnindexedClasspathJar;
+  scanPackages(result);
+  if (packages) for (const key of packages) result.packages.add(key);
+  for (const table of [result.exports, result.opens]) {
+    for (const key of Array.from(table.keys())) requireValid(result.packages.has(key));
+  }
+  for (const providers of Array.from(result.providers.values())) {
+    for (const name of providers) requireValid(result.classes.has(name));
+  }
+  return result;
+}
+
+function scanPackages(result: RuntimeModule): void {
+  const source = result.source, jar = source instanceof UnindexedClasspathJar;
   const scan = (dir: string) => {
     const p = (jar ? '/' : '') + dir;
     for (const file of source.tryReaddirSync(p) || []) {
@@ -98,27 +171,22 @@ export function readModule(source: IClasspathItem, loader: ClassLoader): Runtime
         if (file.indexOf('.') === -1) scan(entry + '/');
       } else if (file.endsWith('.class')) {
         const key = dir.slice(0, -1).replace(/\//g, '.');
-        requireValid(!!key && !/^java(\.|$)/.test(key));
+        if (!key || /^java(\.|$)/.test(key)) throw new Error('Invalid package in ' + source.getPath());
+        if (result.automatic && !validName(key)) continue;
         result.packages.add(key);
         result.classes.add(entry.slice(0, -6).replace(/\//g, '.'));
       }
     }
   };
   scan('');
-  if (packages) for (const key of packages) result.packages.add(key);
-  for (const table of [result.exports, result.opens]) {
-    for (const key of Array.from(table.keys())) requireValid(result.packages.has(key));
-  }
-  for (const providers of Array.from(result.providers.values())) {
-    for (const name of providers) requireValid(result.classes.has(name));
-  }
-  return result;
 }
 
 /** Resolve the root's required modules, bind service providers and compute
  * readability via requires transitive. Only selected modules own packages. */
 export function resolveModules(loader: ClassLoader, available: Map<string, RuntimeModule>, root: string): ModuleGraph {
   const graph = new ModuleGraph(loader), active = new Set<string>();
+  const automatics = Array.from(available.values()).filter(info => info.automatic);
+  let automaticSelected = false;
   const visit = (name: string) => {
     if (graph.modules.has(name)) return;
     if (active.has(name)) throw new Error('Cyclic dependence on ' + name);
@@ -128,6 +196,12 @@ export function resolveModules(loader: ClassLoader, available: Map<string, Runti
     for (const [dep, flags] of Array.from(descriptor.requires)) if (!(flags & 0x40)) visit(dep);
     active.delete(name);
     graph.modules.set(name, descriptor);
+    // Resolving one automatic module selects all observable automatic
+    // modules, even if the first was selected through service binding.
+    if (descriptor.automatic && !automaticSelected) {
+      automaticSelected = true;
+      automatics.forEach(other => visit(other.name));
+    }
     for (const pkg of Array.from(descriptor.packages)) {
       if (graph.owners.has(pkg)) throw new Error('Split package ' + pkg + ' in boot layer');
       graph.owners.set(pkg, descriptor);
@@ -142,6 +216,9 @@ export function resolveModules(loader: ClassLoader, available: Map<string, Runti
   });
   graph.modules.forEach(module => {
     module.reads.forEach(read => {
+      // Reads of an automatic module imply reads of the other automatic
+      // modules. Its own universal readability does not otherwise propagate.
+      if (read.automatic) automatics.forEach(other => module.reads.add(other));
       read.requires.forEach((flags, dep) => {
         const target = graph.modules.get(dep);
         if (target && (module === read || (flags & 0x20))) module.reads.add(target);
