@@ -59,6 +59,22 @@ jobs:
         run: node ci/prepare_java_compatibility_toolchains.mjs
 
       # Reuse one runtime and retain independent failures without hiding them.
+      - name: Check weak reference registration and mapping ownership
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          node --test --test-concurrency=1 ci/reference_processing_test.cjs
+          node --no-deprecation --test ci/mapped_buffer_reuse_test.cjs ci/mapped_resource_test.mjs
+
+      # Collection has no deadline. Keep unobserved delivery explicit in
+      # the artifact, independently of the deterministic D4 release checks.
+      - name: Observe host collection and guest queue delivery
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          node ci/java_reference_collection_test.mjs
+          test -s build/java-reference-collection-results.json
+
       - name: Check collection and stream comparison contracts
         timeout-minutes: 5
         run: node --test --test-concurrency=1 ci/java_sequenced_collections_contract_test.mjs ci/java_streams_contract_test.mjs
@@ -145,6 +161,7 @@ jobs:
         with:
           name: java-library-probes-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
+            build/java-reference-collection-results.json
             build/java-sequenced-collections-results.json
             build/java-streams-results.json
             build/E3-diagnostic-*/results.json

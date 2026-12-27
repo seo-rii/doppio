@@ -165,10 +165,26 @@ The D4 gate uses explicit operations only. In a separate experiment with
 host GC requests enabled, Node and Chromium each observed one automatic
 action on the factory-created guest daemon after the driver released the
 owner and ticket. Neither experiment contributes a gate outcome. There is
-no delivery deadline. The retained ordinary reference field still holds
-a strong JavaScript reference and `reachabilityFence` remains a no-op.
-General weak, soft and phantom processing, fence lifetime and the F1
-resource-release contracts remain open.
+no delivery deadline. The original implementation still held ordinary
+referents strongly. The following work replaces that behavior.
+
+### Weak and phantom processing
+
+On supported hosts, the [per-VM processor](../src/ReferenceProcessing.ts)
+uses weak links to the wrapper and its target. The host registry signals
+a guest daemon, which performs ReferenceQueue insertion and notification.
+An explicit clear unregisters pending delivery. A reachability fence
+performs a host use of its argument. Legacy direct-buffer cleaners keep
+their own action registration and cannot receive a second daemon delivery.
+
+Run `node --test ci/reference_processing_test.cjs` to check registration,
+clear, delivery and shutdown with controlled host callbacks. The separate
+`node ci/java_reference_collection_test.mjs` diagnostic records native,
+Node and Chromium observations for both releases under explicit host GC
+requests. Inspect `build/java-reference-collection-results.json`. An
+inconclusive run is not evidence of automatic release. This does not
+establish soft-reference policy, atomic tracing of a complete Java object
+graph, general fence equivalence or delivery by a deadline.
 
 ## Shared D1–D4 verification
 

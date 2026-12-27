@@ -112,8 +112,12 @@ describe the old runtime.
 implements hard links within an InMemory filesystem and follows symlinks
 with a traversal limit. Other backends retain their own restrictions.
 Use `node --test ci/browserfs_links_test.cjs` for broken links, cycles,
-replacement and unlinking. The secure-operation and mapping limits above
-still apply.
+replacement and unlinking. To exercise mapped-buffer ownership, run
+`node --no-deprecation --test ci/mapped_buffer_reuse_test.cjs ci/mapped_resource_test.mjs`.
+Old wrappers cannot force a new mapping through a recycled address and
+file descriptor. Explicit unmapping releases its retained descriptor.
+Automatic cleanup uses the guest daemon without a delivery deadline.
+Mappings are still copies and secure directory operations remain limited.
 
 **F2.** HTTP requests require a VM startup grant such as
 `-Ddoppio.http.origin=http://127.0.0.1:8080`. Grant only the exact origin
