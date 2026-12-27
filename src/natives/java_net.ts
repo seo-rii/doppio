@@ -377,22 +377,34 @@ export default function (): any {
     }
 
     public static 'abort()V'(thread: JVMThread, receiver: any): void {
-      if (receiver.$controller) receiver.$controller.abort();
+      if (receiver.$cancel) receiver.$cancel();
     }
 
     public static 'fetch(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;[BI)V'(
         thread: JVMThread, receiver: any, uri: JVMTypes.java_lang_String,
         method: JVMTypes.java_lang_String, lines: JVMTypes.java_lang_String,
         payload: JVMTypes.JVMArray<number>, timeout: number): void {
+      const prefix = 'java/net/http/DoppioHttpExchange/';
+      // Guest request accessors can yield after the worker's last check.
+      // Make the final check and controller publication one host operation.
+      if (receiver[prefix + 'cancelled']) return;
       const controller = new host.AbortController();
-      const cancel = () => controller.abort();
+      const cancel = () => {
+        // JVMThread.halt bypasses the guest finally block. Drop the timer
+        // and release a live reader even while a read is pending.
+        if (timer !== null) clearTimeout(timer);
+        controller.abort();
+        const reader = receiver.$reader;
+        if (reader) {
+          receiver.$reader = null;
+          reader.releaseLock();
+        }
+      };
       let timedOut = false;
       const timer = timeout > 0 ? setTimeout(() => {
         timedOut = true;
         cancel();
       }, timeout) : null;
-      const prefix = 'java/net/http/DoppioHttpExchange/';
-      receiver.$controller = controller;
       receiver.$cancel = cancel;
       receiver.$remaining = 16777216;
       thread.abortHostRequest = cancel;
@@ -422,6 +434,7 @@ export default function (): any {
           body: payload && payload.array.length ? new Uint8Array(<any>payload.array) : undefined,
           referrerPolicy: 'no-referrer', redirect: 'manual', cache: 'no-store'
         });
+        if (controller.signal.aborted) throw new Error('HTTP request aborted');
         if (result.type === 'opaqueredirect') throw new Error('Opaque redirect response');
         receiver[prefix + 'status'] = result.status;
         let responseHeaders = '';
@@ -440,12 +453,14 @@ export default function (): any {
     public static 'readChunk()[B'(thread: JVMThread, receiver: any): JVMTypes.JVMArray<number> | void {
       const reader = receiver.$reader;
       if (!reader) return null;
-      const waiting = () => thread.abortHostRequest === receiver.$cancel &&
+      const cancel = receiver.$cancel;
+      const waiting = () => thread.abortHostRequest === cancel &&
         thread.getStatus() === ThreadStatus.ASYNC_WAITING;
       thread.setStatus(ThreadStatus.ASYNC_WAITING);
       async function read(): Promise<number[]> {
         for (;;) {
           const chunk = await reader.read();
+          if (receiver.$reader !== reader) return null;
           if (chunk.done) {
             reader.releaseLock();
             receiver.$reader = null;
@@ -453,7 +468,7 @@ export default function (): any {
           }
           if (chunk.value.length === 0) continue;
           if (chunk.value.length > receiver.$remaining) {
-            receiver.$controller.abort();
+            cancel();
             throw new Error('HTTP response exceeds 16 MiB');
           }
           receiver.$remaining -= chunk.value.length;
@@ -472,12 +487,8 @@ export default function (): any {
 
     public static 'release()V'(thread: JVMThread, receiver: any): void {
       if (thread.abortHostRequest === receiver.$cancel) thread.abortHostRequest = null;
-      if (receiver.$reader) {
-        receiver.$controller.abort();
-        receiver.$reader.releaseLock();
-        receiver.$reader = null;
-      }
-      receiver.$controller = receiver.$cancel = null;
+      if (receiver.$reader) receiver.$cancel();
+      receiver.$cancel = null;
     }
   }
 

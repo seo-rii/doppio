@@ -21,6 +21,7 @@ const ledger={commit:revision(),runtime:runtimeSnapshot(root,runner),source:hash
 const folder=fs.mkdtempSync(path.join(root,'build/http-probe-'));
 const save=()=>fs.writeFileSync(path.join(folder,'results.json'),JSON.stringify(ledger,null,2)+'\n');
 console.log(folder);
+execFileSync(process.execPath,['--test','ci/http_lifecycle_test.cjs'],{cwd:root,stdio:'inherit',timeout:30000});
 const seen=[];
 let stream;
 const denied=[];
@@ -86,11 +87,13 @@ try {
     const controlClass='classes.modern_test.HttpDemandProbe';
     const readControl=()=>hash(fs.readFileSync(path.join(out,'classes/modern_test/HttpDemandProbe.class')));
     const controlDriver=readControl();
-    for(const scenario of ['demand','disabled','different']){
-      // Authority to contact a host is specific to Doppio. Only demand
-      // and response ordering have a matching native JDK scenario.
+    const readDeferred=()=>hash(fs.readFileSync(path.join(out,'classes/modern_test/HttpDemandProbe$DeferredRequest.class')));
+    const deferredDriver=readDeferred();
+    for(const scenario of ['demand','disabled','different','cancel']){
+      // The startup grant and pre-Fetch scheduling point are specific to
+      // Doppio. Demand and response ordering have a native JDK oracle.
       const hosts=scenario==='demand'?['native','node','chromium']:['node','chromium'];
-      const args=scenario==='demand'?[origin]:[scenario,blocked];
+      const args=scenario==='demand'?[origin]:[scenario,scenario==='cancel'?origin:blocked];
       const httpOrigin=scenario==='disabled'?undefined:origin;
       for(const host of hosts){
         seen.length=0;
@@ -100,12 +103,13 @@ try {
           ...(host==='native'?['-Xverify:all','-XX:-UsePerfData']:
             ['--no-deprecation',runner,...(httpOrigin?['-Ddoppio.http.origin='+origin]:[])]),
           '-cp',out,controlClass,...args],{cwd:tmp,timeoutMs:90000});
-        ledger.controls.push({release,scenario,host,driver:controlDriver,result,requests:[...seen],denied:[...denied]});
+        ledger.controls.push({release,scenario,host,driver:controlDriver,deferredDriver,result,requests:[...seen],denied:[...denied]});
         save();
         console.log(release,scenario,host,result.exitCode,result.stdout.trim(),result.stderr.slice(0,390),result.browserErrors);
         assert.equal(readControl(),controlDriver);
+        assert.equal(readDeferred(),deferredDriver);
         assert.equal(result.exitCode,0);
-        assert.equal(result.stdout,scenario==='demand'?'demand 1+1\n':'grant denied\n');
+        assert.equal(result.stdout,scenario==='demand'?'demand 1+1\n':scenario==='cancel'?'cancel before fetch\n':'grant denied\n');
         assert.equal(result.stderr,'');
         assert.ok(!result.error && !result.timedOut && !result.outputLimitExceeded);
         assert.deepEqual(result.browserErrors||[],[]);
@@ -115,7 +119,7 @@ try {
       }
     }
   }
-  assert.equal(ledger.controls.length,14);
+  assert.equal(ledger.controls.length,18);
   assert.deepEqual(denied,[]);
   assert.equal(ledger.source,hash(fs.readFileSync(source)));
   assert.equal(ledger.demandSource,hash(fs.readFileSync(demandSource)));
