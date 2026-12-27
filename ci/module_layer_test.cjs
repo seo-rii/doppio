@@ -85,4 +85,22 @@ for (const release of [21, 25]) {
     assert.match(rejected.stdout + rejected.stderr, /Invalid module name|not a Java identifier/);
     assert.match(guest(invalid, 1).stderr, /Invalid automatic module name: legacy\.3\.lib/);
   });
+
+  test('JDK ' + release + ' boot module providers followed by application class-path providers', t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'doppio-services-'));
+    t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+    const home = toolchains.find(entry => entry.feature === release).home;
+    const source = name => path.join(fixtures, 'mixed', name);
+    const javac = args => run(path.join(home, 'bin/javac'), ['--release', String(release),
+      '-g', '-parameters', '-encoding', 'UTF-8', '-proc:none', ...args], dir);
+    javac(['--module-source-path', source('modules'), '-d', 'mods', '--module', 'mix.api,mix.app,mix.provider']);
+    javac(['--module-path', 'mods', '--add-modules', 'mix.api', '-d', 'loose', source('loose/mix/loose/Loose.java')]);
+    fs.cpSync(source('loose/META-INF'), path.join(dir, 'loose/META-INF'), {recursive: true});
+    const launch = ['--module-path', 'mods', '-cp', 'loose', '-m', 'mix.app/mix.app.Main'];
+    const oracle = run(path.join(home, 'bin/java'), ['-Xverify:all', ...launch], dir);
+    assert.equal(oracle.stdout, 'MODULES|mixed|caller|uses|context|explicit|isolation|order|dedup|reload\n');
+    const result = run(process.execPath, ['--no-deprecation', runner, ...launch], dir);
+    assert.equal(result.stdout, oracle.stdout);
+    assert.equal(result.stderr, '');
+  });
 }

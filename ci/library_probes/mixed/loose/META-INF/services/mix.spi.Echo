@@ -1,0 +1,5 @@
+# Configurations cannot provide classes in named modules.
+mix.impl.Named
+mix.impl.Undeclared
+mix.loose.Loose
+mix.loose.Loose

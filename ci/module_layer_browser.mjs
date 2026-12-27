@@ -17,7 +17,7 @@ const releases = [21, 25];
 validateToolchains(toolchains, JSON.parse(lock), hash(lock), releases);
 
 const revision = () => execFileSync('git', ['rev-parse', 'HEAD'], {encoding: 'utf8'}).trim();
-const sources = () => Object.fromEntries(['src', 'binding', 'dynamic', 'automatic'].map(name =>
+const sources = () => Object.fromEntries(['src', 'binding', 'dynamic', 'automatic', 'mixed'].map(name =>
   [name, browserInputInventory(path.join(fixtures, name))]));
 const ledger = {
   commit: revision(), runtime: runtimeSnapshot(root, runner), sources: sources(),
@@ -38,6 +38,8 @@ const binding = 'MODULES|transitive|service-only|cache|reload|uses|direct-denied
 const dynamic = 'MODULES|dynamic|caller|reflection|lookup|direct|delegated|unnamed|uses\n';
 const automatic = 'MODULES|automatic|filename|manifest|reads|opens|constructor|service\n';
 const automaticRoot = 'MODULES|automatic-root|service|manifest-main\n';
+const mixed = 'MODULES|mixed|caller|uses|context|explicit|isolation|order|dedup|reload\n';
+const plain = 'SERVICES|classpath|context|explicit|dedup|cache|reload\n';
 console.log(output);
 save();
 
@@ -99,7 +101,20 @@ try {
     await build('javac', [...javac, '--module-path', 'automatic', '-d', 'automatic/legacy.client',
       file('client/module-info.java'), file('client/legacy/app/Main.java')]);
 
+    const source = name => path.join(fixtures, 'mixed', name);
+    await build('javac', [...javac, '--module-source-path', source('modules'), '-d', 'mixed',
+      '--module', 'mix.api,mix.app,mix.provider']);
+    await build('javac', [...javac, '--module-path', 'mixed', '--add-modules', 'mix.api',
+      '-d', 'mixed/loose', source('loose/mix/loose/Loose.java')]);
+    await build('javac', [...javac, '-d', 'plain', source('modules/mix.api/mix/spi/Echo.java'),
+      source('loose/mix/loose/Loose.java'), source('plain/mix/plain/Main.java')]);
+    for (const [from, to] of [['loose', 'mixed/loose'], ['plain', 'plain']]) {
+      fs.cpSync(source(from + '/META-INF'), path.join(cwd, to, 'META-INF'), {recursive: true});
+    }
+
     for (const [format, moduleName, mainClass, args, expected] of [
+      ['mixed', 'mix.app', 'mix.app.Main', [path.join(cwd, 'mixed/loose')], mixed],
+      ['plain', undefined, 'mix.plain.Main', [], plain],
       ['mods', 'probe.app', 'probe.app.Main', [], qualified],
       ['binding', 'test.client', 'test.client.Main', ['-version'], binding],
       ['jars', 'test.client', 'test.client.Main', ['-version'], binding],
@@ -109,21 +124,25 @@ try {
     ]) {
       const classesPath = path.join(cwd, format);
       const input = browserInputInventory(classesPath);
-      const launch = ['--module-path', classesPath, '-m', moduleName + '/' + mainClass, ...args];
+      // The same loose classes and service files are mounted below /classes
+      // in BrowserFS. Both VMs pass the directory to a real URLClassLoader.
+      const browserArgs = format === 'mixed' ? ['/classes/loose'] : args;
+      const launch = (root, options) => moduleName ?
+        ['--module-path', root, '-m', moduleName + '/' + mainClass, ...options] :
+        ['-cp', root, mainClass, ...options];
       let oracle;
       for (const host of ['native', 'node', 'chromium']) {
         const result = host === 'chromium' ?
-          await browser.execute({classesPath, moduleName, mainClass, arguments: args, timeoutMs}) :
+          await browser.execute({classesPath, moduleName, mainClass, arguments: browserArgs, timeoutMs}) :
           await runCommand(host === 'native' ? path.join(home, 'bin/java') : process.execPath,
             [...(host === 'native' ? ['-XX:-UsePerfData', '-Xverify:all'] : ['--no-deprecation', runner]),
-              ...launch], {cwd, timeoutMs});
+              ...launch(classesPath, args)], {cwd, timeoutMs});
         ledger.rows.push({release, host, format, moduleName, mainClass, input, result});
         save();
         console.log(release, format, host, result.status, result.exitCode);
         successful(result);
         if (host === 'chromium') {
-          assert.deepEqual(result.command, ['chromium', 'Doppio.VM.CLI', '--module-path', '/classes',
-            '-m', moduleName + '/' + mainClass, ...args]);
+          assert.deepEqual(result.command, ['chromium', 'Doppio.VM.CLI', ...launch('/classes', browserArgs)]);
           assert.deepEqual(result.browserErrors, []);
         }
         assert.equal(result.stderr, '');
@@ -137,7 +156,7 @@ try {
     }
   }
   ledger.browserIntegrity = browser.verifyIntegrity();
-  assert.equal(ledger.rows.length, 36);
+  assert.equal(ledger.rows.length, 48);
   assert.equal(revision(), ledger.commit);
   assert.deepEqual(sources(), ledger.sources);
   assert.deepEqual(runtimeSnapshot(root, runner), ledger.runtime);
