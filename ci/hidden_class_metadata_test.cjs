@@ -60,10 +60,10 @@ before(async () => {
   ({decodeCoreCode} = await import('./java_core_bytecode.mjs'));
   const {applyModernBootstrapOverlays} = require(path.join(runtime, 'src/ClassLoader'));
   const entries = execFileSync('unzip', ['-Z1', artifact], {encoding: 'utf8', timeout: 10000}).trim().split('\n');
-  assert.equal(entries.length, 67, 'Exact complete compiler-facing class-only inventory');
+  assert.equal(entries.length, 68, 'Exact complete compiler-facing class-only inventory');
   assert.ok(entries.every(entry => /^[A-Za-z0-9_$/]+\.class$/.test(entry)));
-  assert.equal(new Set(entries).size, 51, 'No duplicate compiler-facing entries');
-  for (const item of ['java/util/Collections', 'java/util/ServiceLoader', 'java/util/LinkedList', 'java/util/LinkedHashMap', 'java/util/LinkedHashSet',
+  assert.equal(new Set(entries).size, 68, 'No duplicate compiler-facing entries');
+  for (const item of ['java/util/Collections', 'java/util/ServiceLoader', 'java/util/ServiceLoader$Provider', 'java/util/LinkedList', 'java/util/LinkedHashMap', 'java/util/LinkedHashSet',
     'java/lang/Thread', 'java/util/concurrent/ExecutorService', 'java/util/concurrent/Executors'])
     assert.ok(entries.includes(item + '.class'), item);
   assert.ok(entries.includes('java/lang/invoke/MethodType.class'), 'C6 compiler-facing nominal MethodType is present');
@@ -82,6 +82,24 @@ before(async () => {
     compiled.set(prefix + name, {bytes, layout: readStructureLayout(bytes), original});
     if (name.endsWith('$ClassOption')) assert.deepEqual(execFileSync('unzip', ['-p', artifact, prefix + name + '.class'],
       {timeout: 10000}), bytes, 'Compiler-facing nested enum uses genuine compiled bytes and the runtime metadata overlay');
+  }
+});
+
+test('ServiceLoader.Provider and its outer class agree on the public nested interface', () => {
+  const {applyModernBootstrapOverlays} = require(path.join(runtime, 'src/ClassLoader'));
+  const inner = 'java/util/ServiceLoader$Provider', outer = 'java/util/ServiceLoader';
+  for (const name of [outer, inner]) {
+    const original = name === outer ? execFileSync('unzip', ['-p', rtJar, name + '.class']) :
+      fs.readFileSync(path.join(classlib, name + '.class'));
+    const bytes = applyModernBootstrapOverlays('L' + name + ';', original);
+    assert.deepEqual(execFileSync('unzip', ['-p', artifact, name + '.class']), bytes);
+    const unit = {bytes, layout: readStructureLayout(bytes)};
+    assert.deepEqual(innerEntries(unit).filter(entry => entry.inner === inner),
+      [{inner, outer, name: 'Provider', flags: 0x0609}]);
+    if (name === inner) {
+      assert.equal(method(unit, 'type', '()Ljava/lang/Class;').flags, 0x0401);
+      assert.equal(method(unit, 'get', '()Ljava/lang/Object;').flags, 0x0401);
+    }
   }
 });
 

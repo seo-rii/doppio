@@ -23,8 +23,12 @@ export function moduleCaller(thread: JVMThread, wrapper?: string): ClassData {
 export function moduleEntry(thread: JVMThread, method: Method, locals: any[]): boolean {
   const bootstrap = thread.getBsCl();
   const layer = moduleGraph(bootstrap);
-  if (!layer || method.cls.getLoader() !== bootstrap) return false;
+  if (method.cls.getLoader() !== bootstrap) return false;
   const owner = method.cls.getInternalName(), name = method.name;
+  if (owner === 'Ljava/util/ServiceLoader;') {
+    return serviceEntry(thread, name === 'load' ? moduleCaller(thread, owner) : null, method, locals);
+  }
+  if (!layer) return false;
   if (owner === 'Ljava/lang/ClassLoader;' && name === 'loadClass' &&
       locals[0] === layer.loader.getLoaderObject() && locals[1]) {
     const binary = locals[1].toString();
@@ -47,9 +51,6 @@ export function moduleEntry(thread: JVMThread, method: Method, locals: any[]): b
     if (!target || moduleAccess(source.$cls, target.$cls)) return false;
     thread.throwNewException('Ljava/lang/IllegalAccessException;', 'Inaccessible target ' + target.$cls.getExternalName());
     return true;
-  }
-  if (owner === 'Ljava/util/ServiceLoader;') {
-    return serviceEntry(thread, name === 'load' ? moduleCaller(thread) : null, method, locals);
   }
   const accessible = owner === 'Ljava/lang/reflect/AccessibleObject;';
   const enable = accessible && (name === 'trySetAccessible' || name === 'setAccessible');

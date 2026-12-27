@@ -5008,8 +5008,11 @@ function modernJava(grunt: IGrunt) {
       hiddenOptionEntry = 'java/lang/invoke/MethodHandles$Lookup$ClassOption.class',
       hiddenOptionSource = 'classes/modern_classlib/java/lang/invoke/MethodHandles$Lookup$ClassOption.java',
       hiddenOptionCompiled = path.join('classes/modern_classlib/out', hiddenOptionEntry),
+      providerEntry = 'java/util/ServiceLoader$Provider.class',
+      providerSource = 'classes/modern_classlib/java/util/ServiceLoader$Provider.java',
+      providerCompiled = path.join('classes/modern_classlib/out', providerEntry),
       inputs = [runtimeJar, 'src/ClassLoader.ts', 'tasks/modern_java.ts', compiledTransformer,
-        hiddenOptionSource, hiddenOptionCompiled],
+        hiddenOptionSource, hiddenOptionCompiled, providerSource, providerCompiled],
       force = process.env.DOPPIO_FORCE_MODERN_BOOTSTRAP_OVERLAY === '1';
     if (!fs.existsSync(compiledTransformer)) {
       grunt.fail.fatal('Compiled bootstrap overlay transformer is missing: ' + compiledTransformer);
@@ -5072,15 +5075,17 @@ function modernJava(grunt: IGrunt) {
         transformedClasses.push(relativePath.replace(/\\/g, '/'));
       }
     });
-    // Lookup's public varargs descriptors reference the genuine nested enum.
-    // Stock Java8 has no such class, so include its exact compiled+overlaid
-    // bytes as a hashed input rather than a fabricated compiler declaration.
-    var hiddenOptionBytes = transformer.applyModernBootstrapOverlays(
-      'Ljava/lang/invoke/MethodHandles$Lookup$ClassOption;', fs.readFileSync(hiddenOptionCompiled)),
-      hiddenOptionOutput = path.join(outDir, hiddenOptionEntry);
-    grunt.file.mkdir(path.dirname(hiddenOptionOutput));
-    fs.writeFileSync(hiddenOptionOutput, hiddenOptionBytes);
-    transformedClasses.push(hiddenOptionEntry);
+    // Nested API types absent from the stock Java 8 archive must be the
+    // same compiled and overlaid bytes used by the runtime.
+    for (const entry of [hiddenOptionEntry, providerEntry]) {
+      const compiled = path.join('classes/modern_classlib/out', entry);
+      const bytes = transformer.applyModernBootstrapOverlays(
+        'L' + entry.slice(0, -'.class'.length) + ';', fs.readFileSync(compiled));
+      const output = path.join(outDir, entry);
+      grunt.file.mkdir(path.dirname(output));
+      fs.writeFileSync(output, bytes);
+      transformedClasses.push(entry);
+    }
 
     transformedClasses.sort();
     var expectedTransformedClasses = [
@@ -5131,6 +5136,7 @@ function modernJava(grunt: IGrunt) {
       'java/util/LinkedHashMap.class',
       'java/util/LinkedHashSet.class',
       'java/util/LinkedList.class',
+      'java/util/ServiceLoader$Provider.class',
       'java/util/ServiceLoader.class',
       'java/util/concurrent/ExecutorService.class',
       'java/util/concurrent/Executors.class',

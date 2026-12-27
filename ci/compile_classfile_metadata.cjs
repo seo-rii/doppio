@@ -7,7 +7,7 @@ const path = require('node:path');
 
 const special = new Set(['java/lang/System$Logger.java', 'java/lang/System$DoppioLogger.java',
   'sun/invoke/util/VerifyAccess.java']);
-const supportEntries = ['java/lang/Thread.class', 'java/lang/ThreadLocal.class',
+const supportEntries = ['java/lang/Thread.class', 'java/lang/ThreadLocal.class', 'java/util/ServiceLoader.class',
   'java/util/HashMap.class', 'java/util/HashMap$Node.class', 'java/util/HashMap$TreeNode.class',
   'java/util/LinkedHashMap.class', 'java/util/LinkedHashMap$Entry.class',
   ...['Streams', 'Streams$ConcatSpliterator', 'Streams$ConcatSpliterator$OfPrimitive',

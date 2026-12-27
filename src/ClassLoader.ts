@@ -3468,21 +3468,21 @@ function addJavaLangInvokeHiddenClassOverlays(data: Buffer, lookup: boolean): Bu
     withConstants.slice(table.countOffset + 2, table.endOffset), Buffer.concat(bodies), withConstants.slice(table.endOffset)]);
 }
 
-/** The release-9 exact-binary-name enum is a genuine nested public static
- * Lookup member at runtime and for the compiler-facing bootstrap artifact. */
-function addHiddenClassOptionMetadata(data: Buffer): Buffer {
+/** Project a compiled binary-name shim as a genuine public nested type in
+ * both the runtime and compiler-facing class files. */
+function addNestedTypeMetadata(data: Buffer, owner: string, simpleName: string, flags: number): Buffer {
   var names: {[index: number]: string} = {}, cp = constantPoolEnd(data, names),
     constants = Buffer.concat([
-      utf8Constant('InnerClasses'), utf8Constant('java/lang/invoke/MethodHandles$Lookup$ClassOption'),
+      utf8Constant('InnerClasses'), utf8Constant(owner + '$' + simpleName),
       Buffer.concat([Buffer.from([7]), u2(cp.count + 1)]),
-      utf8Constant('java/lang/invoke/MethodHandles$Lookup'), Buffer.concat([Buffer.from([7]), u2(cp.count + 3)]),
-      utf8Constant('ClassOption')
+      utf8Constant(owner), Buffer.concat([Buffer.from([7]), u2(cp.count + 3)]),
+      utf8Constant(simpleName)
     ]),
     withConstants = Buffer.concat([data.slice(0, 8), u2(cp.count + 6), data.slice(10, cp.offset),
       constants, data.slice(cp.offset)]),
     table = methodsInfo(withConstants, cp.offset + constants.length), countOffset = table.endOffset,
     count = withConstants.readUInt16BE(countOffset), offset = countOffset + 2,
-    entry = Buffer.concat([u2(cp.count + 2), u2(cp.count + 4), u2(cp.count + 5), u2(0x4019)]);
+    entry = Buffer.concat([u2(cp.count + 2), u2(cp.count + 4), u2(cp.count + 5), u2(flags)]);
   for (var i = 0; i < count; i++) {
     var nameIndex = withConstants.readUInt16BE(offset), length = withConstants.readUInt32BE(offset + 2);
     if (names[nameIndex] === 'InnerClasses') {
@@ -4229,6 +4229,10 @@ function addLibraryOverlays(data: Buffer, typeStr: string): Buffer {
     declare(0x0001, 'findFirst', '()Ljava/util/Optional;', 1, Buffer.concat([
       Buffer.from([0x2a, 0xb8]), u2(ref(helper, 'findFirst', '(Ljava/util/ServiceLoader;)Ljava/util/Optional;')),
       Buffer.from([0xb0])]), [Buffer.concat([u2(utf8('Signature')), u4(2), u2(utf8('()Ljava/util/Optional<TS;>;'))])]);
+    declare(0x0001, 'stream', '()Ljava/util/stream/Stream;', 1, Buffer.concat([
+      Buffer.from([0x2a, 0xb8]), u2(ref(helper, 'stream', '(Ljava/util/ServiceLoader;)Ljava/util/stream/Stream;')),
+      Buffer.from([0xb0])]), [Buffer.concat([u2(utf8('Signature')), u4(2),
+        u2(utf8('()Ljava/util/stream/Stream<Ljava/util/ServiceLoader$Provider<TS;>;>;'))])]);
   } else if (typeStr === 'Ljava/util/LinkedList;') {
     delegate('reversed', '', typeStr, [0x2a]);
     for (const view of ['List', 'Deque', 'SequencedCollection']) reverseBridge('LinkedList', view);
@@ -4497,6 +4501,9 @@ export function applyModernBootstrapOverlays(typeStr: string, data: Buffer): Buf
       '<S:Ljava/lang/Object;>(Ljava/lang/ModuleLayer;Ljava/lang/Class<TS;>;)Ljava/util/ServiceLoader<TS;>;');
     data = addLibraryOverlays(data, typeStr);
   }
+  if (typeStr === 'Ljava/util/ServiceLoader;' || typeStr === 'Ljava/util/ServiceLoader$Provider;') {
+    data = addNestedTypeMetadata(data, 'java/util/ServiceLoader', 'Provider', 0x0609);
+  }
   if (typeStr === 'Ljava/lang/reflect/Executable;') {
     data = addJavaLangReflectExecutableReceiverModernOverlays(data, false);
   }
@@ -4573,10 +4580,10 @@ export function applyModernBootstrapOverlays(typeStr: string, data: Buffer): Buf
     data = addJavaLangInvokeMethodHandlesLookupModernOverlays(data);
     data = addJavaLangInvokeVarHandleModernOverlays(data, true);
     data = addJavaLangInvokeHiddenClassOverlays(data, true);
-    data = addHiddenClassOptionMetadata(data);
+    data = addNestedTypeMetadata(data, 'java/lang/invoke/MethodHandles$Lookup', 'ClassOption', 0x4019);
     data = addHiddenUnreflectSetterOverlay(data);
   }
-  if (typeStr === 'Ljava/lang/invoke/MethodHandles$Lookup$ClassOption;') data = addHiddenClassOptionMetadata(data);
+  if (typeStr === 'Ljava/lang/invoke/MethodHandles$Lookup$ClassOption;') data = addNestedTypeMetadata(data, 'java/lang/invoke/MethodHandles$Lookup', 'ClassOption', 0x4019);
   if (typeStr === 'Ljava/lang/reflect/Field;') data = addHiddenFinalFieldWriteOverlays(data);
   if (typeStr === 'Ljava/nio/MappedByteBuffer;') {
     data = addJavaNioMappedByteBufferModernOverlays(data);

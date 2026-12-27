@@ -3,6 +3,7 @@ import {sameRuntimePackage} from './ClassAccess';
 import {JVMThread} from './threading';
 import {ThreadStatus} from './enums';
 import {Method} from './methods';
+import * as util from './util';
 import * as JVMTypes from '../includes/JVMTypes';
 import {moduleGraph, moduleAccess, RuntimeModule} from './ModuleGraph';
 
@@ -13,13 +14,13 @@ type Exception = JVMTypes.java_lang_Throwable;
 
 interface ProviderList {
   service: ClassData;
-  entries: {owner: RuntimeModule; name: string}[];
+  loader?: Obj;
+  entries: {owner: RuntimeModule; name: string; resolved?: Reference; factory?: Method}[];
 }
 
 // Authority comes from VM-owned associations, never guest-supplied names.
-export const serviceProviders = new WeakMap<Obj, ProviderList>();
+const serviceProviders = new WeakMap<Obj, ProviderList>();
 const layerServices = new WeakMap<Obj, Obj>();
-const pathServices = new WeakMap<Obj, Obj>();
 
 function visibleTo(loader: Loader, owner: RuntimeModule): boolean {
   // ClassLoader-based discovery visits the specified loader and its
@@ -47,7 +48,7 @@ export function loadServices(thread: JVMThread, caller: ClassData, service: JVMT
     thread.throwNewException('Ljava/util/ServiceConfigurationError;', 'Cannot use ' + name);
     return;
   }
-  const path = requested === undefined ? null : requested || graph.loader.getLoaderObject();
+  const path = requested === undefined ? null : requested || thread.getJVM().getSystemClassLoader().getLoaderObject();
   const list: ProviderList = {service: type, entries: []};
   if (graph) graph.modules.forEach(owner => {
     if (path && !visibleTo(path, owner)) return;
@@ -67,8 +68,7 @@ export function loadServices(thread: JVMThread, caller: ClassData, service: JVMT
         instance['<init>(ILjava/lang/Class;Ljava/lang/ClassLoader;)V'](thread,
           [list.entries.length, service, path], (failure: Exception) => {
             if (failure) { thread.throwException(failure); return; }
-            const legacy = instance['java/util/DoppioLayerServices/path'];
-            if (legacy) pathServices.set(legacy, instance);
+            list.loader = loader;
             serviceProviders.set(instance, list);
             layerServices.set(loader, instance);
             thread.asyncReturn(loader);
@@ -80,8 +80,8 @@ export function loadServices(thread: JVMThread, caller: ClassData, service: JVMT
 export function serviceEntry(thread: JVMThread, caller: ClassData, method: Method, locals: any[]): boolean {
   if (method.signature === 'load(Ljava/lang/Class;)Ljava/util/ServiceLoader;' ||
       method.signature === 'load(Ljava/lang/Class;Ljava/lang/ClassLoader;)Ljava/util/ServiceLoader;') {
-    // Calls from the retained runtime, including the helper's own path
-    // loader construction, continue through the original implementation.
+    // Bootstrap initialization can request services before the application
+    // loader exists. Preserve the retained VM's initialization sequence.
     if (caller && caller.getLoader() === thread.getBsCl()) return false;
     const requested = method.parameterTypes.length === 1 ?
       thread.getJVMObject()['java/lang/Thread/contextClassLoader'] : locals[1];
@@ -98,23 +98,103 @@ export function serviceEntry(thread: JVMThread, caller: ClassData, method: Metho
     });
     return true;
   }
-  // In the retained class library the lazy iterator calls a static accessor
-  // to parse each configuration URL. Preserve the stock parser and skip
-  // named classes before any class-path constructor can run.
-  if (method.isStatic && method.signature.slice(method.name.length) ===
-      '(Ljava/util/ServiceLoader;Ljava/lang/Class;Ljava/net/URL;)Ljava/util/Iterator;') {
-    const helper: any = pathServices.get(locals[0]);
-    if (!helper) return false;
-    thread.setStatus(ThreadStatus.ASYNC_WAITING);
-    locals[0]['parse(Ljava/lang/Class;Ljava/net/URL;)Ljava/util/Iterator;'](thread,
-      [locals[1], locals[2]], (error: Exception, names: Obj) => {
-        if (error) { thread.throwException(error); return; }
-        helper['filter(Ljava/util/Iterator;)Ljava/util/Iterator;'](thread, [names], (failure: Exception, value: Obj) => {
-          if (failure) thread.throwException(failure);
-          else thread.asyncReturn(value);
-        });
-      });
-    return true;
-  }
   return false;
 }
+
+// A loader created internally by the retained runtime can also be handed
+// to user code. Attach its class-path search lazily on the first stream.
+export const providerMethods = {
+  'state(Ljava/util/ServiceLoader;)Ljava/util/DoppioLayerServices;': (thread: JVMThread, loader: Obj) => {
+    const known = layerServices.get(loader);
+    if (known) return known;
+    const helper = <Reference> thread.getBsCl().getInitializedClass(thread, 'Ljava/util/DoppioLayerServices;');
+    const service: JVMTypes.java_lang_Class = (<any> loader)['java/util/ServiceLoader/service'];
+    const instance: any = new (helper.getConstructor(thread))(thread);
+    thread.setStatus(ThreadStatus.ASYNC_WAITING);
+    instance['<init>(ILjava/lang/Class;Ljava/lang/ClassLoader;)V'](thread,
+      [0, service, (<any> loader)['java/util/ServiceLoader/loader']], (error: Exception) => {
+        if (error) { thread.throwException(error); return; }
+        serviceProviders.set(instance, {service: service.$cls, loader, entries: []});
+        layerServices.set(loader, instance);
+        thread.asyncReturn(instance);
+      });
+  },
+
+  // Parse the real resource using the retained ServiceLoader's UTF-8
+  // configuration reader. Each search has its own duplicate-name set.
+  'parse(Ljava/net/URL;)Ljava/util/Iterator;': (thread: JVMThread, helper: Obj, url: Obj) => {
+    const list = serviceProviders.get(helper);
+    thread.setStatus(ThreadStatus.ASYNC_WAITING);
+    (<any> list.loader)['parse(Ljava/lang/Class;Ljava/net/URL;)Ljava/util/Iterator;'](thread,
+      [list.service.getClassObject(thread), url], (error: Exception, names: Obj) => {
+        if (error) thread.throwException(error);
+        else thread.asyncReturn(names);
+      });
+  },
+
+  // Resolution and validation never initialize the class. A declared
+  // factory contributes its return type, not the factory holder's class.
+  'providerType(I)Ljava/lang/Class;': (thread: JVMThread, helper: Obj, index: number) => {
+    const list = serviceProviders.get(helper), entry = list && list.entries[index];
+    const invalid = () => thread.throwNewException('Ljava/util/ServiceConfigurationError;',
+      entry ? 'Invalid provider ' + entry.name + ' for ' + list.service.getExternalName() : 'Unknown provider');
+    if (!entry || !entry.owner.classes.has(entry.name)) { invalid(); return; }
+    thread.setStatus(ThreadStatus.ASYNC_WAITING);
+    const loader = entry.owner.loader;
+    loader.resolveClass(thread, util.int_classname(entry.name), (cls: Reference) => {
+      if (!cls) return;
+      if (moduleGraph(thread.getBsCl()).owner(cls) !== entry.owner || !cls.accessFlags.isPublic()) {
+        invalid();
+        return;
+      }
+      // Automatic modules have the same constructor-only contract as
+      // class-path configurations, even if a provider() method exists.
+      const factories = entry.owner.automatic ? [] : cls.getMethods().filter(method =>
+        method.name === 'provider' && !method.parameterTypes.length && method.accessFlags.isPublic() &&
+        method.accessFlags.isStatic());
+      if (factories.length > 1) { invalid(); return; }
+      const factory = factories[0];
+      const accept = (type: ClassData) => {
+        if (!type) return;
+        if (!type.isCastable(list.service)) { invalid(); return; }
+        entry.factory = factory;
+        entry.resolved = cls;
+        thread.asyncReturn(type.getClassObject(thread));
+      };
+      if (factory) {
+        loader.resolveClass(thread, factory.returnType, accept);
+      } else {
+        const ctor = cls.getDeclaredMethod('<init>()V');
+        if (!ctor || !ctor.accessFlags.isPublic()) { invalid(); return; }
+        accept(cls);
+      }
+    });
+  },
+
+  // Only entries validated for this helper may instantiate hidden providers.
+  // Propagate the actual failure to the Java handle for cause preservation.
+  'create(I)Ljava/lang/Object;': (thread: JVMThread, helper: Obj, index: number) => {
+    const list = serviceProviders.get(helper), entry = list && list.entries[index];
+    if (!entry || !entry.resolved) {
+      thread.throwNewException('Ljava/util/ServiceConfigurationError;', 'Unresolved provider');
+      return;
+    }
+    const cls = entry.resolved;
+    thread.setStatus(ThreadStatus.ASYNC_WAITING);
+    cls.initialize(thread, initialized => {
+      if (!initialized) return;
+      const accept = (error: Exception, value: Obj) => {
+        if (error) thread.throwException(error);
+        else thread.asyncReturn(value);
+      };
+      if (entry.factory) {
+        (<any> cls.getConstructor(thread))[entry.factory.fullSignature](thread, [], accept);
+      } else if (cls.accessFlags.isAbstract()) {
+        thread.throwNewException('Ljava/lang/InstantiationException;', entry.name);
+      } else {
+        const value: any = new (cls.getConstructor(thread))(thread);
+        value['<init>()V'](thread, [], (error: Exception) => accept(error, value));
+      }
+    });
+  }
+};

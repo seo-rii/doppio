@@ -5,12 +5,12 @@ import * as util from './util';
 import * as JVMTypes from '../includes/JVMTypes';
 import {moduleGraph, RuntimeModule, ModuleTarget} from './ModuleGraph';
 import {moduleCaller} from './ModuleAccess';
-import {loadServices, serviceProviders} from './ModuleServices';
+import {loadServices} from './ModuleServices';
+export {providerMethods} from './ModuleServices';
 
 type Obj = JVMTypes.java_lang_Object;
 type JClass = JVMTypes.java_lang_Class;
 type JString = JVMTypes.java_lang_String;
-type Exception = JVMTypes.java_lang_Throwable;
 type Reference = ReferenceClassData<Obj>;
 
 function strings(thread: JVMThread, values: Set<string>): JVMTypes.JVMArray<JString> {
@@ -144,10 +144,6 @@ export const layerMethods = {
   }
 };
 
-function serviceError(thread: JVMThread, reason: string): void {
-  thread.throwNewException('Ljava/util/ServiceConfigurationError;', reason);
-}
-
 export const serviceMethods = {
   'load(Ljava/lang/ModuleLayer;Ljava/lang/Class;)Ljava/util/ServiceLoader;':
       (thread: JVMThread, layer: Obj, service: JClass) => {
@@ -156,44 +152,5 @@ export const serviceMethods = {
       return;
     }
     loadServices(thread, moduleCaller(thread), service);
-  }
-};
-
-export const providerMethods = {
-  'create(I)Ljava/lang/Object;': (thread: JVMThread, helper: Obj, index: number) => {
-    const list = serviceProviders.get(helper), entry = list && list.entries[index];
-    if (!entry || !entry.owner.classes.has(entry.name)) {
-      serviceError(thread, entry ? 'Missing provider ' + entry.name : 'No matching provider declaration');
-      return;
-    }
-    thread.setStatus(ThreadStatus.ASYNC_WAITING);
-    entry.owner.loader.initializeClass(thread, util.int_classname(entry.name), (cls: Reference) => {
-      if (!cls) return;
-      const graph = moduleGraph(thread.getBsCl());
-      if (graph.owner(cls) !== entry.owner || !cls.accessFlags.isPublic()) {
-        serviceError(thread, 'Invalid provider class ' + entry.name);
-        return;
-      }
-      // A META-INF/services provider in an automatic module follows
-      // the constructor contract even if it also declares provider().
-      const factory = entry.owner.automatic ? [] : cls.getMethods().filter(method => method.name === 'provider' &&
-        !method.parameterTypes.length && method.accessFlags.isPublic() && method.accessFlags.isStatic());
-      const accept = (error: Exception, value: Obj) => {
-        if (error || !value || !value.getClass().isCastable(list.service)) serviceError(thread, entry.name);
-        else thread.asyncReturn(value);
-      };
-      if (factory.length === 1) {
-        (<any> cls.getConstructor(thread))[factory[0].fullSignature](thread, [], accept);
-        return;
-      }
-      const ctor = cls.getDeclaredMethod('<init>()V');
-      if (factory.length || !ctor || !ctor.accessFlags.isPublic() || cls.accessFlags.isAbstract() ||
-          !cls.isCastable(list.service)) {
-        serviceError(thread, 'Invalid provider ' + entry.name + ' for ' + list.service.getExternalName());
-        return;
-      }
-      const value: any = new (cls.getConstructor(thread))(thread);
-      value['<init>()V'](thread, [], (error: Exception) => accept(error, value));
-    }, true);
   }
 };
