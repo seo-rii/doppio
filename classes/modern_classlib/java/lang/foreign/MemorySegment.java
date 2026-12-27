@@ -5,7 +5,7 @@ import java.util.Optional;
 
 public interface MemorySegment {
   interface Scope { boolean isAlive(); }
-  MemorySegment NULL = new DoppioSegment(DoppioArena.GLOBAL, new DoppioRegion(null), 0, 0, false);
+  MemorySegment NULL = new DoppioSegment(DoppioArena.GLOBAL, new DoppioRegion(null, 1), 0, 0, false);
 
   long address();
   Optional<Object> heapBase();
@@ -23,19 +23,74 @@ public interface MemorySegment {
     copy(source, 0, this, 0, source.byteSize());
     return this;
   }
-  static MemorySegment ofArray(byte[] data) {
-    return new DoppioSegment(DoppioArena.GLOBAL, new DoppioRegion(data), 0, data.length, false);
-  }
   static void copy(MemorySegment source, long from, MemorySegment target, long to, long count) {
-    DoppioSegment a = (DoppioSegment)source.asSlice(from, count);
-    DoppioSegment b = (DoppioSegment)target.asSlice(to, count);
-    a.check(0, count, 1, false);
-    b.check(0, count, 1, true);
-    // Snapshot before writing, including when two independently created
-    // segments refer to the same array. Never hold two arena locks together.
-    b.put(0, a.toArray(ValueLayout.JAVA_BYTE));
+    DoppioSegment.transfer(source, ValueLayout.JAVA_BYTE, from, target, ValueLayout.JAVA_BYTE, to, count);
   }
+
+  static void copy(MemorySegment source, ValueLayout srcLayout, long from,
+                   MemorySegment target, ValueLayout dstLayout, long to, long count) {
+    DoppioSegment.transfer(source, srcLayout, from, target, dstLayout, to, count);
+  }
+
+  static void copy(MemorySegment source, ValueLayout layout, long offset, Object array, int index, int count) {
+    DoppioSegment target = DoppioSegment.arrayView(array, layout);
+    copy(source, layout, offset, target, layout.withOrder(java.nio.ByteOrder.nativeOrder()),
+        index * layout.byteSize(), count);
+  }
+
+  static void copy(Object array, int index, MemorySegment target, ValueLayout layout, long offset, int count) {
+    DoppioSegment source = DoppioSegment.arrayView(array, layout);
+    copy(source, layout.withOrder(java.nio.ByteOrder.nativeOrder()), index * layout.byteSize(),
+        target, layout, offset, count);
+  }
+
+  static long mismatch(MemorySegment a, long fromA, long toA, MemorySegment b, long fromB, long toB) {
+    return a.asSlice(fromA, toA - fromA).mismatch(b.asSlice(fromB, toB - fromB));
+  }
+
+  long mismatch(MemorySegment other);
+  Optional<MemorySegment> asOverlappingSlice(MemorySegment other);
+  MemorySegment asSlice(long offset, long size, long byteAlignment);
+  default MemorySegment asSlice(long offset, MemoryLayout layout) {
+    return asSlice(offset, layout.byteSize(), layout.byteAlignment());
+  }
+  java.util.Spliterator<MemorySegment> spliterator(MemoryLayout layout);
+  default java.util.stream.Stream<MemorySegment> elements(MemoryLayout layout) {
+    return java.util.stream.StreamSupport.stream(spliterator(layout), false);
+  }
+  default boolean isMapped() { return false; }
+  default boolean isLoaded() { throw new UnsupportedOperationException("Not a mapped segment"); }
+  default void load() { throw new UnsupportedOperationException("Not a mapped segment"); }
+  default void unload() { throw new UnsupportedOperationException("Not a mapped segment"); }
+  default void force() { throw new UnsupportedOperationException("Not a mapped segment"); }
+
+  static MemorySegment ofArray(byte[] data) { return DoppioSegment.ofArray(data, 1); }
+  static MemorySegment ofArray(char[] data) { return DoppioSegment.ofArray(data, 2); }
+  static MemorySegment ofArray(short[] data) { return DoppioSegment.ofArray(data, 2); }
+  static MemorySegment ofArray(int[] data) { return DoppioSegment.ofArray(data, 4); }
+  static MemorySegment ofArray(long[] data) { return DoppioSegment.ofArray(data, 8); }
+  static MemorySegment ofArray(float[] data) { return DoppioSegment.ofArray(data, 4); }
+  static MemorySegment ofArray(double[] data) { return DoppioSegment.ofArray(data, 8); }
+
   byte[] toArray(ValueLayout.OfByte layout);
+  default char[] toArray(ValueLayout.OfChar layout) {
+    return (char[])((DoppioSegment)this).arrayCopy(layout);
+  }
+  default short[] toArray(ValueLayout.OfShort layout) {
+    return (short[])((DoppioSegment)this).arrayCopy(layout);
+  }
+  default int[] toArray(ValueLayout.OfInt layout) {
+    return (int[])((DoppioSegment)this).arrayCopy(layout);
+  }
+  default long[] toArray(ValueLayout.OfLong layout) {
+    return (long[])((DoppioSegment)this).arrayCopy(layout);
+  }
+  default float[] toArray(ValueLayout.OfFloat layout) {
+    return (float[])((DoppioSegment)this).arrayCopy(layout);
+  }
+  default double[] toArray(ValueLayout.OfDouble layout) {
+    return (double[])((DoppioSegment)this).arrayCopy(layout);
+  }
   String getString(long offset);
   default void setString(long offset, String value) {
     byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
