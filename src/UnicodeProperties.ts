@@ -1,6 +1,7 @@
 /// <reference path="../vendor/pako.d.ts" />
 import {inflateRaw} from 'pako';
 import {release21, release25, names} from './UnicodeTables';
+import {subsets21, subsets25} from './UnicodeSubsetData';
 
 // The two tables are immutable across VMs. Choose by the VM startup property,
 // never by the caller's class-file version or by a later System.setProperty.
@@ -159,4 +160,20 @@ export function compareIgnoringCase(thread: Thread, left: string, start: number,
     j++;
   }
   return (end - start) - (limit - other);
+}
+
+interface SubsetTable {
+  fields: string[];
+  aliases: [string, number][];
+  ranges: [number, number][];
+}
+const subsets: {[release: number]: {[name: string]: SubsetTable}} = {};
+
+export function unicodeSubset(name: string, release: number): SubsetTable {
+  if (!subsets[release]) {
+    const source = release === 21 ? subsets21 : subsets25;
+    const bytes = inflateRaw<Uint8Array>(Buffer.from(source, 'base64'));
+    subsets[release] = JSON.parse(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('utf8'));
+  }
+  return subsets[release][name];
 }

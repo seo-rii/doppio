@@ -5011,7 +5011,8 @@ function modernJava(grunt: IGrunt) {
       providerEntry = 'java/util/ServiceLoader$Provider.class',
       providerSource = 'classes/modern_classlib/java/util/ServiceLoader$Provider.java',
       providerCompiled = path.join('classes/modern_classlib/out', providerEntry),
-      inputs = [runtimeJar, 'src/ClassLoader.ts', 'tasks/modern_java.ts', compiledTransformer,
+      inputs = [runtimeJar, 'src/ClassLoader.ts', 'src/UnicodeProperties.ts', 'src/UnicodeSubsetData.ts',
+        'tasks/modern_java.ts', compiledTransformer,
         hiddenOptionSource, hiddenOptionCompiled, providerSource, providerCompiled],
       force = process.env.DOPPIO_FORCE_MODERN_BOOTSTRAP_OVERLAY === '1';
     if (!fs.existsSync(compiledTransformer)) {
@@ -5090,6 +5091,8 @@ function modernJava(grunt: IGrunt) {
     transformedClasses.sort();
     var expectedTransformedClasses = [
       'java/lang/AbstractStringBuilder.class',
+      'java/lang/Character$UnicodeBlock.class',
+      'java/lang/Character$UnicodeScript.class',
       'java/lang/Character.class',
       'java/lang/Class.class',
       'java/lang/ClassLoader.class',

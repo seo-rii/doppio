@@ -27,8 +27,8 @@ fi
 
 entries_output="$(jar tf "$artifact")"
 mapfile -t entries <<<"$entries_output"
-if [ "${#entries[@]}" -ne 68 ]; then
-  echo "Expected 68 compiler bootstrap classes, found ${#entries[@]}." >&2
+if [ "${#entries[@]}" -ne 70 ]; then
+  echo "Expected 70 compiler bootstrap classes, found ${#entries[@]}." >&2
   exit 1
 fi
 for entry in "${entries[@]}"; do
@@ -39,6 +39,8 @@ for entry in "${entries[@]}"; do
 done
 for required_entry in \
     java/lang/AbstractStringBuilder.class \
+    'java/lang/Character$UnicodeBlock.class' \
+    'java/lang/Character$UnicodeScript.class' \
     java/lang/Thread.class \
     java/lang/Runtime.class \
     java/lang/String.class \

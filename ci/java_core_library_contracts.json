@@ -82,5 +82,26 @@
         "POW|unsigned=exact|topBit=preserved|rejected=6"
       ]
     }
+  },
+  "UnicodeSubsets": {
+    "source": "46632dbe788d7a0af5ed970e29b23b05ef29c7c11090d32958255746986dc082",
+    "trees": {
+      "21": "b9d49da47de4a8c77df56512ee8096a550313ebafcdb2af0c44321f6f72b4bba",
+      "25": "95b43854fdab64ff0891738bfbd7ba71362865eac7a03065751d3d1f0871896a"
+    },
+    "output": {
+      "21": [
+        "FIELDS|blocks=328|names=-1099000441|scripts=164|order=-1735495498",
+        "ALIASES|blocks=4|scripts=3|rejected=4",
+        "LOOKUP|bmp=true|supplementary=true|unassigned=true|rejected=4",
+        "PROFILE|block=null|script=UNKNOWN|extension=null"
+      ],
+      "25": [
+        "FIELDS|blocks=339|names=-815504294|scripts=171|order=-74973738",
+        "ALIASES|blocks=4|scripts=3|rejected=4",
+        "LOOKUP|bmp=true|supplementary=true|unassigned=true|rejected=4",
+        "PROFILE|block=TODHRI|script=TODHRI|extension=CJK_UNIFIED_IDEOGRAPHS_EXTENSION_I"
+      ]
+    }
   }
 }

@@ -12,7 +12,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const runner = path.join(root,'build/release-cli/console/runner.js');
 const ledgerFile = path.join(root,'build/java-core-library-results.json');
 const contract = path.join(root,'ci/java_core_library_contracts.json');
-const inventory = {CoreText:5, Java21StringIndexOfRange:8, FusedArithmetic:3, ExactPowers:3};
+const inventory = {CoreText:5, Java21StringIndexOfRange:8, FusedArithmetic:3, ExactPowers:3, UnicodeSubsets:4};
 const sha = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 const ledger = {schemaVersion:1, phase:'E3', officialGate:false, completeJavaSe:false, status:'running',
   contractSha256:sha(contract),runtime:runtimeSnapshot(root,runner),compilations:[],executions:[]};
@@ -95,7 +95,7 @@ try {
   assert.deepEqual(runtimeSnapshot(root,runner),ledger.runtime);
   ledger.browserIntegrity = await browser.verifyIntegrity();
   ledger.summary = {cells:ledger.executions.length,outcomes:ledger.executions.reduce((sum,x)=>sum+x.outcomes,0)};
-  assert.deepEqual(ledger.summary,{cells:21,outcomes:105});
+  assert.deepEqual(ledger.summary,{cells:27,outcomes:129});
   ledger.status = 'passed';
 } catch (error) {
   ledger.status = 'failed';

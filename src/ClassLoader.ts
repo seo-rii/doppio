@@ -1,4 +1,5 @@
 import {moduleGraph} from './ModuleGraph';
+import {unicodeSubset} from './UnicodeProperties';
 import {ClassData, ReferenceClassData, ArrayClassData, PrimitiveClassData, ClassFileVersionError} from './ClassData';
 import {JVMThread} from './threading';
 import {IClasspathItem, ClasspathFactory} from './classpath';
@@ -4477,7 +4478,104 @@ function addArrayAtomicBufferMethods(data: Buffer, typeStr: string): Buffer {
     ...methods, original.slice(table.endOffset)]);
 }
 
-export function applyModernBootstrapOverlays(typeStr: string, data: Buffer): Buffer {
+/** Rebuild only the public constants and initializer of the retained nested
+ * class. Its constructors, of/forName algorithms, enum machinery, metadata
+ * and original constant pool indices stay intact. */
+function addUnicodeSubset(data: Buffer, typeStr: string, release: number): Buffer {
+  const script = typeStr.endsWith('$UnicodeScript;');
+  const profile = unicodeSubset(script ? 'UnicodeScript' : 'UnicodeBlock', release);
+  const utf: {[index: number]: string} = {}, cp = constantPoolEnd(data, utf);
+  const self = data.readUInt16BE(cp.offset + 2);
+  const fieldsAt = cp.offset + 8 + data.readUInt16BE(cp.offset + 6) * 2;
+  const original: {[name: string]: Buffer} = {}, privateFields: Buffer[] = [];
+  let offset = fieldsAt + 2;
+  for (let n = data.readUInt16BE(fieldsAt); n > 0; n--) {
+    const end = skipMember(data, offset), field = data.slice(offset, end);
+    if (utf[field.readUInt16BE(4)] === typeStr && (field.readUInt16BE(0) & 1)) {
+      original[utf[field.readUInt16BE(2)]] = field;
+    } else privateFields.push(field);
+    offset = end;
+  }
+  const methodsAt = offset;
+  let initializer = -1;
+  offset += 2;
+  for (let n = data.readUInt16BE(methodsAt); n > 0; n--) {
+    if (utf[data.readUInt16BE(offset + 2)] === '<clinit>') initializer = offset;
+    offset = skipMember(data, offset);
+  }
+  if (initializer === -1) throw new Error('Missing initializer for ' + typeStr);
+
+  const constants: Buffer[] = [], fields: Buffer[] = [], body: number[] = [];
+  const add = (entry: Buffer) => cp.count + constants.push(entry) - 1;
+  const text = (s: string) => add(utf8Constant(s));
+  const ref = (tag: number, ...indices: number[]) => add(Buffer.concat([Buffer.from([tag]), ...indices.map(u2)]));
+  const owner = (name: string) => ref(7, text(name));
+  const member = (tag: number, cls: number, name: string, type: string) =>
+    ref(tag, cls, ref(12, text(name), text(type)));
+  const field = (name: string, type: string) => member(9, self, name, type);
+  const emit = (opcode: number, value: number) => body.push(opcode, value >>> 8, value & 255);
+  const integer = (n: number) => {
+    if (n <= 32767) emit(0x11, n);
+    else emit(0x13, add(Buffer.concat([Buffer.from([3]), u4(n)])));
+  };
+  const hashMap = owner('java/util/HashMap');
+  const mapField = script ? field('aliases', 'Ljava/util/HashMap;') : field('map', 'Ljava/util/Map;');
+  const put = member(11, owner('java/util/Map'), 'put', '(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;');
+  const init = member(10, self, '<init>', script ? '(Ljava/lang/String;I)V' : '(Ljava/lang/String;)V');
+  // UnicodeBlock registers its canonical name in map from its constructor.
+  emit(0xbb, hashMap);
+  body.push(0x59);
+  emit(0xb7, member(10, hashMap, '<init>', '()V'));
+  emit(0xb3, mapField);
+  const type = text(typeStr);
+  const refs = profile.fields.map((name, ordinal) => {
+    const nameIndex = text(name), constant = ref(9, self, ref(12, nameIndex, type));
+    fields.push(original[name] || Buffer.concat([u2(script ? 0x4019 : 0x19), u2(nameIndex), u2(type), u2(0)]));
+    emit(0xbb, self);
+    body.push(0x59);
+    emit(0x13, ref(8, nameIndex));
+    if (script) integer(ordinal);
+    emit(0xb7, init);
+    emit(0xb3, constant);
+    return constant;
+  });
+  for (const [alias, index] of profile.aliases) {
+    emit(0xb2, mapField);
+    emit(0x13, ref(8, text(alias)));
+    emit(0xb2, refs[index]);
+    emit(0xb9, put);
+    body.push(3, 0, 0x57);
+  }
+  function array(name: string, entries: number[], primitive: boolean): void {
+    integer(entries.length);
+    if (primitive) body.push(0xbc, 10);
+    else emit(0xbd, self);
+    entries.forEach((value, index) => {
+      body.push(0x59);
+      integer(index);
+      if (primitive) integer(value);
+      else if (value < 0) body.push(0x01);
+      else emit(0xb2, refs[value]);
+      body.push(primitive ? 0x4f : 0x53);
+    });
+    emit(0xb3, field(name, primitive ? '[I' : '[' + typeStr));
+  }
+  if (script) array('$VALUES', refs.map((_, index) => index), false);
+  array(script ? 'scriptStarts' : 'blockStarts', profile.ranges.map(r => r[0]), true);
+  array(script ? 'scripts' : 'blocks', profile.ranges.map(r => r[1]), false);
+  body.push(0xb1);
+  const code = text('Code');
+  if (body.length > 65535 || cp.count + constants.length > 65535) throw new Error('Unicode subset exceeds class file limits');
+  return Buffer.concat([data.slice(0, 8), u2(cp.count + constants.length), data.slice(10, cp.offset), ...constants,
+    data.slice(cp.offset, fieldsAt), u2(fields.length + privateFields.length), ...fields, ...privateFields,
+    data.slice(methodsAt, initializer + 6), u2(1), u2(code), u4(body.length + 12), u2(4), u2(0),
+    u4(body.length), Buffer.from(body), u2(0), u2(0), data.slice(skipMember(data, initializer))]);
+}
+
+export function applyModernBootstrapOverlays(typeStr: string, data: Buffer, unicodeRelease = 25): Buffer {
+  if (typeStr === 'Ljava/lang/Character$UnicodeBlock;' || typeStr === 'Ljava/lang/Character$UnicodeScript;') {
+    return addUnicodeSubset(data, typeStr, unicodeRelease);
+  }
   if (typeStr === 'Ljava/lang/Thread;') {
     data = addStaticNoopModernOverlay(data, 'onSpinWait', '()V', 0,
       'Ljdk/internal/vm/annotation/IntrinsicCandidate;');
@@ -5234,7 +5332,9 @@ export class BootstrapClassLoader extends ClassLoader {
       });
     }, (pItem?: IClasspathItem) => {
       if (pItem) {
-        clsData = applyModernBootstrapOverlays(typeStr, clsData);
+        const unicode21 = typeStr.startsWith('Ljava/lang/Character$Unicode') && thread &&
+          thread.getJVM().getSystemProperty('doppio.unicode.release') === '21';
+        clsData = applyModernBootstrapOverlays(typeStr, clsData, unicode21 ? 21 : 25);
         this.defineClass(thread, typeStr, clsData, null, cls => {
           if (cls !== null) this._registerLoadedClass(clsFilePath, pItem);
           cb(cls);
