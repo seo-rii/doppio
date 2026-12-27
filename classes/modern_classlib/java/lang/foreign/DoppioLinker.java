@@ -14,6 +14,7 @@ public final class DoppioLinker implements Linker, SymbolLookup {
 
   private DoppioLinker() {
     Map<String, MemoryLayout> types = new HashMap<>();
+    canonical(types, ADDRESS, "void*");
     canonical(types, JAVA_BOOLEAN, "bool", "jboolean");
     canonical(types, JAVA_BYTE, "char", "int8_t", "jbyte");
     canonical(types, JAVA_SHORT, "short", "int16_t", "jshort");

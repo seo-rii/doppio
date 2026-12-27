@@ -34,8 +34,21 @@ public interface SegmentAllocator {
   default MemorySegment allocate(MemoryLayout layout) { return allocate(layout.byteSize(), layout.byteAlignment()); }
   default MemorySegment allocate(MemoryLayout layout, long n) { return allocate(MemoryLayout.sequenceLayout(n, layout)); }
   default MemorySegment allocateFrom(String value) {
-    MemorySegment result = allocate(value.getBytes(StandardCharsets.UTF_8).length + 1L);
-    result.setString(0, value);
+    return allocateFrom(value, StandardCharsets.UTF_8);
+  }
+  default MemorySegment allocateFrom(String value, java.nio.charset.Charset charset) {
+    byte[] bytes = DoppioSegment.encode(value, charset);
+    return allocate(bytes.length).copyFrom(MemorySegment.ofArray(bytes));
+  }
+  default MemorySegment allocateFrom(AddressLayout layout, MemorySegment value) {
+    MemorySegment result = allocate(layout);
+    result.set(layout, 0, value);
+    return result;
+  }
+  default MemorySegment allocateFrom(ValueLayout layout, MemorySegment source, ValueLayout sourceLayout,
+                                     long sourceOffset, long elements) {
+    MemorySegment result = allocate(layout, elements);
+    MemorySegment.copy(source, sourceLayout, sourceOffset, result, layout, 0, elements);
     return result;
   }
   default MemorySegment allocateFrom(ValueLayout.OfByte layout, byte value) {

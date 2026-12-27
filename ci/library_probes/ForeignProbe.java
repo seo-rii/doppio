@@ -195,6 +195,41 @@ public final class ForeignProbe {
     System.out.println("paths: reshape scale offset reverse slice bounds allocators");
   }
 
+  static void addresses() {
+    check(ADDRESS.carrier() == MemorySegment.class && ADDRESS.byteSize() == 8);
+    check(ADDRESS.equals(Linker.nativeLinker().canonicalLayouts().get("void*")));
+    check(MemorySegment.NULL.equals(MemorySegment.ofAddress(0)));
+    try (Arena arena = Arena.ofConfined()) {
+      MemorySegment value = arena.allocateFrom(JAVA_LONG, 0x0023456789abcdefL);
+      MemorySegment ptr = arena.allocateFrom(ADDRESS, value);
+      MemorySegment opaque = ptr.get(ADDRESS, 0);
+      check(opaque.equals(value) && opaque.byteSize() == 0 && opaque.isNative());
+      var typed = ADDRESS.withTargetLayout(JAVA_LONG).withName("result");
+      check(typed.targetLayout().orElseThrow().equals(JAVA_LONG));
+      check(typed.withoutName().withoutTargetLayout().equals(ADDRESS));
+      ptr.get(typed, 0).set(JAVA_LONG, 0, -37);
+      check(value.get(JAVA_LONG, 0) == -37);
+      var words = arena.allocate(ADDRESS, 2);
+      words.setAtIndex(ADDRESS, 0, MemorySegment.NULL);
+      words.setAtIndex(ADDRESS, 1, MemorySegment.ofAddress(0x0123456789abcdefL));
+      check(words.getAtIndex(ADDRESS, 0).address() == 0);
+      check(words.getAtIndex(ADDRESS, 1).address() == 0x0123456789abcdefL);
+      fails(IllegalArgumentException.class, () -> ptr.set(ADDRESS, 0, MemorySegment.ofArray(new int[1])));
+      check(arena.allocateFrom(JAVA_LONG, value, JAVA_LONG, 0, 1).get(JAVA_LONG, 0) == -37);
+      for (String name : new String[]{"UTF-8", "UTF-16LE", "UTF-16BE", "UTF-16", "UTF-32LE", "UTF-32BE"}) {
+        var charset = java.nio.charset.Charset.forName(name);
+        String text = "한글🚲";
+        MemorySegment str = arena.allocateFrom(text, charset);
+        check(str.getString(0, charset).equals(text));
+        fails(IndexOutOfBoundsException.class, () -> str.asSlice(0, str.byteSize() - 1).getString(0, charset));
+        var odd = arena.allocate(64);
+        odd.setString(1, text, charset);
+        check(odd.getString(1, charset).equals(text));
+      }
+    }
+    System.out.println("addresses: opaque typed target null heap-denial copy utf8 utf16 utf32");
+  }
+
   public static void main(String[] args) throws Throwable {
     MemorySegment expired;
     try (Arena arena = Arena.ofConfined()) {
@@ -282,5 +317,6 @@ public final class ForeignProbe {
     typedCalls(linker);
     arrays();
     paths();
+    addresses();
   }
 }

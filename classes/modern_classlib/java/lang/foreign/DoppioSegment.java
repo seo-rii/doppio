@@ -170,6 +170,57 @@ final class DoppioSegment implements MemorySegment {
     arena.check();
     return index;
   }
+  // A raw number cannot create a view into VM memory. A typed pointer store
+  // preserves the original bounds and read-only flag without extending an
+  // automatic arena's lifetime. Even aliases must still match the stored bits.
+  static final class Pointer {
+    final java.lang.ref.WeakReference<DoppioArena> owner;
+    final java.lang.ref.WeakReference<DoppioRegion> allocation;
+    final int start, length;
+    final boolean readOnly;
+    Pointer(DoppioSegment target) {
+      owner = new java.lang.ref.WeakReference<>(target.arena);
+      allocation = new java.lang.ref.WeakReference<>(target.region);
+      start = target.start;
+      length = target.length;
+      readOnly = target.readOnly;
+    }
+    MemorySegment resolve(long address, MemoryLayout layout) {
+      DoppioArena arena = owner.get();
+      DoppioRegion region = allocation.get();
+      if (arena == null || region == null) throw new IllegalStateException("Expired address target");
+      arena.check();
+      if (region.address + start != address) throw new UnsupportedOperationException("Untracked address");
+      return new DoppioSegment(arena, region, start, length, readOnly).asSlice(0, layout);
+    }
+  }
+
+  void writeAddress(AddressLayout layout, long offset, MemorySegment target) {
+    if (!target.isNative()) throw new IllegalArgumentException("Heap segment address");
+    synchronized (arena) {
+      write(layout, offset, target.address());
+      int slot = start + (int)offset;
+      if (target.byteSize() == 0) {
+        if (region.pointers != null) region.pointers.remove(slot);
+      } else {
+        if (region.pointers == null) region.pointers = new java.util.HashMap<>();
+        region.pointers.put(slot, new Pointer((DoppioSegment)target));
+      }
+    }
+  }
+
+  MemorySegment readAddress(AddressLayout layout, long offset) {
+    synchronized (arena) {
+      long address = read(layout, offset);
+      MemoryLayout target = layout.targetLayout().orElse(null);
+      if (target == null || target.byteSize() == 0) return MemorySegment.ofAddress(address);
+      if ((address & (target.byteAlignment() - 1)) != 0) throw new IllegalArgumentException("Misaligned target");
+      Pointer pointer = region.pointers == null ? null : region.pointers.get(start + (int)offset);
+      if (pointer == null) throw new UnsupportedOperationException("Untracked address");
+      return pointer.resolve(address, target);
+    }
+  }
+
   long read(ValueLayout layout, long offset) {
     synchronized (arena) {
       int size = Math.toIntExact(layout.byteSize());
@@ -215,15 +266,35 @@ final class DoppioSegment implements MemorySegment {
       return bytes;
     }
   }
-  public String getString(long offset) {
+  static int terminator(java.nio.charset.Charset charset) {
+    switch (charset.name()) {
+      case "US-ASCII": case "ISO-8859-1": case "UTF-8": return 1;
+      case "UTF-16": case "UTF-16LE": case "UTF-16BE": return 2;
+      case "UTF-32": case "UTF-32LE": case "UTF-32BE": return 4;
+      default: throw new IllegalArgumentException("Unsupported charset: " + charset);
+    }
+  }
+
+  static byte[] encode(String value, java.nio.charset.Charset charset) {
+    int width = terminator(charset);
+    byte[] bytes = value.getBytes(charset);
+    return java.util.Arrays.copyOf(bytes, Math.addExact(width, bytes.length));
+  }
+
+  public String getString(long offset) { return getString(offset, StandardCharsets.UTF_8); }
+  public String getString(long offset, java.nio.charset.Charset charset) {
+    int width = terminator(charset);
     synchronized (arena) {
       int base = check(offset, 0, 1, false);
-      int i = base;
-      while (i < start + length && region.get(i) != 0) i++;
-      if (i == start + length) throw new IndexOutOfBoundsException();
-      byte[] data = new byte[i - base];
-      for (int j = 0; j < data.length; j++) data[j] = region.get(base + j);
-      return new String(data, StandardCharsets.UTF_8);
+      for (int i = base; i <= start + length - width; i += width) {
+        int part = 0;
+        while (part < width && region.get(i + part) == 0) part++;
+        if (part != width) continue;
+        byte[] data = new byte[i - base];
+        for (int j = 0; j < data.length; j++) data[j] = region.get(base + j);
+        return new String(data, charset);
+      }
+      throw new IndexOutOfBoundsException("Missing string terminator");
     }
   }
 }

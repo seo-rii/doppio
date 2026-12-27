@@ -5,7 +5,22 @@ import java.util.Optional;
 
 public interface MemorySegment {
   interface Scope { boolean isAlive(); }
-  MemorySegment NULL = new DoppioSegment(DoppioArena.GLOBAL, new DoppioRegion(null, 1), 0, 0, false);
+  MemorySegment NULL = ofAddress(0);
+  static MemorySegment ofAddress(long address) {
+    return new DoppioSegment(DoppioArena.GLOBAL, new DoppioRegion(address), 0, 0, false);
+  }
+  default MemorySegment get(AddressLayout layout, long offset) {
+    return ((DoppioSegment)this).readAddress(layout, offset);
+  }
+  default void set(AddressLayout layout, long offset, MemorySegment value) {
+    ((DoppioSegment)this).writeAddress(layout, offset, value);
+  }
+  default MemorySegment getAtIndex(AddressLayout layout, long index) {
+    return get(layout, DoppioSegment.offset(layout, index));
+  }
+  default void setAtIndex(AddressLayout layout, long index, MemorySegment value) {
+    set(layout, DoppioSegment.offset(layout, index), value);
+  }
 
   long address();
   Optional<Object> heapBase();
@@ -92,9 +107,12 @@ public interface MemorySegment {
     return (double[])((DoppioSegment)this).arrayCopy(layout);
   }
   String getString(long offset);
+  String getString(long offset, java.nio.charset.Charset charset);
   default void setString(long offset, String value) {
-    byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
-    ((DoppioSegment)this).put(offset, java.util.Arrays.copyOf(bytes, Math.addExact(1, bytes.length)));
+    setString(offset, value, StandardCharsets.UTF_8);
+  }
+  default void setString(long offset, String value, java.nio.charset.Charset charset) {
+    ((DoppioSegment)this).put(offset, DoppioSegment.encode(value, charset));
   }
 
   default byte get(ValueLayout.OfByte layout, long offset) {

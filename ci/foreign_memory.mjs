@@ -13,7 +13,8 @@ const expected = 'memory: layouts scalars endian slice overlap utf8 bounds align
   'linker: int(int) downcall upcall absent\n' +
   'scalar calls: i32 i64 f32 f64 signed-zero mixed narrow void unbound closed\n' +
   'arrays: live heap alignment overlap equality mismatch streams endian copies\n' +
-  'paths: reshape scale offset reverse slice bounds allocators\n';
+  'paths: reshape scale offset reverse slice bounds allocators\n' +
+  'addresses: opaque typed target null heap-denial copy utf8 utf16 utf32\n';
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const marker = JSON.parse(fs.readFileSync('build/java-compatibility-toolchains/toolchains.json'));
 const lock = fs.readFileSync('ci/java_compatibility_toolchains.lock.json');

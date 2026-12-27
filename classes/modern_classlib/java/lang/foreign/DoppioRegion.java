@@ -9,6 +9,13 @@ final class DoppioRegion {
   final int width;
   final long address;
 
+  java.util.Map<Integer, DoppioSegment.Pointer> pointers;
+  DoppioRegion(long rawAddress) {
+    array = null;
+    width = 1;
+    address = rawAddress;
+  }
+
   DoppioRegion(int bytes, int alignment) {
     array = null;
     width = 1;

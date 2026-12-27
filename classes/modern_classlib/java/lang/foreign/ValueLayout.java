@@ -11,6 +11,8 @@ public interface ValueLayout extends MemoryLayout {
   ValueLayout withName(String name);
   ValueLayout withoutName();
 
+  AddressLayout ADDRESS = new DoppioAddress(ByteOrder.nativeOrder(), Long.BYTES, null, null);
+  AddressLayout ADDRESS_UNALIGNED = ADDRESS.withByteAlignment(1);
   OfByte JAVA_BYTE = new DoppioValue.ByteValue(ByteOrder.nativeOrder(), 1, null);
   OfBoolean JAVA_BOOLEAN = new DoppioValue.BooleanValue(ByteOrder.nativeOrder(), 1, null);
   OfChar JAVA_CHAR = new DoppioValue.CharValue(ByteOrder.nativeOrder(), 2, null);
