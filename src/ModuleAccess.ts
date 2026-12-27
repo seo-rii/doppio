@@ -63,6 +63,11 @@ export function moduleEntry(thread: JVMThread, method: Method, locals: any[]): b
   if (name === 'setAccessible' && !locals[1]) return false;
   const caller = moduleCaller(thread);
   if (!caller) return false;
+  // AccessibleObject.checkCanSetAccessible recognizes the module of
+  // java.lang.Object, including the bootstrap lambda constructor path.
+  // Ordinary method/field access and application callers still go through
+  // the package rules below, and the original Java checks always run.
+  if (enable && layer.owner(caller) === layer.base) return false;
   const members: any[] = method.accessFlags.isStatic() ? locals[0] && locals[0].array : [locals[0]];
   if (!members) return false;
   for (const member of members) {
