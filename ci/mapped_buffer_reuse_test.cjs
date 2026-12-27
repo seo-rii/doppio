@@ -21,14 +21,14 @@ function operation(heap, invoke) {
   }));
 }
 
-async function map(file, live, heap) {
+async function map(file, live, heap, mode = 1) {
   const fd = fs.openSync(file, 'r+');
   live.add(fd);
   FDState.open(fd, 0, false, 0, file);
   const descriptor = {'java/io/FileDescriptor/fd': fd};
   const channel = {'sun/nio/ch/FileChannelImpl/fd': descriptor};
   const address = await operation(heap, thread =>
-    fileChannel['map0(IJJ)J'](thread, channel, 1, Long.ZERO, length));
+    fileChannel['map0(IJJ)J'](thread, channel, mode, Long.ZERO, length));
   let retained = false;
   assert.ok(FDState.requestClose(fd, info => {
     assert.equal(info.fd, fd);
@@ -99,3 +99,56 @@ test('old force cannot flush a new mapping at the same OS fd and heap address',
     assert.equal(fs.readFileSync(first, 'utf8'), 'one!');
     assert.equal(fs.readFileSync(second, 'utf8'), 'two!');
   });
+
+const {channelTarget, readMapped, storeMapped, releaseMappedFiles, mappedByteBufferMappings} =
+  require(path.join(runtime, 'src/MappedFiles'));
+
+function guest(heap) {
+  const errors = [];
+  return {errors, getJVM: () => ({getHeap: () => heap}), throwNewException: type => errors.push(type)};
+}
+
+test('an asynchronous file read cannot write through a released and reused mapped target', async t => {
+  const {first, second, live, heap} = fixture(t);
+  const thread = guest(heap);
+  const old = await map(first, live, heap);
+  const target = channelTarget(thread, old.address.toNumber(), 4);
+  old.unmap();
+  const current = await map(second, live, heap);
+  assert.equal(current.address.toNumber(), old.address.toNumber());
+  target.buffer.write('late');
+  assert.equal(target.commit(4), false);
+  assert.deepEqual(thread.errors, ['Ljava/io/IOException;']);
+  assert.equal(heap.get_buffer(current.address.toNumber(), 4).toString(), 'new2');
+  assert.equal(fs.readFileSync(second, 'utf8'), 'new2');
+  current.unmap();
+});
+
+test('truncated pages fault without extending the file or touching a replacement', async t => {
+  const {first, live, heap} = fixture(t);
+  const thread = guest(heap);
+  const current = await map(first, live, heap);
+  fs.truncateSync(first, 0);
+  assert.equal(readMapped(thread,current.address.toNumber(),1), false);
+  assert.equal(storeMapped(thread,current.address.toNumber(),1,()=>current.write('late')), false);
+  assert.deepEqual(thread.errors, ['Ljava/lang/InternalError;', 'Ljava/lang/InternalError;']);
+  assert.equal(fs.statSync(first).size, 0);
+  current.unmap();
+});
+
+test('VM shutdown releases outstanding read-only and private mappings in its heap only', async t => {
+  const {first, second, live, heap} = fixture(t);
+  const other = new Heap(32768);
+  const readonly = await map(first,live,heap,0);
+  const local = await map(first,live,heap,2);
+  const independent = await map(second,live,other,0);
+  assert.equal(live.size,3);
+  releaseMappedFiles(heap);
+  releaseMappedFiles(heap);
+  assert.equal(mappedByteBufferMappings.has(heap),false);
+  assert.equal(live.has(readonly.fd),false);
+  assert.equal(live.has(local.fd),false);
+  assert.deepEqual([...live],[independent.fd]);
+  assert.equal(readMapped(guest(other),independent.address.toNumber(),4),true);
+  independent.unmap();
+});

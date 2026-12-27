@@ -1,3 +1,4 @@
+import {mappingsTruncated} from '../MappedFiles';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as Doppio from '../doppiojvm';
@@ -198,7 +199,7 @@ export default function (): any {
       }
     };
     const requested = FDState.requestClose(fd, (closeInfo: FDCloseInfo) => {
-      if (util.are_in_browser() && closeInfo.unlinked) {
+      if (util.are_in_browser() && closeInfo.unlinked && !(<any>fs).hasOpenInode?.(fd)) {
         const browserFs = typeof (<any> fs).getFSModule === 'function' ?
           (<any> fs).getFSModule() : null;
         if (browserFs === null || typeof browserFs.closeFd !== 'function') {
@@ -541,6 +542,7 @@ export default function (): any {
           }
           fdObj['java/io/FileDescriptor/fd'] = fd;
           FDState.open(fd, append ? stats.size : 0, append !== 0, 0, filepath);
+          if (!append) mappingsTruncated(thread, fd, 0);
           thread.asyncReturn();
         });
       });
@@ -1001,6 +1003,7 @@ export default function (): any {
               } else if (!FDState.isCurrent(fd, lease.generation)) {
                 throwStreamClosed(thread);
               } else {
+                mappingsTruncated(thread, fd, newLength);
                 if (position > newLength) {
                   FDState.setPos(fd, newLength);
                 }

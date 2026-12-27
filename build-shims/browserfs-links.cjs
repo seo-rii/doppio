@@ -127,6 +127,7 @@ module.exports = function withLinks(BrowserFS) {
       if (!to.key) return false;
       const n = count(tx, to.key);
       const inode = dest.fs.getINode(tx, dest.path, to.key);
+      if (n === 1) remember(dest.fs, to.key, tx, inode);
       if (n === 1 && !(source && (inode.mode & 0xf000) === S_IFLNK)) return false;
       if (source) {
         if (source.fs.findINode(tx, source.path).isDirectory()) fail('ENOTDIR', dest.path);
@@ -155,6 +156,84 @@ module.exports = function withLinks(BrowserFS) {
   function inodeKey(loc) {
     const tx = loc.fs.store.beginTransaction('readonly');
     return loc.fs._findINode(tx, path.dirname(loc.path), path.basename(loc.path));
+  }
+
+  // InMemory's PreloadFile caches a buffer per handle and syncs it by
+  // pathname. A truncate can replace the buffer, and a rename can replace
+  // the pathname. Track the inode instead, retaining orphan data only until
+  // the final handle closes. Non-InMemory backends keep their own semantics.
+  const opened = new WeakMap();
+  function remember(backend, key, tx, inode) {
+    const state = opened.get(backend)?.get(key);
+    if (state) {
+      state.data = tx.get(inode.id);
+      state.stats = inode.toStats();
+    }
+  }
+
+  api.hasOpenInode = fd => openKeys.has(fs.getFSModule().fd2file(fd));
+  api.sameOpenFile = (a, b) => {
+    const first = fs.getFSModule().fd2file(a);
+    const second = fs.getFSModule().fd2file(b);
+    return first._fs === second._fs && openKeys.has(first) && openKeys.get(first) === openKeys.get(second);
+  };
+
+  function attach(file, key) {
+    const backend = file._fs;
+    openKeys.set(file, key);
+    if (!opened.has(backend)) opened.set(backend, new Map());
+    const handles = opened.get(backend);
+    if (!handles.has(key)) handles.set(key, {references: 0});
+    const state = handles.get(key);
+    state.references++;
+    state.data = file.getBuffer();
+    state.stats = file.getStats();
+
+    function refresh() {
+      const tx = backend.store.beginTransaction('readonly');
+      if (tx.get(key)) remember(backend, key, tx, backend.getINode(tx, file.getPath(), key));
+      file._buffer = state.data;
+      file._stat = state.stats;
+    }
+
+    file.syncSync = function () {
+      if (!file.isDirty()) return;
+      state.data = file.getBuffer();
+      state.stats = file.getStats();
+      update(backend, tx => {
+        if (!tx.get(key)) return;
+        const inode = backend.getINode(tx, file.getPath(), key);
+        tx.put(inode.id, state.data, true);
+        if (inode.update(state.stats)) tx.put(key, inode.toBuffer(), true);
+      });
+      file.resetDirty();
+    };
+    file.closeSync = function () {
+      file.syncSync();
+      if (!openKeys.delete(file)) return;
+      if (--state.references === 0) handles.delete(key);
+    };
+
+    // A growing truncate calls writeSync internally. Refresh only on entry
+    // and publish a completed mutation before another handle can observe it.
+    let active = false;
+    for (const op of ['statSync', 'readSync', 'writeSync', 'truncateSync', 'chmodSync']) {
+      const invoke = file[op].bind(file);
+      file[op] = function (...args) {
+        if (active) return invoke(...args);
+        active = true;
+        try {
+          refresh();
+          if (op === 'readSync' && file.getFlag().isReadable() &&
+              (args[3] ?? file.getPos()) >= state.stats.size) return 0;
+          const result = invoke(...args);
+          file.syncSync();
+          return result;
+        } finally {
+          active = false;
+        }
+      };
+    }
   }
 
   function decorate(backend, key, stats) {
@@ -219,7 +298,7 @@ module.exports = function withLinks(BrowserFS) {
       }
       if (op === 'open') {
         const fd = fs.openSync(name, args[1], typeof args[2] === 'number' ? args[2] : undefined);
-        openKeys.set(fs.getFSModule().fd2file(fd), inodeKey(loc));
+        attach(fs.getFSModule().fd2file(fd), inodeKey(loc));
         return complete(fd);
       }
     }

@@ -9,25 +9,8 @@ import Long = Doppio.VM.Long;
 import ClassData = Doppio.VM.ClassFile.ClassData;
 import ThreadStatus = Doppio.VM.Enums.ThreadStatus;
 import FDState = Doppio.VM.FDState;
-import {FDRetention} from '../fd_state';
-
-export interface MappedByteBufferMapping {
-  descriptor: JVMTypes.java_io_FileDescriptor;
-  position: number;
-  length: number;
-  writable: boolean;
-  retention: FDRetention;
-  pendingOperations: number;
-  unmapping: boolean;
-  dispose: () => void;
-}
-
-export interface MappedByteBufferMappingTable {
-  [address: number]: MappedByteBufferMapping;
-}
-
-export const mappedByteBufferMappings =
-  new WeakMap<object, MappedByteBufferMappingTable>();
+import {mappedByteBufferMappings, MappedByteBufferMapping, readMapped, storeMapped} from '../MappedFiles';
+export {mappedByteBufferMappings, MappedByteBufferMapping, MappedByteBufferMappingTable} from '../MappedFiles';
 
 export default function (): any {
   function forceMappedRange(thread: JVMThread, fdObj: JVMTypes.java_io_FileDescriptor, addressArg: Long, lenArg: Long, returnValue?: JVMTypes.java_lang_Object): boolean {
@@ -198,7 +181,10 @@ export default function (): any {
         fail('Error forcing mapped buffer: ', <NodeJS.ErrnoException> err);
       }
     };
-    writeNext();
+    // Guest stores already reached the open file. Replaying the original
+    // heap image here would overwrite other channels and undo truncation.
+    if (mapping.bound) syncAndReturn();
+    else writeNext();
     return false;
   }
 
@@ -246,10 +232,12 @@ export default function (): any {
         return;
       }
 
-      const dst = thread.getJVM().getHeap().get_buffer(dstAddress.toNumber(), copy.byteLength);
-      for (let i = 0; i < copy.count; i++) {
-        dst.writeUInt16BE(copy.array.array[copy.index + i] & 0xffff, i * 2);
-      }
+      storeMapped(thread, dstAddress.toNumber(), copy.byteLength, () => {
+        const dst = thread.getJVM().getHeap().get_buffer(dstAddress.toNumber(), copy.byteLength);
+        for (let i = 0; i < copy.count; i++) {
+          dst.writeUInt16BE(copy.array.array[copy.index + i] & 0xffff, i * 2);
+        }
+      });
     }
 
     public static 'copyToShortArray(JLjava/lang/Object;JJ)V'(thread: JVMThread, srcAddress: Long, dstObj: JVMTypes.java_lang_Object, dstPos: Long, byteLength: Long): void {
@@ -258,6 +246,7 @@ export default function (): any {
         return;
       }
 
+      if (!readMapped(thread, srcAddress.toNumber(), copy.byteLength)) return;
       const src = thread.getJVM().getHeap().get_buffer(srcAddress.toNumber(), copy.byteLength);
       for (let i = 0; i < copy.count; i++) {
         copy.array.array[copy.index + i] = copy.component === 'C' ? src.readUInt16BE(i * 2) : src.readInt16BE(i * 2);
@@ -270,14 +259,16 @@ export default function (): any {
         return;
       }
 
-      const dst = thread.getJVM().getHeap().get_buffer(dstAddress.toNumber(), copy.byteLength);
-      for (let i = 0; i < copy.count; i++) {
-        if (copy.component === 'F') {
-          dst.writeFloatBE(copy.array.array[copy.index + i], i * 4);
-        } else {
-          dst.writeInt32BE(copy.array.array[copy.index + i], i * 4);
+      storeMapped(thread, dstAddress.toNumber(), copy.byteLength, () => {
+        const dst = thread.getJVM().getHeap().get_buffer(dstAddress.toNumber(), copy.byteLength);
+        for (let i = 0; i < copy.count; i++) {
+          if (copy.component === 'F') {
+            dst.writeFloatBE(copy.array.array[copy.index + i], i * 4);
+          } else {
+            dst.writeInt32BE(copy.array.array[copy.index + i], i * 4);
+          }
         }
-      }
+      });
     }
 
     public static 'copyToIntArray(JLjava/lang/Object;JJ)V'(thread: JVMThread, srcAddress: Long, dstObj: JVMTypes.java_lang_Object, dstPos: Long, byteLength: Long): void {
@@ -286,6 +277,7 @@ export default function (): any {
         return;
       }
 
+      if (!readMapped(thread, srcAddress.toNumber(), copy.byteLength)) return;
       const src = thread.getJVM().getHeap().get_buffer(srcAddress.toNumber(), copy.byteLength);
       for (let i = 0; i < copy.count; i++) {
         copy.array.array[copy.index + i] = copy.component === 'F' ? src.readFloatBE(i * 4) : src.readInt32BE(i * 4);
@@ -298,16 +290,18 @@ export default function (): any {
         return;
       }
 
-      const dst = thread.getJVM().getHeap().get_buffer(dstAddress.toNumber(), copy.byteLength);
-      for (let i = 0; i < copy.count; i++) {
-        if (copy.component === 'D') {
-          dst.writeDoubleBE(copy.array.array[copy.index + i], i * 8);
-        } else {
-          const value = <Long> copy.array.array[copy.index + i];
-          dst.writeInt32BE(value.getHighBits(), i * 8);
-          dst.writeInt32BE(value.getLowBits(), (i * 8) + 4);
+      storeMapped(thread, dstAddress.toNumber(), copy.byteLength, () => {
+        const dst = thread.getJVM().getHeap().get_buffer(dstAddress.toNumber(), copy.byteLength);
+        for (let i = 0; i < copy.count; i++) {
+          if (copy.component === 'D') {
+            dst.writeDoubleBE(copy.array.array[copy.index + i], i * 8);
+          } else {
+            const value = <Long> copy.array.array[copy.index + i];
+            dst.writeInt32BE(value.getHighBits(), i * 8);
+            dst.writeInt32BE(value.getLowBits(), (i * 8) + 4);
+          }
         }
-      }
+      });
     }
 
     public static 'copyToLongArray(JLjava/lang/Object;JJ)V'(thread: JVMThread, srcAddress: Long, dstObj: JVMTypes.java_lang_Object, dstPos: Long, byteLength: Long): void {
@@ -316,6 +310,7 @@ export default function (): any {
         return;
       }
 
+      if (!readMapped(thread, srcAddress.toNumber(), copy.byteLength)) return;
       const src = thread.getJVM().getHeap().get_buffer(srcAddress.toNumber(), copy.byteLength);
       for (let i = 0; i < copy.count; i++) {
         copy.array.array[copy.index + i] = copy.component === 'D' ?
@@ -337,6 +332,7 @@ export default function (): any {
         addr = action['sun/nio/ch/FileChannelImpl$Unmapper/address'].toNumber(),
         mapping = table && table[addr];
       if (mapping && !mapping.unmapping) {
+        mapping.bound = true;
         mapping.descriptor = action['sun/nio/ch/FileChannelImpl$Unmapper/fd'];
       }
     }

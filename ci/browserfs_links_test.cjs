@@ -111,3 +111,40 @@ test('bounded cycles and links to symlink inodes on an unmounted InMemory root',
   fs.unlinkSync('/alias');
   assert.equal(fs.readFileSync('/two', 'utf8'), 'resolved');
 });
+
+test('open aliases see replacements of the data buffer and survive unlink without retargeting', async () => {
+  mount();
+  fs.writeFileSync('/a/data', 'abcdef');
+  fs.linkSync('/a/data', '/a/alias');
+  const a = fs.openSync('/a/data', 'r+');
+  const b = fs.openSync('/a/alias', 'r+');
+  const B = BrowserFS.BFSRequire('buffer').Buffer;
+  const read = fd => {
+    const bytes = B.alloc(fs.fstatSync(fd).size);
+    assert.equal(fs.readSync(fd, bytes, 0, bytes.length, 0), bytes.length);
+    return bytes.toString();
+  };
+  try {
+    fs.ftruncateSync(a, 3);
+    assert.equal(read(b), 'abc');
+    fs.writeSync(b, B.from('DEF'), 0, 3, 3);
+    assert.equal(read(a), 'abcDEF');
+    fs.unlinkSync('/a/alias');
+    fs.renameSync('/a/data', '/a/prior');
+    fs.writeFileSync('/a/data', 'new');
+    fs.writeSync(a, B.from('!'), 0, 1, 0);
+    assert.equal(fs.readFileSync('/a/prior', 'utf8'), '!bcDEF');
+    fs.unlinkSync('/a/prior');
+    fs.writeFileSync('/a/alias', 'other');
+    await promisify(fs.ftruncate)(a, 2);
+    assert.equal(read(b), '!b');
+    fs.writeSync(b, B.from('z'), 0, 1, 1);
+    assert.equal(read(a), '!z');
+    assert.equal(fs.fstatSync(a).nlink, 0);
+  } finally {
+    fs.closeSync(a);
+    fs.closeSync(b);
+  }
+  assert.equal(fs.readFileSync('/a/data', 'utf8'), 'new');
+  assert.equal(fs.readFileSync('/a/alias', 'utf8'), 'other');
+});

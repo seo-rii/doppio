@@ -7,6 +7,7 @@ import util = Doppio.VM.Util;
 import Long = Doppio.VM.Long;
 import ThreadStatus = Doppio.VM.Enums.ThreadStatus;
 import * as fs from 'fs';
+import {directoryHandlesSupported, directoryCall, duplicateDirectory, forgetDirectory} from '../DirectoryHandles';
 import * as os from 'os';
 import * as path from 'path';
 import * as BrowserFS from 'browserfs';
@@ -15,8 +16,9 @@ import {FDCloseInfo, FDOperationLease, FDRetention} from '../fd_state';
 import {
   mappedByteBufferMappings,
   MappedByteBufferMapping,
-  MappedByteBufferMappingTable
-} from './java_nio';
+  MappedByteBufferMappingTable, MAPPING_PAGE, channelSource, channelTarget,
+  mappingsTruncated, retiredMappingHeaps
+} from '../MappedFiles';
 let BFSUtils = BrowserFS.BFSRequire('bfs_utils');
 
 interface IOVec {
@@ -859,7 +861,7 @@ export default function (): any {
       cb(err);
     };
     const requested = FDState.requestClose(fd, (closeInfo: FDCloseInfo) => {
-      if (util.are_in_browser() && closeInfo.unlinked) {
+      if (util.are_in_browser() && closeInfo.unlinked && !(<any>fs).hasOpenInode?.(fd)) {
         const browserFs = typeof (<any> fs).getFSModule === 'function' ?
           (<any> fs).getFSModule() : null;
         if (browserFs === null || typeof browserFs.closeFd !== 'function') {
@@ -906,7 +908,7 @@ export default function (): any {
         position = positionArg.toNumber(),
         len = lenArg.toNumber(),
         heap = thread.getJVM().getHeap(),
-        pageSize = 4096,
+        pageSize = MAPPING_PAGE,
         lease = fd === -1 ? null : FDState.acquireOperation(fd);
       if (lease === null) {
         thread.throwNewException(
@@ -916,8 +918,8 @@ export default function (): any {
         return;
       }
       const writable = prot === 1;
-      let retention: FDRetention = writable && len > 0 ? FDState.retain(fd) : null;
-      if (writable && len > 0 && retention === null) {
+      const retention: FDRetention = len > 0 ? FDState.retain(fd) : null;
+      if (len > 0 && retention === null) {
         FDState.releaseOperation(lease);
         thread.throwNewException('Ljava/io/IOException;', 'Stream Closed');
         return;
@@ -1013,6 +1015,10 @@ export default function (): any {
       thread.setStatus(ThreadStatus.ASYNC_WAITING);
       let bytesRead = 0;
       const succeed = (): void => {
+        if (retiredMappingHeaps.has(heap)) {
+          finish(false, () => {});
+          return;
+        }
         if (!FDState.isCurrent(fd, lease.generation)) {
           finish(false, () => thread.throwNewException(
             'Ljava/io/IOException;',
@@ -1031,6 +1037,8 @@ export default function (): any {
             position: position,
             length: len,
             writable: writable,
+            bound: false,
+            privatePages: prot === 2 ? new Set<number>() : null,
             retention: retention,
             pendingOperations: 0,
             unmapping: false,
@@ -1474,7 +1482,8 @@ export default function (): any {
       const fd = fdObj["java/io/FileDescriptor/fd"],
         // read upto len bytes and store into mmap'd buffer at address
         addr = address.toNumber(),
-        buf = thread.getJVM().getHeap().get_buffer(addr, len),
+        target = channelTarget(thread, addr, len),
+        buf = target.buffer,
         operation = beginFileDispatcherOperation(thread, fd);
       if (operation === null) {
         return;
@@ -1491,6 +1500,7 @@ export default function (): any {
           callbackHandled = true;
           finishFileDispatcherOperation(thread, operation, err, () => {
             FDState.incrementPos(fd, bytesRead);
+            if (!target.commit(bytesRead)) return;
             // Return -1 if we reached the end of the file.
             thread.asyncReturn(bytesRead === 0 ? -1 : bytesRead);
           }, 'int');
@@ -1501,7 +1511,8 @@ export default function (): any {
     public static 'pread0(Ljava/io/FileDescriptor;JIJ)I'(thread: JVMThread, fdObj: JVMTypes.java_io_FileDescriptor, address: Long, len: number, position: Long): void {
       const fd = fdObj["java/io/FileDescriptor/fd"],
         addr = address.toNumber(),
-        buf = thread.getJVM().getHeap().get_buffer(addr, len),
+        target = channelTarget(thread, addr, len),
+        buf = target.buffer,
         operation = beginFileDispatcherOperation(thread, fd);
       if (operation === null) {
         return;
@@ -1516,7 +1527,7 @@ export default function (): any {
           }
           callbackHandled = true;
           finishFileDispatcherOperation(thread, operation, err, () => {
-            thread.asyncReturn(bytesRead === 0 && len !== 0 ? -1 : bytesRead);
+            if (target.commit(bytesRead)) thread.asyncReturn(bytesRead === 0 && len !== 0 ? -1 : bytesRead);
           }, 'int');
         });
       }, 'int', callbackState);
@@ -1524,9 +1535,9 @@ export default function (): any {
 
     public static 'readv0(Ljava/io/FileDescriptor;JI)J'(thread: JVMThread, fdObj: JVMTypes.java_io_FileDescriptor, address: Long, len: number): void {
       const fd = fdObj["java/io/FileDescriptor/fd"],
-        heap = thread.getJVM().getHeap(),
         vecs = readIOVecs(thread, address, len),
-        buffers = vecs.map((vec) => heap.get_buffer(vec.base, vec.len)),
+        targets = vecs.map(vec => channelTarget(thread, vec.base, vec.len)),
+        buffers = targets.map(target => target.buffer),
         requestedBytes = vecs.reduce((total, vec) => total + vec.len, 0),
         nativeReadv = !util.are_in_browser() ? (<any> fs).readv : null,
         operation = vecs.length === 0 ? null :
@@ -1561,6 +1572,12 @@ export default function (): any {
               callbackHandled = true;
               finishFileDispatcherOperation(thread, operation, err, () => {
                 FDState.incrementPos(fd, bytesRead);
+                let remaining = bytesRead;
+                for (let i = 0; i < targets.length && remaining > 0; i++) {
+                  const count = Math.min(remaining, vecs[i].len);
+                  if (!targets[i].commit(count)) return;
+                  remaining -= count;
+                }
                 thread.asyncReturn(
                   Long.fromNumber(bytesRead === 0 && requestedBytes > 0 ? -1 : bytesRead),
                   null
@@ -1619,6 +1636,10 @@ export default function (): any {
             } else {
               total += bytesRead;
               FDState.incrementPos(fd, bytesRead);
+              if (!targets[index].commit(bytesRead)) {
+                finishFileDispatcherOperation(thread, operation, null, () => {});
+                return;
+              }
               if (bytesRead < vec.len) {
                 finishFileDispatcherOperation(thread, operation, null, () => {
                   thread.asyncReturn(Long.fromNumber(total), null);
@@ -1685,8 +1706,7 @@ export default function (): any {
       dispatchFileDispatcherOperation(thread, operation, () => {
         fs.ftruncate(fd, size.toNumber(), (err) => {
           finishFileDispatcherOperation(thread, operation, err, () => {
-            // For some reason, this expects a return value.
-            // Give it the success status code.
+            mappingsTruncated(thread, fd, size.toNumber());
             thread.asyncReturn(0);
           });
         });
@@ -1721,8 +1741,8 @@ export default function (): any {
 
     public static 'write0(Ljava/io/FileDescriptor;JI)I'(thread: JVMThread, fdObj: JVMTypes.java_io_FileDescriptor, addr: Long, len: number): void {
       const fd = fdObj["java/io/FileDescriptor/fd"];
-      const heap = thread.getJVM().getHeap();
-      const data = heap.get_buffer(addr.toNumber(), len);
+      const data = channelSource(thread, addr.toNumber(), len);
+      if (!data) return;
       const operation = beginFileDispatcherOperation(thread, fd);
       if (operation === null) {
         return;
@@ -1762,8 +1782,8 @@ export default function (): any {
 
     public static 'pwrite0(Ljava/io/FileDescriptor;JIJ)I'(thread: JVMThread, fdObj: JVMTypes.java_io_FileDescriptor, addr: Long, len: number, position: Long): void {
       const fd = fdObj["java/io/FileDescriptor/fd"];
-      const heap = thread.getJVM().getHeap();
-      const data = heap.get_buffer(addr.toNumber(), len);
+      const data = channelSource(thread, addr.toNumber(), len);
+      if (!data) return;
       const operation = beginFileDispatcherOperation(thread, fd);
       if (operation === null) {
         return;
@@ -1802,10 +1822,14 @@ export default function (): any {
 
     public static 'writev0(Ljava/io/FileDescriptor;JI)J'(thread: JVMThread, fdObj: JVMTypes.java_io_FileDescriptor, address: Long, len: number): void {
       const fd = fdObj["java/io/FileDescriptor/fd"],
-        heap = thread.getJVM().getHeap(),
-        vecs = readIOVecs(thread, address, len),
-        buffers = vecs.map((vec) => heap.get_buffer(vec.base, vec.len)),
-        nativeWritev = !util.are_in_browser() ? (<any> fs).writev : null,
+        vecs = readIOVecs(thread, address, len);
+      const buffers: Buffer[] = [];
+      for (const vec of vecs) {
+        const source = channelSource(thread, vec.base, vec.len);
+        if (!source) return;
+        buffers.push(source);
+      }
+      const nativeWritev = !util.are_in_browser() ? (<any> fs).writev : null,
         operation = vecs.length === 0 ? null :
           beginFileDispatcherOperation(thread, fd);
       let total = 0,
@@ -2203,9 +2227,10 @@ export default function (): any {
       return stringToByteArray(thread, process.cwd());
     }
 
-    public static 'dup(I)I'(thread: JVMThread, arg0: number): number {
-      thread.throwNewException('Ljava/lang/UnsatisfiedLinkError;', 'Native method not implemented.');
-      return 0;
+    public static 'dup(I)I'(thread: JVMThread, fd: number): number {
+      // The retained Unix provider uses dup only for a directory stream.
+      return directoryCall(thread, [fd], false, at => duplicateDirectory(thread, at(fd, '')),
+        error => throwUnixException(thread, error));
     }
 
     public static 'open0(JII)I'(thread: JVMThread, pathAddress: Long, flags: number, mode: number): number | void {
@@ -2236,6 +2261,7 @@ export default function (): any {
             });
           } else {
             FDState.open(fd, 0, false, 0, pathStr);
+            if (decoded.truncate) mappingsTruncated(thread, fd, 0);
             thread.asyncReturn(fd);
           }
         });
@@ -2264,6 +2290,7 @@ export default function (): any {
         };
         if (decoded.write && decoded.truncate && !decoded.append) {
           fs.ftruncate(fd, 0, (truncateErr) => {
+            if (!truncateErr) mappingsTruncated(thread, fd, 0);
             if (truncateErr) {
               fs.close(fd, () => throwUnixException(thread, truncateErr));
             } else {
@@ -2333,13 +2360,29 @@ export default function (): any {
       }
     }
 
-    public static 'openat0(IJII)I'(thread: JVMThread, arg0: number, arg1: Long, arg2: number, arg3: number): number {
-      thread.throwNewException('Ljava/lang/UnsatisfiedLinkError;', 'Native method not implemented.');
-      return 0;
+    public static 'openat0(IJII)I'(thread: JVMThread, directory: number, name: Long, flags: number, mode: number): number {
+      const decoded = decodeUnixOpenFlags(thread, flags);
+      if (!decoded) return -1;
+      const hostFlags = flag2nodeflag(thread, flags);
+      if (hostFlags === null) return -1;
+      return directoryCall(thread, [directory], true, at => {
+        const file = at(directory, getStringFromHeap(thread, name));
+        const fd = fs.openSync(file, hostFlags, mode);
+        try {
+          const position = decoded.append ? fs.fstatSync(fd).size : 0;
+          if (decoded.truncate) mappingsTruncated(thread, fd, 0);
+          FDState.open(fd, position, decoded.append);
+          return fd;
+        } catch (error) {
+          fs.closeSync(fd);
+          throw error;
+        }
+      }, error => throwUnixException(thread, error));
     }
 
     public static 'close(I)V'(thread: JVMThread, fd: number): void {
       thread.setStatus(ThreadStatus.ASYNC_WAITING);
+      forgetDirectory(fd);
       // UnixNativeDispatcher.close mirrors the JDK's raw close helper, which
       // retires the descriptor without surfacing close(2) failures.
       closeFileDescriptor(fd, () => thread.asyncReturn());
@@ -2409,8 +2452,13 @@ export default function (): any {
       });
     }
 
-    public static 'unlinkat0(IJI)V'(thread: JVMThread, arg0: number, arg1: Long, arg2: number): void {
-      thread.throwNewException('Ljava/lang/UnsatisfiedLinkError;', 'Native method not implemented.');
+    public static 'unlinkat0(IJI)V'(thread: JVMThread, directory: number, name: Long, flags: number): void {
+      directoryCall(thread, [directory], true, at => {
+        const file = at(directory, getStringFromHeap(thread, name));
+        if (flags === 0) fs.unlinkSync(file);
+        else if (flags === 512) fs.rmdirSync(file); // AT_REMOVEDIR
+        else throw Object.assign(new Error('Invalid unlinkat flags'), {code: 'EINVAL'});
+      }, error => throwUnixException(thread, error));
     }
 
     public static 'mknod0(JIJ)V'(thread: JVMThread, arg0: Long, arg1: number, arg2: Long): void {
@@ -2442,8 +2490,10 @@ export default function (): any {
       });
     }
 
-    public static 'renameat0(IJIJ)V'(thread: JVMThread, arg0: number, arg1: Long, arg2: number, arg3: Long): void {
-      thread.throwNewException('Ljava/lang/UnsatisfiedLinkError;', 'Native method not implemented.');
+    public static 'renameat0(IJIJ)V'(thread: JVMThread, from: number, source: Long, to: number, target: Long): void {
+      directoryCall(thread, [from, to], true, at => {
+        fs.renameSync(at(from, getStringFromHeap(thread, source)), at(to, getStringFromHeap(thread, target)));
+      }, error => throwUnixException(thread, error));
     }
 
     public static 'mkdir0(JI)V'(thread: JVMThread, pathAddr: Long, mode: number): void {
@@ -2548,8 +2598,14 @@ export default function (): any {
       });
     }
 
-    public static 'fstatat0(IJILsun/nio/fs/UnixFileAttributes;)V'(thread: JVMThread, arg0: number, arg1: Long, arg2: number, arg3: JVMTypes.sun_nio_fs_UnixFileAttributes): void {
-      thread.throwNewException('Ljava/lang/UnsatisfiedLinkError;', 'Native method not implemented.');
+    public static 'fstatat0(IJILsun/nio/fs/UnixFileAttributes;)V'(thread: JVMThread, directory: number,
+        name: Long, flags: number, stats: JVMTypes.sun_nio_fs_UnixFileAttributes): void {
+      directoryCall(thread, [directory], true, at => {
+        const file = at(directory, getStringFromHeap(thread, name));
+        if (flags === 0) convertStats(fs.statSync(file), stats);
+        else if (flags === 256) convertStats(fs.lstatSync(file), stats); // AT_SYMLINK_NOFOLLOW
+        else throw Object.assign(new Error('Invalid fstatat flags'), {code: 'EINVAL'});
+      }, error => throwUnixException(thread, error));
     }
 
     public static 'chown0(JII)V'(thread: JVMThread, pathAddr: Long, uid: number, gid: number): void {
@@ -2752,9 +2808,14 @@ export default function (): any {
       });
     }
 
-    public static 'fdopendir(I)J'(thread: JVMThread, arg0: number): Long {
-      thread.throwNewException('Ljava/lang/UnsatisfiedLinkError;', 'Native method not implemented.');
-      return null;
+    public static 'fdopendir(I)J'(thread: JVMThread, fd: number): void {
+      const listing = directoryCall(thread, [fd], false, at => fs.readdirSync(at(fd, '')),
+        error => throwUnixException(thread, error));
+      if (!listing) return;
+      // The iterator owns the snapshot. Its independent duplicate anchors
+      // relative calls until UnixSecureDirectoryStream.close().
+      thread.setStatus(ThreadStatus.ASYNC_WAITING);
+      closeFileDescriptor(fd, () => thread.asyncReturn(Long.fromNumber(dirMap.newEntry(new DirFd(listing))), null));
     }
 
     public static 'closedir(J)V'(thread: JVMThread, arg0: Long): void {
@@ -2921,7 +2982,8 @@ export default function (): any {
     public static 'init()I'(thread: JVMThread): number {
       // Both Node and the BrowserFS bridge implement descriptor timestamp
       // updates, so expose the vendor SUPPORTS_FUTIMES capability bit.
-      return 4;
+      // SUPPORTS_OPENAT requires a stable descriptor-relative provider.
+      return directoryHandlesSupported() ? 6 : 4;
     }
 
   }

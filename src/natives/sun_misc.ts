@@ -1,3 +1,4 @@
+import {readMapped, storeMapped} from '../MappedFiles';
 import {nanosToMillis} from '../ThreadTimer';
 import * as JVMTypes from '../../includes/JVMTypes';
 import * as Doppio from '../doppiojvm';
@@ -310,76 +311,100 @@ export default function (): any {
     public static 'putDouble(Ljava/lang/Object;JD)V': (thread: JVMThread, javaThis: JVMTypes.sun_misc_Unsafe, obj: JVMTypes.java_lang_Object, offset: Long, newValue: number) => void = primitiveSetter('putDouble(JD)V');
 
     public static 'getByte(J)B'(thread: JVMThread, javaThis: JVMTypes.sun_misc_Unsafe, address: Long): number {
+      if (!readMapped(thread, address.toNumber(), 1)) return;
       var heap = thread.getJVM().getHeap();
       return heap.get_signed_byte(address.toNumber());
     }
 
     public static 'putByte(JB)V'(thread: JVMThread, javaThis: JVMTypes.sun_misc_Unsafe, address: Long, val: number): void {
-      var heap = thread.getJVM().getHeap();
-      heap.set_signed_byte(address.toNumber(), val);
+      storeMapped(thread, address.toNumber(), 1, () => {
+        var heap = thread.getJVM().getHeap();
+        heap.set_signed_byte(address.toNumber(), val);
+      });
     }
 
     public static 'getShort(J)S'(thread: JVMThread, javaThis: JVMTypes.sun_misc_Unsafe, address: Long): number {
+      if (!readMapped(thread, address.toNumber(), 2)) return;
       return thread.getJVM().getHeap().get_buffer(address.toNumber(), 2).readInt16LE(0);
     }
 
     public static 'putShort(JS)V'(thread: JVMThread, javaThis: JVMTypes.sun_misc_Unsafe, address: Long, value: number): void {
-      thread.getJVM().getHeap().get_buffer(address.toNumber(), 2).writeInt16LE(value, 0);
+      storeMapped(thread, address.toNumber(), 2, () => {
+        thread.getJVM().getHeap().get_buffer(address.toNumber(), 2).writeInt16LE(value, 0);
+      });
     }
 
     public static 'getChar(J)C'(thread: JVMThread, javaThis: JVMTypes.sun_misc_Unsafe, address: Long): number {
+      if (!readMapped(thread, address.toNumber(), 2)) return;
       return thread.getJVM().getHeap().get_buffer(address.toNumber(), 2).readUInt16LE(0);
     }
 
     public static 'putChar(JC)V'(thread: JVMThread, javaThis: JVMTypes.sun_misc_Unsafe, address: Long, value: number): void {
-      thread.getJVM().getHeap().get_buffer(address.toNumber(), 2).writeUInt16LE(value, 0);
+      storeMapped(thread, address.toNumber(), 2, () => {
+        thread.getJVM().getHeap().get_buffer(address.toNumber(), 2).writeUInt16LE(value, 0);
+      });
     }
 
     public static 'getInt(J)I'(thread: JVMThread, javaThis: JVMTypes.sun_misc_Unsafe, address: Long): number {
+      if (!readMapped(thread, address.toNumber(), 4)) return;
       return thread.getJVM().getHeap().get_word(address.toNumber());
     }
 
     public static 'putInt(JI)V'(thread: JVMThread, javaThis: JVMTypes.sun_misc_Unsafe, address: Long, value: number): void {
-      thread.getJVM().getHeap().store_word(address.toNumber(), value);
+      storeMapped(thread, address.toNumber(), 4, () => {
+        thread.getJVM().getHeap().store_word(address.toNumber(), value);
+      });
     }
 
     public static 'getLong(J)J'(thread: JVMThread, javaThis: JVMTypes.sun_misc_Unsafe, address: Long): Long {
+      if (!readMapped(thread, address.toNumber(), 8)) return;
       var heap = thread.getJVM().getHeap(),
       addr = address.toNumber();
       return new Long(heap.get_word(addr), heap.get_word(addr + 4));
     }
 
     public static 'putLong(JJ)V'(thread: JVMThread, javaThis: JVMTypes.sun_misc_Unsafe, address: Long, value: Long): void {
-      var heap = thread.getJVM().getHeap(),
-        addr = address.toNumber();
+      storeMapped(thread, address.toNumber(), 8, () => {
+        var heap = thread.getJVM().getHeap(),
+          addr = address.toNumber();
 
-      // LE
-      heap.store_word(addr, value.getLowBits());
-      heap.store_word(addr + 4, value.getHighBits());
+        // LE
+        heap.store_word(addr, value.getLowBits());
+        heap.store_word(addr + 4, value.getHighBits());
+      });
     }
 
     public static 'getFloat(J)F'(thread: JVMThread, javaThis: JVMTypes.sun_misc_Unsafe, address: Long): number {
+      if (!readMapped(thread, address.toNumber(), 4)) return;
       return thread.getJVM().getHeap().get_buffer(address.toNumber(), 4).readFloatLE(0);
     }
 
     public static 'putFloat(JF)V'(thread: JVMThread, javaThis: JVMTypes.sun_misc_Unsafe, address: Long, value: number): void {
-      thread.getJVM().getHeap().get_buffer(address.toNumber(), 4).writeFloatLE(value, 0);
+      storeMapped(thread, address.toNumber(), 4, () => {
+        thread.getJVM().getHeap().get_buffer(address.toNumber(), 4).writeFloatLE(value, 0);
+      });
     }
 
     public static 'getDouble(J)D'(thread: JVMThread, javaThis: JVMTypes.sun_misc_Unsafe, address: Long): number {
+      if (!readMapped(thread, address.toNumber(), 8)) return;
       return thread.getJVM().getHeap().get_buffer(address.toNumber(), 8).readDoubleLE(0);
     }
 
     public static 'putDouble(JD)V'(thread: JVMThread, javaThis: JVMTypes.sun_misc_Unsafe, address: Long, value: number): void {
-      thread.getJVM().getHeap().get_buffer(address.toNumber(), 8).writeDoubleLE(value, 0);
+      storeMapped(thread, address.toNumber(), 8, () => {
+        thread.getJVM().getHeap().get_buffer(address.toNumber(), 8).writeDoubleLE(value, 0);
+      });
     }
 
     public static 'getAddress(J)J'(thread: JVMThread, javaThis: JVMTypes.sun_misc_Unsafe, address: Long): Long {
+      if (!readMapped(thread, address.toNumber(), 4)) return;
       return Long.fromNumber(thread.getJVM().getHeap().get_buffer(address.toNumber(), 4).readUInt32LE(0));
     }
 
     public static 'putAddress(JJ)V'(thread: JVMThread, javaThis: JVMTypes.sun_misc_Unsafe, address: Long, value: Long): void {
-      thread.getJVM().getHeap().get_buffer(address.toNumber(), 4).writeUInt32LE(value.getLowBitsUnsigned(), 0);
+      storeMapped(thread, address.toNumber(), 4, () => {
+        thread.getJVM().getHeap().get_buffer(address.toNumber(), 4).writeUInt32LE(value.getLowBitsUnsigned(), 0);
+      });
     }
 
     public static 'allocateMemory(J)J'(thread: JVMThread, javaThis: JVMTypes.sun_misc_Unsafe, size: Long): Long {
@@ -418,9 +443,9 @@ export default function (): any {
         // Address is absolute.
         var i: number, addr = address.toNumber(),
           heap = thread.getJVM().getHeap();
-        for (i = 0; i < bytesNum; i++) {
-          heap.set_signed_byte(addr + i, value);
-        }
+        storeMapped(thread, addr, bytesNum, () => {
+          for (i = 0; i < bytesNum; i++) heap.set_signed_byte(addr + i, value);
+        });
       } else {
         if (util.is_array_type(obj.getClass().getInternalName()) && util.is_primitive_type((<ArrayClassData<any>> obj.getClass()).getComponentClass().getInternalName())) {
           const destArray: JVMTypes.JVMArray<any> = <any> obj,
@@ -506,13 +531,21 @@ export default function (): any {
      * @since 1.7
      */
     public static 'copyMemory(Ljava/lang/Object;JLjava/lang/Object;JJ)V'(thread: JVMThread, javaThis: JVMTypes.sun_misc_Unsafe, srcBase: JVMTypes.java_lang_Object, srcOffset: Long, destBase: JVMTypes.java_lang_Object, destOffset: Long, bytes: Long): void {
-      const heap = thread.getJVM().getHeap(),
-        srcAddr = srcOffset.toNumber(),
+      const srcAddr = srcOffset.toNumber(),
         destAddr = destOffset.toNumber(),
         length = bytes.toNumber();
       if (length === 0) {
         return;
       }
+      if (srcBase === null && !readMapped(thread, srcAddr, length)) return;
+      const copy = () => sun_misc_Unsafe.copyBytes(thread, srcBase, srcAddr, destBase, destAddr, length);
+      if (destBase === null) storeMapped(thread, destAddr, length, copy);
+      else copy();
+    }
+
+    private static copyBytes(thread: JVMThread, srcBase: JVMTypes.java_lang_Object, srcAddr: number,
+        destBase: JVMTypes.java_lang_Object, destAddr: number, length: number): void {
+      const heap = thread.getJVM().getHeap();
       if (srcBase === null && destBase === null) {
         // memcopy semantics w/ srcoffset/destoffset as absolute offsets.
         heap.memcpy(srcAddr, destAddr, length);

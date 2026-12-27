@@ -1,3 +1,4 @@
+import {readMapped, storeMapped} from './MappedFiles';
 import {constructReference, constructSoftReference, readSoftReference, reachabilityFence} from './ReferenceProcessing';
 import {Flags, descriptor2typestr, forwardResult, initString, reescapeJVMName, getTypes} from './util';
 import * as util from './util';
@@ -287,6 +288,7 @@ var trapped_methods: { [clsName: string]: { [methodName: string]: Function } } =
       var heap = thread.getJVM().getHeap(),
         position = (<any> javaThis)['java/nio/Buffer/position'],
         address = (<any> javaThis)['java/nio/Buffer/address'].toNumber() + position;
+      if (!readMapped(thread, address, length)) return null;
       for (var i = 0; i < length; i++) {
         bytes.array[offset + i] = heap.get_signed_byte(address + i);
       }
@@ -300,9 +302,11 @@ var trapped_methods: { [clsName: string]: { [methodName: string]: Function } } =
       var heap = thread.getJVM().getHeap(),
         position = (<any> javaThis)['java/nio/Buffer/position'],
         address = (<any> javaThis)['java/nio/Buffer/address'].toNumber() + position;
-      for (var i = 0; i < length; i++) {
-        heap.set_signed_byte(address + i, bytes.array[offset + i]);
-      }
+      if (!storeMapped(thread, address, length, () => {
+        for (var i = 0; i < length; i++) {
+          heap.set_signed_byte(address + i, bytes.array[offset + i]);
+        }
+      })) return null;
       advanceByteBufferPosition(javaThis, position + length);
       return javaThis;
     }

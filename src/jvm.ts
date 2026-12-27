@@ -16,6 +16,8 @@ import * as JVMTypes from '../includes/JVMTypes';
 import Parker from './parker';
 import ThreadPool from './threadpool';
 import {stopChildProcesses} from './ProcessHost';
+import {closeDirectories} from './DirectoryHandles';
+import {releaseMappedFiles} from './MappedFiles';
 import {stopLoopbackSockets} from './SocketHost';
 import * as JDKInfo from '../vendor/java_home/jdk.json';
 import global from './global';
@@ -643,6 +645,8 @@ class JVM {
     this.status = JVMStatus.TERMINATING;
     stopChildProcesses(this);
     stopLoopbackSockets(this);
+    closeDirectories(this);
+    releaseMappedFiles(this.heap);
     this.threadPool.halt();
   }
 
