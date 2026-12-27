@@ -1246,7 +1246,9 @@ if(invokeSpecialMethod(t,f.method.cls,methodReference${suffix}.classInfo.cls,met
         parameterTypes = new clazzArray(thread, 0),
         returnType = classes[this.returnType].getClassObject(thread),
         exceptionTypes = new clazzArray(thread, 0),
-        modifiers = this.accessFlags.getRawByte(),
+        // Host-backed dispatch sets ACC_NATIVE internally. Reflection must
+        // expose the method or constructor flags from the class file.
+        modifiers = this.declaredAccessFlags,
         signature = signatureAttr !== null ? jvm.internString(signatureAttr.sig) : null;
 
       // Prepare the class arrays.
