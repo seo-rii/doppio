@@ -13,9 +13,10 @@ function table(thread: Thread): Int32Array {
   let result = tables[version];
   if (result === undefined) {
     const encoded = version === '21' ? release21 : release25;
-    const raw = Buffer.from(inflateRaw<Uint8Array>(Buffer.from(encoded, 'base64')));
-    result = new Int32Array(raw.length / 4);
-    for (let index = 0; index < result.length; index++) result[index] = raw.readInt32BE(index * 4);
+    const bytes = inflateRaw<Uint8Array>(Buffer.from(encoded, 'base64'));
+    const raw = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    result = new Int32Array(raw.byteLength / 4);
+    for (let index = 0; index < result.length; index++) result[index] = raw.getInt32(index * 4);
     tables[version] = result;
   }
   return result;
