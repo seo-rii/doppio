@@ -108,6 +108,11 @@ jobs:
           node ci/http_exchange.mjs
           test -s build/http-probe-*/results.json
 
+      - name: F3 thread exit and management counters
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 3
+        run: node --test ci/thread_exit_monitor_test.cjs ci/thread_management_test.cjs
+
       - name: F3 process lifecycle
         if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
         timeout-minutes: 25
