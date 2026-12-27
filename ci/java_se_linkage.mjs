@@ -185,6 +185,14 @@ export function checkEdition(source, descriptors, baseline, rules) {
   return units;
 }
 
+// Digest specific missing API identities and their failure modes. Plain counts
+// would silently allow the loss of a method when another was implemented.
+export function fingerprint(rows) {
+  const gaps = rows.filter(row => row.state !== 'shape-present')
+    .map(({id,descriptor,state}) => JSON.stringify([id,descriptor,state])).sort();
+  return hash(gaps.join('\n')+'\n');
+}
+
 export function summarize(edition, units, classes, emit) {
   const count = () => ({types:{}, declared:{}, inherited:{}});
   const totals = count();
@@ -225,6 +233,9 @@ function nativeViews(toolchain, baseline, folder) {
 }
 
 async function check() {
+  const args = process.argv.slice(2);
+  const write = args[0] === '--write-baseline';
+  assert.deepEqual(args,write ? ['--write-baseline'] : []);
   const marker = json('build/java-compatibility-toolchains/toolchains.json');
   const lock = file('ci/java_compatibility_toolchains.lock.json');
   validateToolchains(marker, JSON.parse(lock), hash(lock), [21,25]);
@@ -244,18 +255,24 @@ async function check() {
       const {source, descriptors} = nativeViews(tc, ref, tmp);
       const units = checkEdition(source, descriptors, ref, rules);
       for (const u of units) if (u.kind === 'type') await image.include(u.target.binary);
-      const lines = [];
-      const summary = summarize(feature, units, image.classes, row => lines.push(JSON.stringify(row)));
-      const data = gzipSync(lines.join('\n')+'\n');
+      const rows = [];
+      const summary = summarize(feature, units, image.classes, row => rows.push(row));
+      const data = gzipSync(rows.map(row => JSON.stringify(row)).join('\n')+'\n');
       const ledger = tc.id+'.jsonl.gz';
       fs.writeFileSync(path.join(work,ledger),data);
       console.log(feature,summary.rows,summary.totals);
-      report.editions.push({...summary, ledger, ledgerSha256:hash(data),
+      report.editions.push({...summary, gapsSha256:fingerprint(rows), ledger, ledgerSha256:hash(data),
         censusSha256:hash(source), descriptorsSha256:hash(descriptors)});
     }
     assert.equal(revision(),report.commit);
     assert.deepEqual(snapshot(),report.runtime);
     fs.writeFileSync(path.join(work,'results.json'),JSON.stringify(report,null,2)+'\n');
+    const observed = report.editions.map(({edition,rows,totals,censusSha256,descriptorsSha256,gapsSha256}) =>
+      ({edition,rows,totals,censusSha256,descriptorsSha256,gapsSha256}));
+    const expected = 'ci/java_se_linkage.lock.json';
+    if (write) fs.writeFileSync(path.join(root,expected),JSON.stringify(observed,null,2)+'\n');
+    else assert.deepEqual(observed,json(expected),
+      'The Java SE declaration profile changed. Compare the per-ID ledgers before updating the baseline.');
   } finally { fs.rmSync(tmp,{recursive:true,force:true}); }
 }
 
