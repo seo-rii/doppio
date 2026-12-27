@@ -11,6 +11,7 @@ import FDState = Doppio.VM.FDState;
 import {FDRetention} from '../fd_state';
 
 export interface MappedByteBufferMapping {
+  descriptor: JVMTypes.java_io_FileDescriptor;
   position: number;
   length: number;
   writable: boolean;
@@ -55,7 +56,7 @@ export default function (): any {
       }
     }
 
-    if (mapping === null || mapping.unmapping) {
+    if (mapping === null || mapping.unmapping || mapping.descriptor !== fdObj) {
       thread.throwNewException("Ljava/io/IOException;", "Mapped buffer is no longer available");
       return false;
     }
@@ -324,6 +325,22 @@ export default function (): any {
 
   }
 
+  class DirectBufferCleaner {
+    public static 'bindMapping(Ljava/lang/Runnable;)V'(thread: JVMThread, action: any): void {
+      // FileDispatcherImpl.duplicateForMapping creates a distinct Java
+      // descriptor per mapping, even if the OS fd and heap address are reused.
+      const cls = action.getClass();
+      if (cls.getLoader() !== thread.getBsCl() ||
+          cls.getInternalName() !== 'Lsun/nio/ch/FileChannelImpl$Unmapper;') return;
+      const table = mappedByteBufferMappings.get(thread.getJVM().getHeap()),
+        addr = action['sun/nio/ch/FileChannelImpl$Unmapper/address'].toNumber(),
+        mapping = table && table[addr];
+      if (mapping && !mapping.unmapping) {
+        mapping.descriptor = action['sun/nio/ch/FileChannelImpl$Unmapper/fd'];
+      }
+    }
+  }
+
   class java_nio_MappedByteBuffer {
 
     public static 'isLoaded0(JJI)Z'(thread: JVMThread, javaThis: JVMTypes.java_nio_MappedByteBuffer, address: Long, len: Long, pageCount: number): number {
@@ -454,6 +471,7 @@ export default function (): any {
     'java/lang/foreign/DoppioRegion': ForeignRegion,
     'java/lang/foreign/DoppioLinker': ForeignLinker,
     'java/lang/foreign/DoppioSegment': ForeignSegment,
+    'sun/misc/Cleaner': DirectBufferCleaner,
     'java/nio/Bits': java_nio_Bits,
     'java/nio/MappedByteBuffer': java_nio_MappedByteBuffer
   };

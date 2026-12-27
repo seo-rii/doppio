@@ -900,8 +900,6 @@ export default function (): any {
   }
 
   class sun_nio_ch_FileChannelImpl {
-    private static mappedBases: { [address: number]: number } = {};
-
     private static map(thread: JVMThread, javaThis: JVMTypes.sun_nio_ch_FileChannelImpl, prot: number, positionArg: Long, lenArg: Long): void {
       const fdObj = (<any> javaThis)['sun/nio/ch/FileChannelImpl/fd'],
         fd = fdObj['java/io/FileDescriptor/fd'],
@@ -938,7 +936,6 @@ export default function (): any {
         }
         disposed = true;
         if (addressReady) {
-          delete sun_nio_ch_FileChannelImpl.mappedBases[addr];
           const mappingTable = mappedByteBufferMappings.get(heap);
           if (mappingTable !== undefined && mappingTable[addr] === installedMapping) {
             delete mappingTable[addr];
@@ -1029,8 +1026,8 @@ export default function (): any {
             mappingTable = <MappedByteBufferMappingTable> {};
             mappedByteBufferMappings.set(heap, mappingTable);
           }
-          sun_nio_ch_FileChannelImpl.mappedBases[addr] = baseAddr;
           installedMapping = {
+            descriptor: fdObj,
             position: position,
             length: len,
             writable: writable,
@@ -1123,10 +1120,6 @@ export default function (): any {
               mapping.dispose();
             }
           }
-        } else if (sun_nio_ch_FileChannelImpl.mappedBases[addr] !== undefined) {
-          const baseAddr = sun_nio_ch_FileChannelImpl.mappedBases[addr];
-          delete sun_nio_ch_FileChannelImpl.mappedBases[addr];
-          thread.getJVM().getHeap().free(baseAddr);
         }
       }
       return 0;
