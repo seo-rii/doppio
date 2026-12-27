@@ -60,12 +60,36 @@ final class DoppioRegion {
     }
     int element = index / width, shift = shift(index);
     long updated = (word(element) & ~(255L << shift)) | ((value & 255L) << shift);
+    putWord(element, updated);
+  }
+
+  // Assemble a complete floating point word before updating a live array:
+  // intermediate byte writes can turn a finite value into a NaN and lose bits.
+  void putWord(int element, long updated) {
     if (array instanceof char[]) ((char[])array)[element] = (char)updated;
     else if (array instanceof short[]) ((short[])array)[element] = (short)updated;
     else if (array instanceof int[]) ((int[])array)[element] = (int)updated;
     else if (array instanceof long[]) ((long[])array)[element] = updated;
     else if (array instanceof float[]) ((float[])array)[element] = Float.intBitsToFloat((int)updated);
     else ((double[])array)[element] = Double.longBitsToDouble(updated);
+  }
+
+  void putBytes(int at, byte[] bytes) {
+    int i = 0;
+    if (width > 1) {
+      while (i < bytes.length && (at + i) % width != 0) {
+        put(at + i, bytes[i]);
+        i++;
+      }
+      while (i <= bytes.length - width) {
+        long bits = 0;
+        for (int j = 0; j < width; j++)
+          bits |= (bytes[i + j] & 255L) << shift(j);
+        putWord((at + i) / width, bits);
+        i += width;
+      }
+    }
+    for (; i < bytes.length; i++) put(at + i, bytes[i]);
   }
 
   private native long allocate0(int bytes, int alignment);

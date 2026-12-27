@@ -238,6 +238,11 @@ final class DoppioSegment implements MemorySegment {
     synchronized (arena) {
       int size = Math.toIntExact(layout.byteSize());
       int base = check(offset, size, layout.byteAlignment(), true);
+      if (size > 1 && size == region.width && base % size == 0) {
+        if (layout.order() != ByteOrder.nativeOrder()) bits = Long.reverseBytes(bits) >>> (64 - size * 8);
+        region.putWord(base / size, bits);
+        return;
+      }
       boolean little = layout.order() == ByteOrder.LITTLE_ENDIAN;
       for (int i = 0; i < size; i++) {
         region.put(base + (little ? i : size - 1 - i), (byte)bits);
@@ -255,7 +260,7 @@ final class DoppioSegment implements MemorySegment {
   void put(long offset, byte[] data) {
     synchronized (arena) {
       int base = check(offset, data.length, 1, true);
-      for (int i = 0; i < data.length; i++) region.put(base + i, data[i]);
+      region.putBytes(base, data);
     }
   }
   public byte[] toArray(ValueLayout.OfByte layout) {

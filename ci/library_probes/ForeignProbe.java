@@ -133,6 +133,12 @@ public final class ForeignProbe {
     check(Arrays.equals(longs, MemorySegment.ofArray(longs).toArray(JAVA_LONG)));
     check(Arrays.equals(doubles, MemorySegment.ofArray(doubles).toArray(JAVA_DOUBLE)));
     check(Arrays.equals(floats, MemorySegment.ofArray(floats).toArray(JAVA_FLOAT)));
+    double[] finite = {Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY};
+    MemorySegment dest = MemorySegment.ofArray(finite);
+    dest.set(JAVA_LONG, 0, 0x3ff0000000001234L);
+    MemorySegment.copy(new long[]{0x4000000000004321L}, 0, dest, JAVA_LONG, 8, 1);
+    check(Double.doubleToRawLongBits(finite[0]) == 0x3ff0000000001234L);
+    check(Double.doubleToRawLongBits(finite[1]) == 0x4000000000004321L);
     try (Arena arena = Arena.ofConfined()) {
       MemorySegment bytes = arena.allocate(32, 8);
       var reversed = JAVA_LONG.withOrder(ByteOrder.nativeOrder() == ByteOrder.BIG_ENDIAN
