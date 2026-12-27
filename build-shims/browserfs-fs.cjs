@@ -1,3 +1,3 @@
 'use strict';
 
-module.exports = require('browserfs').BFSRequire('fs');
+module.exports = require('./browserfs-links.cjs')(require('browserfs'));

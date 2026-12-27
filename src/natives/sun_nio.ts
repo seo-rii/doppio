@@ -517,21 +517,34 @@ export default function (): any {
     return { dev: backendIdentity.dev, ino: ino };
   }
 
-  function getBrowserFsLocation(pathString: string): BrowserFsLocation {
+  function resolveBrowserPath(pathString: string, follow: boolean): string {
+    const resolveLinks = (<any>fs).resolveLinks;
+    return typeof resolveLinks === 'function' ? resolveLinks(pathString, follow) : path.resolve(pathString);
+  }
+
+  function getBrowserFsLocation(pathString: string, follow = true): BrowserFsLocation {
     const fsModule = getBrowserFsModule(),
       root = fsModule !== null && typeof fsModule.getRootFS === 'function' ? fsModule.getRootFS() : null;
     if (root === null) {
       return null;
     }
 
-    const normalizedPath = path.resolve(pathString),
-      resolved = typeof root._getFs === 'function' ? root._getFs(normalizedPath) :
-        { fs: root, path: normalizedPath };
+    // The browser shim resolves parent links even for lstat and rename. Use
+    // the same mounted inode for identity and direct metadata updates.
+    let normalizedPath: string;
+    try {
+      normalizedPath = resolveBrowserPath(pathString, follow);
+    } catch (err) {
+      // Let the normal fs operation deliver the error through its callback.
+      return null;
+    }
+    const resolved = typeof root._getFs === 'function' ? root._getFs(normalizedPath) :
+      { fs: root, path: normalizedPath };
     return { fs: resolved.fs, path: resolved.path };
   }
 
-  function getBrowserFsPathIdentity(pathString: string): BrowserFsIdentity {
-    const resolved = getBrowserFsLocation(pathString);
+  function getBrowserFsPathIdentity(pathString: string, follow = true): BrowserFsIdentity {
+    const resolved = getBrowserFsLocation(pathString, follow);
     return resolved === null ? null : getBrowserFsIdentity(resolved.fs, resolved.path);
   }
 
@@ -2284,7 +2297,16 @@ export default function (): any {
               } else if (existingErr.code !== 'ENOENT') {
                 throwUnixException(thread, existingErr);
               } else {
-                fs.open(pathStr, 'wx+', mode, (createErr, createdFd) => {
+                // CREATE follows dangling links. Only use exclusive open on
+                // the resolved target, preserving the original link itself.
+                let createPath: string;
+                try {
+                  createPath = resolveBrowserPath(pathStr, !decoded.noFollow);
+                } catch (err) {
+                  throwUnixException(thread, <NodeJS.ErrnoException> err);
+                  return;
+                }
+                fs.open(createPath, 'wx+', mode, (createErr, createdFd) => {
                   if (!createErr) {
                     finishBrowserOpen(createdFd);
                   } else if (createErr.code === 'EEXIST' && racesRemaining-- > 0) {
@@ -2407,8 +2429,8 @@ export default function (): any {
         newPath = getStringFromHeap(thread, newAddr);
       thread.setStatus(ThreadStatus.ASYNC_WAITING);
       if (util.are_in_browser()) {
-        const oldLocation = getBrowserFsLocation(oldPath),
-          newLocation = getBrowserFsLocation(newPath);
+        const oldLocation = getBrowserFsLocation(oldPath, false),
+          newLocation = getBrowserFsLocation(newPath, false);
         if (oldLocation !== null && newLocation !== null && oldLocation.fs !== newLocation.fs) {
           const crossDeviceError = <NodeJS.ErrnoException>
             new Error(`EXDEV: cross-device link not permitted, rename '${oldPath}' -> '${newPath}'`);
@@ -2508,7 +2530,7 @@ export default function (): any {
         if (err) {
           throwUnixException(thread, err);
         } else {
-          convertStats(stats, jvmStats, util.are_in_browser() ? getBrowserFsPathIdentity(pathString) : null);
+          convertStats(stats, jvmStats, util.are_in_browser() ? getBrowserFsPathIdentity(pathString, false) : null);
           thread.asyncReturn();
         }
       });
