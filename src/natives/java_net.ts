@@ -1,5 +1,6 @@
 import * as Doppio from '../doppiojvm';
 import host from '../global';
+import {LoopbackSocket} from '../SocketHost';
 import JVMThread = Doppio.VM.Threading.JVMThread;
 import ReferenceClassData = Doppio.VM.ClassFile.ReferenceClassData;
 import IJVMConstructor = Doppio.VM.ClassFile.IJVMConstructor;
@@ -159,10 +160,10 @@ export default function (): any {
 
   class java_net_PlainSocketImpl {
 
-    public static 'socketCreate(Z)V'(thread: JVMThread, javaThis: JVMTypes.java_net_PlainSocketImpl, isServer: number): void {
-      // Check to make sure we're in a browser and the websocket libraries are present
+    public static 'socketCreate(Z)V'(thread: JVMThread, javaThis: JVMTypes.java_net_PlainSocketImpl, stream: number): void {
+      // Node TCP is a separate, startup-only capability. Browser WebSockets stay unchanged.
       if (!util.are_in_browser()) {
-        thread.throwNewException('Ljava/io/IOException;', 'WebSockets are disabled');
+        return LoopbackSocket.create(thread, javaThis, stream);
       } else {
         var fd = javaThis['java/net/SocketImpl/fd'];
         // Make the FileDescriptor valid with a dummy fd
@@ -174,6 +175,7 @@ export default function (): any {
     }
 
     public static 'socketConnect(Ljava/net/InetAddress;II)V'(thread: JVMThread, javaThis: JVMTypes.java_net_PlainSocketImpl, address: JVMTypes.java_net_InetAddress, port: number, timeout: number): void {
+      if (!util.are_in_browser()) return LoopbackSocket.of(thread, javaThis)?.connect(thread, address, port, timeout);
       var i: number,
         // The IPv4 case
         holder = address['java/net/InetAddress/holder'],
@@ -249,7 +251,8 @@ export default function (): any {
       thread.throwNewException('Ljava/io/IOException;', 'WebSockets doesn\'t know how to accept');
     }
 
-    public static 'socketAvailable()I'(thread: JVMThread, javaThis: JVMTypes.java_net_PlainSocketImpl): void {
+    public static 'socketAvailable()I'(thread: JVMThread, javaThis: JVMTypes.java_net_PlainSocketImpl): number | void {
+      if (!util.are_in_browser()) return LoopbackSocket.of(thread, javaThis)?.available(thread);
       thread.setStatus(ThreadStatus.ASYNC_WAITING);
       setImmediate(() => {
         thread.asyncReturn(javaThis.$ws.rQlen());
@@ -257,11 +260,13 @@ export default function (): any {
     }
 
     public static 'socketClose0(Z)V'(thread: JVMThread, javaThis: JVMTypes.java_net_PlainSocketImpl, arg0: number): void {
+      if (!util.are_in_browser()) return LoopbackSocket.of(thread, javaThis)?.close();
       // TODO: Something isn't working here
       javaThis.$ws.close();
     }
 
     public static 'socketShutdown(I)V'(thread: JVMThread, javaThis: JVMTypes.java_net_PlainSocketImpl, arg0: number): void {
+      if (!util.are_in_browser()) return LoopbackSocket.of(thread, javaThis)?.shutdown(thread, arg0);
       javaThis.$is_shutdown = true;
     }
 
@@ -270,15 +275,26 @@ export default function (): any {
     }
 
     public static 'socketSetOption0(IZLjava/lang/Object;)V'(thread: JVMThread, javaThis: JVMTypes.java_net_PlainSocketImpl, arg0: number, arg1: number, arg2: JVMTypes.java_lang_Object): void {
+      if (!util.are_in_browser() && arg0 !== 4102) {
+        thread.throwNewException('Ljava/net/SocketException;', 'Unsupported loopback socket option');
+      }
       // NOP
     }
 
     public static 'socketGetOption(ILjava/lang/Object;)I'(thread: JVMThread, javaThis: JVMTypes.java_net_PlainSocketImpl, arg0: number, arg1: JVMTypes.java_lang_Object): number {
+      if (!util.are_in_browser()) {
+        if (arg0 === 4102) return javaThis['java/net/AbstractPlainSocketImpl/timeout'];
+        thread.throwNewException('Ljava/net/SocketException;', 'Unsupported loopback socket option');
+        return;
+      }
       // NOP
       return 0;
     }
 
     public static 'socketSendUrgentData(I)V'(thread: JVMThread, javaThis: JVMTypes.java_net_PlainSocketImpl, data: number): void {
+      if (!util.are_in_browser()) {
+        return thread.throwNewException('Ljava/net/SocketException;', 'Urgent data unavailable');
+      }
       // Urgent data is meant to jump ahead of the
       // outbound stream. We keep no notion of this,
       // so queue up the byte like normal
@@ -289,8 +305,9 @@ export default function (): any {
 
   class java_net_SocketInputStream {
 
-    public static 'socketRead0(Ljava/io/FileDescriptor;[BIII)I'(thread: JVMThread, javaThis: JVMTypes.java_net_SocketInputStream, fd: JVMTypes.java_io_FileDescriptor, b: JVMTypes.JVMArray<number>, offset: number, len: number, timeout: number): void {
+    public static 'socketRead0(Ljava/io/FileDescriptor;[BIII)I'(thread: JVMThread, javaThis: JVMTypes.java_net_SocketInputStream, fd: JVMTypes.java_io_FileDescriptor, b: JVMTypes.JVMArray<number>, offset: number, len: number, timeout: number): number | void {
       var impl = <JVMTypes.java_net_PlainSocketImpl> javaThis['java/net/SocketInputStream/impl'];
+      if (!util.are_in_browser()) return LoopbackSocket.of(thread, impl)?.read(thread, b, offset, len, timeout);
       if (impl.$is_shutdown === true) {
         thread.throwNewException('Ljava/io/IOException;', 'Socket is shutdown.');
       } else {
@@ -313,6 +330,7 @@ export default function (): any {
 
     public static 'socketWrite0(Ljava/io/FileDescriptor;[BII)V'(thread: JVMThread, javaThis: JVMTypes.java_net_SocketOutputStream, fd: JVMTypes.java_io_FileDescriptor, b: JVMTypes.JVMArray<number>, offset: number, len: number): void {
       var impl = <JVMTypes.java_net_PlainSocketImpl> javaThis['java/net/SocketOutputStream/impl'];
+      if (!util.are_in_browser()) return LoopbackSocket.of(thread, impl)?.write(thread, b, offset, len);
       if (impl.$is_shutdown === true) {
         thread.throwNewException('Ljava/io/IOException;', 'Socket is shutdown.');
       } else if (impl.$ws.get_raw_state() !== WebSocket.OPEN) {

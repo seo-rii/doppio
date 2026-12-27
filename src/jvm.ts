@@ -16,6 +16,7 @@ import * as JVMTypes from '../includes/JVMTypes';
 import Parker from './parker';
 import ThreadPool from './threadpool';
 import {stopChildProcesses} from './ProcessHost';
+import {stopLoopbackSockets} from './SocketHost';
 import * as JDKInfo from '../vendor/java_home/jdk.json';
 import global from './global';
 import getGlobalRequire from './global_require';
@@ -641,6 +642,7 @@ class JVM {
     this.exitCode = status;
     this.status = JVMStatus.TERMINATING;
     stopChildProcesses(this);
+    stopLoopbackSockets(this);
     this.threadPool.halt();
   }
 
