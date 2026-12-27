@@ -15,10 +15,11 @@ const lock = fs.readFileSync('ci/java_compatibility_toolchains.lock.json');
 validateToolchains(marker,JSON.parse(lock),hash(lock),[21,25]);
 const revision = ()=>execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
 
-export async function runFileMatrix({prefix,cases,matched,skipped = 0}) {
+export async function runFileMatrix({prefix,cases,matched,skipped = 0,generator}) {
   const folder = fs.mkdtempSync(path.resolve('build/'+prefix+'-'));
   const sources = cases.map(({name})=>path.resolve('ci/library_probes',name+'.java'));
-  const digests = ()=>sources.map(file=>hash(fs.readFileSync(file)));
+  const extra = generator && path.resolve('ci/library_probes',generator+'.java');
+  const digests = ()=>(extra?[...sources,extra]:sources).map(file=>hash(fs.readFileSync(file)));
   const ledger = {commit:revision(), runtime:runtimeSnapshot(root,runner), sources:digests(), rows:[]};
   const save = ()=>fs.writeFileSync(path.join(folder,'results.json'),JSON.stringify(ledger,null,2)+'\n');
   console.log(folder);
@@ -31,6 +32,13 @@ export async function runFileMatrix({prefix,cases,matched,skipped = 0}) {
       fs.mkdirSync(out);
       const eligible = ({since = 21})=>release>=since;
       const inputs = sources.filter((_,i)=>eligible(cases[i]));
+      if (extra) {
+        const body = execFileSync(path.join(home,'bin/java'),['-XX:-UsePerfData',extra],{cwd:out,timeout:60000});
+        const generated = path.join(out,'Adapters.java');
+        fs.writeFileSync(generated,body);
+        (ledger.generated ||= {})[release] = hash(body);
+        inputs.push(generated);
+      }
       execFileSync(path.join(home,'bin/javac'),['--release',String(release),'-proc:none','-g','-d',out,...inputs],
         {cwd:out,timeout:60000});
       for (const {name,expected,nativeOptions = [],unsupported = {}} of cases.filter(eligible)) {

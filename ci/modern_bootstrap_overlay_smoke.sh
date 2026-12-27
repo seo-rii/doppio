@@ -27,8 +27,8 @@ fi
 
 entries_output="$(jar tf "$artifact")"
 mapfile -t entries <<<"$entries_output"
-if [ "${#entries[@]}" -ne 72 ]; then
-  echo "Expected 72 compiler bootstrap classes, found ${#entries[@]}." >&2
+if [ "${#entries[@]}" -ne 80 ]; then
+  echo "Expected 80 compiler bootstrap classes, found ${#entries[@]}." >&2
   exit 1
 fi
 for entry in "${entries[@]}"; do
@@ -52,6 +52,14 @@ for required_entry in \
     'java/lang/invoke/MethodHandles$Lookup.class' \
     'java/lang/invoke/MethodHandles$Lookup$ClassOption.class' \
     java/lang/reflect/Field.class \
+    java/sql/Connection.class \
+    java/sql/DatabaseMetaData.class \
+    java/sql/DriverManager.class \
+    java/sql/Statement.class \
+    javax/sql/CommonDataSource.class \
+    javax/sql/ConnectionPoolDataSource.class \
+    javax/sql/DataSource.class \
+    javax/sql/XADataSource.class \
     java/time/Duration.class \
     java/util/Collections.class \
     java/util/LinkedHashMap.class \

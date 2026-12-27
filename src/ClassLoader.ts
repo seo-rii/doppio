@@ -4142,6 +4142,18 @@ class ClassLocks {
   }
 }
 
+const jdbcFactories: {[type: string]: string} = {
+  'Ljavax/sql/CommonDataSource;': 'java/sql/ShardingKeyBuilder',
+  'Ljavax/sql/DataSource;': 'java/sql/ConnectionBuilder',
+  'Ljavax/sql/ConnectionPoolDataSource;': 'javax/sql/PooledConnectionBuilder',
+  'Ljavax/sql/XADataSource;': 'javax/sql/XAConnectionBuilder'
+};
+
+function hasJdbcDefaults(type: string): boolean {
+  return type === 'Ljava/sql/Connection;' || type === 'Ljava/sql/Statement;' ||
+    type === 'Ljava/sql/DatabaseMetaData;' || type === 'Ljava/sql/DriverManager;' || !!jdbcFactories[type];
+}
+
 /** Expose ordinary Java declarations for lookup, reflection, the interpreter
  * and compiled traces. Only bootstrap definitions receive these additions.
  * The retained guest methods keep their original constant-pool indices. */
@@ -4162,7 +4174,8 @@ function addLibraryOverlays(data: Buffer, typeStr: string): Buffer {
   }
   const table = methodsInfo(data, pool.offset), codeName = utf8('Code');
   const owner = data.readUInt16BE(pool.offset + 2), thread = typeStr === 'Ljava/lang/Thread;';
-  const helper = cls(thread ? 'java/lang/Thread$DoppioBuilders' :
+  const jdbc = hasJdbcDefaults(typeStr);
+  const helper = cls(jdbc ? 'java/sql/DoppioJdbc' : thread ? 'java/lang/Thread$DoppioBuilders' :
     typeStr === 'Ljava/util/Collections;' ? 'java/util/DoppioSequencedCollections' :
     typeStr === 'Ljava/util/ServiceLoader;' ? 'java/util/DoppioLayerServices' :
     typeStr === 'Ljava/util/LinkedList;' ? 'java/util/DoppioLinkedList' :
@@ -4170,9 +4183,9 @@ function addLibraryOverlays(data: Buffer, typeStr: string): Buffer {
       'java/util/DoppioLinkedHash' : 'java/util/concurrent/DoppioPerTaskExecutor');
   let extraInterface = 0, daemonBody: Buffer = null, daemonFrame: Buffer = null;
   function declare(flags: number, name: string, descriptor: string, locals: number,
-      body: Buffer, attributes: Buffer[] = []): void {
+      body: Buffer, attributes: Buffer[] = [], stack = Math.max(1, locals)): void {
     methods.push(Buffer.concat([u2(flags), u2(utf8(name)), u2(utf8(descriptor)), u2(1 + attributes.length),
-      u2(codeName), u4(body.length + 12), u2(Math.max(1, locals)), u2(locals), u4(body.length),
+      u2(codeName), u4(body.length + 12), u2(stack), u2(locals), u4(body.length),
       body, u2(0), u2(0), ...attributes]));
   }
   function factory(name: string, descriptor: string, takesArgument: boolean): void {
@@ -4192,7 +4205,74 @@ function addLibraryOverlays(data: Buffer, typeStr: string): Buffer {
     declare(0x1041, 'reversed', '()Ljava/util/' + result + ';', 1, Buffer.concat([
       Buffer.from([0x2a, 0xb6]), u2(ref(owner, 'reversed', '()Ljava/util/' + target + ';')), Buffer.from([0xb0])]));
   }
-  if (thread) {
+  if (typeStr === 'Ljava/sql/DriverManager;') {
+    // getDrivers filters registrations by the caller's class loader. A call
+    // from a bootstrap helper would silently change that caller. Duplicate
+    // the stock caller-sensitive method, returning the same Vector snapshot
+    // through stream() instead of elements(). All branch targets and frames
+    // are unchanged. Leave getDrivers itself intact.
+    const descriptor = '()Ljava/util/stream/Stream;';
+    for (let i = 0, at = table.countOffset + 2; i < table.count; i++) {
+      const end = skipMember(data, at);
+      if (names[data.readUInt16BE(at + 2)] === 'getDrivers' &&
+          names[data.readUInt16BE(at + 4)] === '()Ljava/util/Enumeration;') {
+        const stream = Buffer.from(data.slice(at, end));
+        stream.writeUInt16BE(utf8('drivers'), 2);
+        stream.writeUInt16BE(utf8(descriptor), 4);
+        let code = false, signature = false;
+        for (let a = 8; a < stream.length; a += 6 + stream.readUInt32BE(a + 2)) {
+          const attr = names[stream.readUInt16BE(a)];
+          if (attr === 'Code') {
+            const tail = a + 14 + stream.readUInt32BE(a + 10) - 5;
+            if (stream[tail] !== 0x2a || stream[tail + 1] !== 0xb6 || stream[tail + 4] !== 0xb0) {
+              throw new Error('Unexpected stock DriverManager.getDrivers return');
+            }
+            stream.writeUInt16BE(ref(cls('java/util/Vector'), 'stream', descriptor), tail + 2);
+            code = true;
+          } else if (attr === 'Signature') {
+            stream.writeUInt16BE(utf8('()Ljava/util/stream/Stream<Ljava/sql/Driver;>;'), a + 6);
+            signature = true;
+          }
+        }
+        if (code && signature) methods.push(stream);
+        break;
+      }
+      at = end;
+    }
+    if (!methods.length) throw new Error('Missing generic DriverManager.getDrivers');
+  } else if (jdbc) {
+    const exceptions = [Buffer.concat([u2(utf8('Exceptions')), u4(4), u2(1), u2(cls('java/sql/SQLException'))])];
+    const unsupported = (name: string, descriptor: string, locals = 1): void => {
+      const error = cls('java/sql/SQLFeatureNotSupportedException');
+      const message = add(Buffer.concat([Buffer.from([8]), u2(utf8(name + ' not implemented'))]));
+      declare(1, name, descriptor, locals, Buffer.concat([
+        Buffer.from([0xbb]), u2(error), Buffer.from([0x59, 0x13]), u2(message),
+        Buffer.from([0xb7]), u2(ref(error, '<init>', '(Ljava/lang/String;)V')), Buffer.from([0xbf])
+      ]), exceptions, 3);
+    };
+    if (typeStr === 'Ljava/sql/Connection;') {
+      const key = 'Ljava/sql/ShardingKey;';
+      for (const name of ['beginRequest', 'endRequest']) declare(1, name, '()V', 1, Buffer.from([0xb1]), exceptions);
+      for (const arity of [1, 2]) {
+        unsupported('setShardingKey', '(' + key.repeat(arity) + ')V', 1 + arity);
+        unsupported('setShardingKeyIfValid', '(' + key.repeat(arity) + 'I)Z', 2 + arity);
+      }
+    } else if (typeStr === 'Ljava/sql/DatabaseMetaData;') {
+      declare(1, 'supportsSharding', '()Z', 1, Buffer.from([0x03, 0xac]), exceptions);
+    } else if (typeStr === 'Ljava/sql/Statement;') {
+      for (const name of ['enquoteLiteral', 'enquoteNCharLiteral', 'enquoteIdentifier', 'isSimpleIdentifier']) {
+        const quote = name === 'enquoteIdentifier', test = name === 'isSimpleIdentifier';
+        const desc = '(Ljava/lang/String;' + (quote ? 'Z' : '') + ')' + (test ? 'Z' : 'Ljava/lang/String;');
+        declare(1, name, desc, quote ? 3 : 2, Buffer.concat([
+          Buffer.from(quote ? [0x2b, 0x1c, 0xb8] : [0x2b, 0xb8]), u2(ref(helper, name, desc)),
+          Buffer.from([test ? 0xac : 0xb0])
+        ]), exceptions);
+      }
+    } else {
+      const builder = jdbcFactories[typeStr];
+      unsupported('create' + builder.slice(builder.lastIndexOf('/') + 1), '()L' + builder + ';');
+    }
+  } else if (thread) {
     factory('ofVirtual', '()Ljava/lang/Thread$Builder$OfVirtual;', false);
     factory('ofPlatform', '()Ljava/lang/Thread$Builder$OfPlatform;', false);
     factory('startVirtualThread', '(Ljava/lang/Runnable;)Ljava/lang/Thread;', true);
@@ -4621,7 +4701,7 @@ export function applyModernBootstrapOverlays(typeStr: string, data: Buffer, unic
   if (typeStr === 'Ljava/lang/Thread;' || typeStr === 'Ljava/util/concurrent/Executors;' ||
       typeStr === 'Ljava/util/Collections;' || typeStr === 'Ljava/util/LinkedList;' ||
       typeStr === 'Ljava/util/LinkedHashMap;' || typeStr === 'Ljava/util/LinkedHashSet;' ||
-      typeStr === 'Ljava/util/concurrent/ExecutorService;') {
+      typeStr === 'Ljava/util/concurrent/ExecutorService;' || hasJdbcDefaults(typeStr)) {
     data = addLibraryOverlays(data, typeStr);
   }
   if (typeStr === 'Ljava/lang/ref/Reference;') {
