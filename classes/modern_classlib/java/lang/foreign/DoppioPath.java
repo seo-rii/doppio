@@ -47,7 +47,7 @@ final class DoppioPath implements MemoryLayout.PathElement {
     }
   }
 
-  static final class Location {
+  public static final class Location {
     final MemoryLayout root;
     final List<Dimension> dimensions = new ArrayList<>();
     MemoryLayout layout;
@@ -72,7 +72,7 @@ final class DoppioPath implements MemoryLayout.PathElement {
         MethodType type = slice
             ? MethodType.methodType(MemorySegment.class, MemorySegment.class, long.class, long[].class)
             : MethodType.methodType(long.class, long.class, long[].class);
-        return MethodHandles.lookup().findVirtual(Location.class, slice ? "slice" : "byteOffset", type)
+        return MethodHandles.publicLookup().findVirtual(Location.class, slice ? "slice" : "byteOffset", type)
             .bindTo(this).asCollector(long[].class, dimensions.size());
       } catch (ReflectiveOperationException error) { throw new AssertionError(error); }
     }
