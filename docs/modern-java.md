@@ -2244,11 +2244,11 @@ expanded.
   forwarding, selected `fromLineSubscriber` forwarding with explicit line
   separators and charset decoding, selected `ofPublisher` bridge delivery, and
   selected `ofLines` line-stream collection.
-- The [loopback tests](host-feasibility.md#f2-transport) compare synchronous
+- The [loopback tests](https://github.com/seo-rii/doppio/blob/70e6456848c21d9d3f96a8e68b0369ba11d3e847/docs/host-feasibility.md#implemented-host-profiles) compare synchronous
   GET and asynchronous binary POST on the native JDK, Node and Chromium.
   Each request and response is limited to 16 MiB. Fetch omits credentials
   and does not follow redirects. Browser CORS rules apply.
-- The [upload subscriber](../classes/modern_classlib/java/net/http/DoppioHttpUpload.java)
+- The [upload subscriber](https://github.com/seo-rii/doppio/blob/70e6456848c21d9d3f96a8e68b0369ba11d3e847/classes/modern_classlib/java/net/http/DoppioHttpUpload.java)
   requests one `ByteBuffer` at a time. A streaming upload waits for the host
   to pull each chunk before requesting the next buffer. Array, stream, file
   and concatenated publishers respect downstream demand. Cancellation stops
@@ -2260,7 +2260,7 @@ expanded.
   it buffers the bounded payload before dispatch. Failed streams are never
   automatically replayed. HTTP/2 upload streaming was tested on Chromium.
   The Java response still reports HTTP/1.1 and exposes no SSL session.
-- A separate Linux Node [TCP grant](host-feasibility.md#f2-transport)
+- A separate Linux Node [TCP grant](https://github.com/seo-rii/doppio/blob/70e6456848c21d9d3f96a8e68b0369ba11d3e847/docs/host-feasibility.md#implemented-host-profiles)
   supports client `java.net.Socket` I/O to one IPv4 loopback port. The
   tested paths include `SO_TIMEOUT`, EOF, shutdown of the output stream,
   close and VM termination. Server sockets, UDP and raw browser TCP remain
