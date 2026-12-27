@@ -43,6 +43,10 @@ public final class DoppioSequencedCollections {
     public void addFirst(E key) { map.putFirst(key, Boolean.TRUE); }
     public void addLast(E key) { map.putLast(key, Boolean.TRUE); }
     public boolean remove(Object key) { return map.remove(key) != null; }
+    // Preserve rejection by a read-only key view even for an empty set.
+    public boolean removeAll(Collection<?> keys) { return map.keySet().removeAll(keys); }
+    public boolean retainAll(Collection<?> keys) { return map.keySet().retainAll(keys); }
+    public boolean removeIf(Predicate<? super E> filter) { return map.keySet().removeIf(filter); }
     public void clear() { map.clear(); }
     public Iterator<E> iterator() { return map.keySet().iterator(); }
     public Spliterator<E> spliterator() {

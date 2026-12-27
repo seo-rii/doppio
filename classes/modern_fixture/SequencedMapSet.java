@@ -77,7 +77,12 @@ public final class SequencedMapSet {
     check(set.size() == 1 && set.getFirst().equals("b"));
     reverse.clear();
     check(set.isEmpty());
-    System.out.println("LINKED|order=live|identity=true|reversed=true|ordered=2|iterator=fail-fast");
+    set.addAll(List.of("a", "b", "c", "d"));
+    check(reverse.removeIf(item -> item.equals("d")));
+    check(set.removeAll(List.of("b")));
+    check(reverse.retainAll(List.of("a")));
+    check(set.toString().equals("[a]"));
+    System.out.println("LINKED|order=live|identity=true|reversed=true|ordered=2|iterator=fail-fast|bulk=3");
   }
 
   private static void policies() {
@@ -92,7 +97,12 @@ public final class SequencedMapSet {
     expect(UnsupportedOperationException.class, () -> fixed.add("x"));
     expect(UnsupportedOperationException.class, fixed::removeFirst);
     expect(UnsupportedOperationException.class, fixed.reversed()::removeLast);
-    System.out.println("POLICY|tree=ordered|positionRejected=2|unmodifiable=3");
+    for (var view : List.of(fixed, fixed.reversed())) {
+      expect(UnsupportedOperationException.class, () -> view.removeIf(item -> true));
+      expect(UnsupportedOperationException.class, () -> view.removeAll(List.of()));
+      expect(UnsupportedOperationException.class, () -> view.retainAll(List.of("x")));
+    }
+    System.out.println("POLICY|tree=ordered|positionRejected=2|unmodifiable=9");
   }
 
   private static byte[] bytes(Object value) throws Exception {

@@ -30,15 +30,15 @@ const drivers = {
   },
   SequencedMapSet: {
     phase:'E1',
-    source:'0888e1613a81718230242fe8554fdb942c5d7d06494b187c0c6229560c0e9ec3',
+    source:'c027d96f91332cde30ce8ec195cb11b22414b20eea974dc15723d00f66c2613e',
     trees:{
-      21:'fcc4f894dddc842709e8976c3692d1b7fff1d0e0cbce6c9713881fe46dcd889e',
-      25:'0f08c532b09263fa7f93d357501f72fb95a1f1f659d614ccb337ef56cb68192c'
+      21:'fc81fdfe6e94554d15d5da14efce1b9f6db06af6017732c5fb6748a7eba39dfb',
+      25:'e566e1ea308b4d11a04b5fafe47ebdb8f9014cd594c882b44f1aa673688de304'
     },
     output:[
       'FACTORY|generic=true|null=rejected|nonempty=unchanged|empty=4|nullKey=true',
-      'LINKED|order=live|identity=true|reversed=true|ordered=2|iterator=fail-fast',
-      'POLICY|tree=ordered|positionRejected=2|unmodifiable=3',
+      'LINKED|order=live|identity=true|reversed=true|ordered=2|iterator=fail-fast|bulk=3',
+      'POLICY|tree=ordered|positionRejected=2|unmodifiable=9',
       'SERIAL|order=restored|independent=true|reverse=rejected'
     ]
   }
