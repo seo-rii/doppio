@@ -83,6 +83,66 @@ public final class ForeignProbe {
     System.out.println("scalar calls: i32 i64 f32 f64 signed-zero mixed narrow void unbound closed");
   }
 
+  static void arrays() {
+    int[] data = {11,22,33,44};
+    MemorySegment s = MemorySegment.ofArray(data);
+    MemorySegment again = MemorySegment.ofArray(data);
+    check(s.heapBase().orElseThrow() == data && !s.isNative());
+    check(s.equals(s.asReadOnly()) && s.hashCode() == s.asSlice(0, 4).hashCode());
+    check(s.maxByteAlignment() == 4 && s.asSlice(2).maxByteAlignment() == 2);
+    check(s.address() == 0 && s.asSlice(4).address() == 4);
+    check(!s.equals(MemorySegment.ofArray(data.clone())));
+    check(s.asOverlappingSlice(MemorySegment.ofArray(data.clone())).isEmpty());
+    check(s.asSlice(4).asOverlappingSlice(again.asSlice(0, 8)).orElseThrow().byteSize() == 4);
+    check(s.asSlice(4, 0).asOverlappingSlice(again).isEmpty());
+    check(s.asSlice(0, JAVA_INT).byteSize() == 4);
+    check(s.asSlice(8, 8, 4).byteSize() == 8);
+    fails(IllegalArgumentException.class, () -> s.asSlice(4, 4, 8));
+    fails(IllegalArgumentException.class, () -> s.asSlice(0, 1, 3));
+    check(s.mismatch(again) == -1 && s.mismatch(again.asSlice(0, 3)) == 3);
+    check(MemorySegment.mismatch(s, 1, 4, again, 1, 4) == -1);
+    check(!s.isMapped());
+    fails(UnsupportedOperationException.class, s::force);
+    data[1] = -22;
+    check(s.getAtIndex(JAVA_INT, 1) == -22);
+    s.asSlice(8).set(JAVA_INT, 0, 333);
+    check(data[2] == 333);
+    MemorySegment.copy(s, JAVA_INT, 0, again, JAVA_INT, 4, 3);
+    check(Arrays.equals(data, new int[]{11,11,-22,333}));
+    check(s.elements(JAVA_INT).mapToInt(v -> v.get(JAVA_INT, 0)).sum() == 333);
+    check(s.spliterator(JAVA_INT).getExactSizeIfKnown() == 4);
+    fails(IllegalArgumentException.class, () -> s.asSlice(1).elements(JAVA_INT));
+    fails(IllegalStateException.class, () -> s.asSlice(0, 3).toArray(JAVA_INT));
+    fails(IllegalArgumentException.class, () -> MemorySegment.copy(s, JAVA_INT, 0, new long[2], 0, 1));
+    fails(IndexOutOfBoundsException.class, () -> MemorySegment.copy(s, JAVA_INT, 0, s, JAVA_INT, 0, Long.MAX_VALUE));
+    fails(IllegalArgumentException.class, () -> MemorySegment.copy(s, JAVA_INT, 0, s, JAVA_LONG, 0, 1));
+    fails(IllegalArgumentException.class, () -> MemorySegment.copy(data, 0, s.asReadOnly(), JAVA_INT, 0, 1));
+    char[] chars = {'a', '한'};
+    short[] shorts = {Short.MIN_VALUE, -123};
+    long[] longs = {0x0123456789abcdefL, Long.MIN_VALUE};
+    double[] doubles = {Double.NEGATIVE_INFINITY, -0.0, 0.125};
+    float[] floats = {-0.0f, 1.625f, Float.MAX_VALUE};
+    check(Arrays.equals(chars, MemorySegment.ofArray(chars).toArray(JAVA_CHAR)));
+    check(Arrays.equals(shorts, MemorySegment.ofArray(shorts).toArray(JAVA_SHORT)));
+    check(Arrays.equals(longs, MemorySegment.ofArray(longs).toArray(JAVA_LONG)));
+    check(Arrays.equals(doubles, MemorySegment.ofArray(doubles).toArray(JAVA_DOUBLE)));
+    check(Arrays.equals(floats, MemorySegment.ofArray(floats).toArray(JAVA_FLOAT)));
+    try (Arena arena = Arena.ofConfined()) {
+      MemorySegment bytes = arena.allocate(32, 8);
+      var reversed = JAVA_LONG.withOrder(ByteOrder.nativeOrder() == ByteOrder.BIG_ENDIAN
+          ? ByteOrder.LITTLE_ENDIAN : ByteOrder.BIG_ENDIAN);
+      MemorySegment.copy(longs, 0, bytes, reversed, 8, 2);
+      check(bytes.get(JAVA_LONG, 8) == Long.reverseBytes(longs[0]));
+      long[] out = new long[3];
+      MemorySegment.copy(bytes, reversed, 8, out, 1, 2);
+      check(Arrays.equals(out, new long[]{0, longs[0], longs[1]}));
+      check(Arrays.equals(bytes.asSlice(8, 16).toArray(reversed), longs));
+      check(s.asOverlappingSlice(bytes).isEmpty());
+      check(s.mismatch(bytes) == 0);
+    }
+    System.out.println("arrays: live heap alignment overlap equality mismatch streams endian copies");
+  }
+
   public static void main(String[] args) throws Throwable {
     MemorySegment expired;
     try (Arena arena = Arena.ofConfined()) {
@@ -163,5 +223,6 @@ public final class ForeignProbe {
     }
     System.out.println("linker: int(int) downcall upcall absent");
     typedCalls(linker);
+    arrays();
   }
 }
