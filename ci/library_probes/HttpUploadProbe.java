@@ -213,6 +213,12 @@ public final class HttpUploadProbe {
 
   public static void main(String[] args) throws Exception {
     HttpUploadProbe probe = new HttpUploadProbe(args[0], args[1]);
+    if (args[1].equals("chromium-h2")) {
+      check(probe.get("/prime").equals("h2"), "prime");
+      probe.upload();
+      System.out.println("h2 streamed");
+      return;
+    }
     probe.demand();
     probe.upload();
     probe.interrupt();
