@@ -1164,8 +1164,13 @@ export class JVMThread implements Thread {
             });
           };
 
-        // Acquire the monitor associated with our JavaObject.
-        if (monitor.enter(this, phase2)) {
+        if (monitor.getOwner() !== null) {
+          // A joiner can still hold this monitor. Preserve the exit continuation
+          // on the stack across BLOCKED so a wakeup never schedules an empty stack.
+          this.stack.push(new InternalStackFrame(phase2));
+          this.setStatus(ThreadStatus.RUNNABLE);
+          monitor.enter(this, () => {});
+        } else if (monitor.enter(this, phase2)) {
           phase2();
         }
       } else {
