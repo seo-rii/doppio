@@ -609,7 +609,7 @@ The matrix above records the implemented release surface; it is not a claim of
 complete API support for any Java release. New runtime surfaces require focused
 native-oracle coverage and, for cross-cutting work, a design note. The existing
 design notes cover `java.lang.invoke`, synthetic modern-method reflection
-overlays, and Kotlin and Scala compiler bring-up. Named modules, native file
+overlays, and Kotlin and Scala compiler bring-up. Additional module layers, native file
 locks, direct I/O, and other accepted platform boundaries must first gain a
 portable implementation and focused fixtures before the support profile can be
 expanded.
@@ -2210,8 +2210,9 @@ expanded.
 
 ## Known HTTP Client Gaps
 
-- `java.net.http` is a minimal Java 11 class-library shim for builder metadata
-  only. The tested surface covers `HttpClient.newBuilder()`, client version,
+- The `java.net.http` shim covers builder metadata and opt-in HTTP exchanges.
+  By default, clients cannot reach a network origin. A host may grant one
+  exact origin at VM startup. The tested builder surface covers `HttpClient.newBuilder()`, client version,
   redirect policy, connect timeout, cookie handler, proxy selector,
   authenticator, and executor optional metadata, default SSL context/parameters
   presence, selected `SSLParameters` defensive copying, `Builder.NO_PROXY`
@@ -2243,9 +2244,12 @@ expanded.
   forwarding, selected `fromLineSubscriber` forwarding with explicit line
   separators and charset decoding, selected `ofPublisher` bridge delivery, and
   selected `ofLines` line-stream collection.
-- Real HTTP/WebSocket I/O, asynchronous transport, SSL/proxy/cookie/auth
-  behavior, complete response body decoding/subscription semantics beyond the
-  tested in-memory byte collectors, exhaustive `Content-Disposition` parsing
+- The loopback fixture exercises synchronous GET, asynchronous binary POST,
+  timeouts and cancellation on Node and Chromium. Browser CORS rules apply.
+  The host disables automatic redirects and uses credential-free Fetch.
+  Uploads are buffered and both payloads have a 16 MiB limit.
+- WebSocket I/O, full SSL/proxy/cookie/auth behavior, response body
+  decoding/subscription semantics beyond the tested collectors, exhaustive `Content-Disposition` parsing
   beyond the tested simple and escaped quoted `filename` values,
   asynchronous/backpressure
   request body streaming beyond the tested eager publishers, exhaustive
@@ -2479,10 +2483,17 @@ expanded.
   `arguments()` calls on the same `Info` object return an optional wrapping the
   same argument array. `Info.toString()` includes the OpenJDK-style
   `user`/`cmd`/`args`/`startTime`/`totalTime` keys for the shim values.
-- Real parent/child process traversal, non-current `onExit`, process
-  destruction, and full host process enumeration are not implemented.
+- Linux Node can launch a single explicitly approved executable with pipes,
+  wait for its exit and destroy a child by its owning Process object.
+  The grant covers every argument. Use only trusted guests and programs.
+  Chromium rejects process creation. System-wide traversal, management of
+  arbitrary PIDs and full host process enumeration remain unsupported.
 
 ## Known JVM Management Gaps
+
+- Platform thread snapshots include live IDs, peak counts and reset,
+  and a cumulative count that survives termination. Virtual threads do
+  not contribute to those counts.
 
 - `java.lang.management.ManagementFactory` now covers selected runtime,
   class-loading, thread, memory, and operating-system metadata through the legacy

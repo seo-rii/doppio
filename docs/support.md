@@ -15,7 +15,7 @@ implemented.
 | Browser | Chromium through Playwright 1.57.0 |
 | Browser filesystem | BrowserFS 1.3.0, with read-only XHR runtime data and InMemory writable mounts |
 | Java runtime surface | Java 8 bootstrap image plus the Java 9–26 classfile and class-library surfaces listed in the compatibility matrix |
-| Module model | Class path and unnamed modules |
+| Module model | Class path, unnamed modules and selected explicit boot-layer modules |
 | Kotlin | Kotlin/JVM compiler 2.4.0 smoke inventory |
 | Scala | Scala compiler 2.13.18 smoke inventory |
 | Groovy | Apache Groovy 4.0.33 focused Doppio compiler and runtime smoke |
@@ -43,10 +43,12 @@ their required gates pass.
 The following are intentional platform boundaries rather than incomplete
 release work:
 
-- Doppio does not model named-module exports, opens, readability edges, or
-  strong encapsulation. Reflection and method-handle access are supported only
-  for the documented class-path/unnamed-module shapes. Java 25 module-import
-  source lowering does not expand this runtime module model.
+- Explicit application modules in one boot layer support selected readability,
+  qualified exports and opens, reflection, Lookup and service binding. See the
+  [module tests](https://github.com/seo-rii/doppio/blob/modern/docs/host-feasibility.md#implemented-host-profiles).
+  Automatic modules, child layers, runtime graph changes and complete JDK
+  encapsulation are outside this profile. Java 25 module-import lowering is
+  a separate compiler capability.
 - BrowserFS is a single-user filesystem. Doppio evaluates its stored owner
   permission bits, but does not model multiple users or groups.
 - BrowserFS 1.3 cannot provide Linux-compatible read handles for directories,
