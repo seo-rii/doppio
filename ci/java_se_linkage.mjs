@@ -59,7 +59,7 @@ export function readClass(bytes, name) {
   };
 }
 
-async function bootstrap() {
+async function bootstrap(feature) {
   const require = createRequire(import.meta.url);
   const JVM = require(path.join(runtime,'src/jvm.js')).default;
   const {applyModernBootstrapOverlays} = require(path.join(runtime,'src/ClassLoader.js'));
@@ -75,7 +75,7 @@ async function bootstrap() {
       const state = item.hasClass(name);
       if (state === TriState.FALSE) continue;
       const data = await new Promise(resolve => item.loadClass(name, (error, bytes) => resolve(error ? null : bytes)));
-      if (data) return readClass(Buffer.from(applyModernBootstrapOverlays('L' + name + ';', data)), name);
+      if (data) return readClass(Buffer.from(applyModernBootstrapOverlays('L' + name + ';', data, feature)), name);
       assert.notEqual(state, TriState.TRUE, 'Unreadable indexed entry ' + name);
     }
     return null;
@@ -245,11 +245,11 @@ async function check() {
   const report = {schemaVersion:1, commit:revision(), runtime:snapshot(), completeJavaSe:false,
     scope:'Exported Java SE type and member declarations in the transformed release CLI bootstrap image',
     behavioralVerification:false, editions:[]};
-  const image = await bootstrap();
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(),'doppio-linkage-'));
   fs.mkdirSync(work,{recursive:true});
   try {
     for (const feature of [21,25]) {
+      const image = await bootstrap(feature);
       const tc = marker.toolchains.find(t=>t.feature===feature);
       const ref = baseline.toolchains.find(t=>t.feature===feature);
       const {source, descriptors} = nativeViews(tc, ref, tmp);

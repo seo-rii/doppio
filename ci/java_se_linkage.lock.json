@@ -1,0 +1,72 @@
+[
+  {
+    "edition": 21,
+    "rows": 168181,
+    "totals": {
+      "types": {
+        "shape-present": 3833,
+        "added-final": 5,
+        "missing-type": 173,
+        "static": 5,
+        "added-abstract": 1
+      },
+      "declared": {
+        "shape-present": 44340,
+        "descriptor-mismatch": 169,
+        "missing-member": 570,
+        "missing-type": 1046,
+        "removed-final": 46,
+        "visibility": 10,
+        "added-abstract": 10,
+        "added-final": 1
+      },
+      "inherited": {
+        "shape-present": 114652,
+        "missing-type": 2454,
+        "missing-member": 490,
+        "descriptor-mismatch": 348,
+        "added-final": 11,
+        "visibility": 13,
+        "added-abstract": 4
+      }
+    },
+    "censusSha256": "f2f0912e0cb76f5a365f6f3310d8ecad4143546c82ab735cb5d410b7c11eec17",
+    "descriptorsSha256": "f92137eef94217c77d2231be056c46cfccee32020d0f9aae7c20ac885bff3cf5",
+    "gapsSha256": "bb1d04cc549d864c766bb0d2d0c53386f93e562149192437f0018830161425cb"
+  },
+  {
+    "edition": 25,
+    "rows": 174887,
+    "totals": {
+      "types": {
+        "shape-present": 4086,
+        "added-final": 2,
+        "missing-type": 190,
+        "static": 5,
+        "added-abstract": 1
+      },
+      "declared": {
+        "shape-present": 46251,
+        "descriptor-mismatch": 178,
+        "missing-member": 652,
+        "missing-type": 1173,
+        "removed-final": 46,
+        "visibility": 10,
+        "added-abstract": 17,
+        "added-final": 1
+      },
+      "inherited": {
+        "shape-present": 118682,
+        "missing-type": 2660,
+        "missing-member": 561,
+        "descriptor-mismatch": 344,
+        "added-final": 11,
+        "visibility": 13,
+        "added-abstract": 4
+      }
+    },
+    "censusSha256": "0dda61dc4596c17bdff4ceaa7e7a9d26ba8b162df8776c6b022cf019ea1786c4",
+    "descriptorsSha256": "cc046cf88e38055bf358d4907ab2cae2af878749a6db5bbcbcef3e5974019801",
+    "gapsSha256": "cd19500dc643ee62b48ebbd12ed2e4ce41fbd379f3f22d91ecc25c82844aa49e"
+  }
+]

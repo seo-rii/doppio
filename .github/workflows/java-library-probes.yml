@@ -58,6 +58,38 @@ jobs:
         timeout-minutes: 25
         run: node ci/prepare_java_compatibility_toolchains.mjs
 
+      - name: Resolve exported SE 21 and 25 descriptors against the release image
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node --test ci/java_se_linkage_test.mjs
+          node --no-deprecation --max-old-space-size=4608 ci/java_se_linkage.mjs
+          test -s build/java-se-linkage/results.json
+          test -s build/java-se-linkage/jdk21.jsonl.gz
+          test -s build/java-se-linkage/jdk25.jsonl.gz
+
+      - name: Check Unicode subsets, text, and exact arithmetic
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 30
+        run: |
+          node ci/unicode_subsets.mjs
+          node ci/java_core_library_test.mjs
+          test -s build/java-core-library-results.json
+
+      - name: Check mapped file visibility and directory handles
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node ci/file_coherence.mjs
+          test -s build/file-coherence-*/results.json
+
+      - name: Check reader, path, and stream behavior
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node ci/io_path_contracts.mjs
+          test -s build/io-path-*/results.json
+
       # Reuse one runtime and retain independent failures without hiding them.
       - name: Check weak reference registration and mapping ownership
         if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
@@ -198,6 +230,12 @@ jobs:
         with:
           name: java-library-probes-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
+            build/java-se-linkage/results.json
+            build/java-se-linkage/jdk21.jsonl.gz
+            build/java-se-linkage/jdk25.jsonl.gz
+            build/java-core-library-results.json
+            build/file-coherence-*/results.json
+            build/io-path-*/results.json
             build/java-reference-collection-results.json
             build/java-soft-reference-results.json
             build/java-library-extensions-results.json
