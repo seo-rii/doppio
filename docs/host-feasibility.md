@@ -3,7 +3,8 @@
 The local `capabilities.json` probe at `b9f9bec67c4d8422fbe1d0468c7f3b777de85d43`
 recorded exposed bindings on Node 24.21.0 and Chromium 143.0.7499.4.
 It exercised no file access, network connection, process launch or foreign
-call. The following work remains open.
+call. The historical observations below precede the
+[implemented host profiles](#implemented-host-profiles).
 
 ## F1 Files and channels
 
@@ -37,7 +38,8 @@ Node exposes socket and UDP bindings. The Chromium page exposes WebSocket
 and WebTransport but no TCP or UDP socket constructors. The
 [legacy socket bridge](../src/natives/java_net.ts) rejects bind, listen and
 accept. [HttpClient](../classes/modern_classlib/java/net/http/HttpClient.java)
-rejects sends and WebSocket connection attempts. Test controlled loopback
+requires a host grant for sends. WebSocket connection attempts remain
+unsupported. Test controlled loopback
 servers, streaming demand, redirects, TLS failures, timeouts, cancellation
 and late completion. Keep browser origin policy visible in the results.
 
@@ -46,8 +48,8 @@ and late completion. Keep browser origin policy visible in the results.
 Node exposes spawn, while this page has no Node process binding.
 [ProcessHandle](../classes/modern_classlib/java/lang/ProcessHandle.java)
 covers selected current and parent metadata. The
-[UNIXProcess bridge](../src/natives/java_lang.ts) rejects launch and lacks
-wait and destroy. Separate actual child exit, stream closure and cancellation
+[UNIXProcess bridge](../src/natives/java_lang.ts) originally rejected
+launch and lacked wait and destroy. Separate actual child exit, stream closure and cancellation
 from [management counters](../src/natives/sun_management.ts), some of which
 are synthetic or unavailable.
 
@@ -55,9 +57,8 @@ are synthetic or unavailable.
 
 Both hosts expose WebAssembly. Neither exposed a global FFI binding, and
 the [native library bridge](../src/natives/java_lang.ts) rejects dynamic
-loading and symbol lookup. Start with bounded segments, layouts, alignment,
-byte order, thread confinement and invalidation after arena close. Test a
-fixed WebAssembly import and export as a separate ABI experiment. General
+loading and symbol lookup. The fixed WebAssembly experiment below tests
+an import and an export on the two hosts. General
 native linkage, callbacks and address lifetime still need a host-specific
 implementation and independent evidence.
 
@@ -65,11 +66,9 @@ implementation and independent evidence.
 
 [Class metadata](../src/ClassData.ts) recognizes module descriptors.
 [Loader caching](../src/util.ts) supplies unnamed modules, while
-[Module](../classes/modern_classlib/java/lang/Module.java) returns null
-descriptors and layers and grants every read, export and open query.
-First resolve genuine named-module inputs into layers, package owners,
-loader identities and service providers. Then extend
-[access checks](../src/ClassAccess.ts) with readability and qualified
+[Module](../classes/modern_classlib/java/lang/Module.java) now distinguishes
+the explicit application modules described below. The
+[access checks](../src/ClassAccess.ts) use readability and qualified
 exports. Exercise deep reflection and Lookup separately with allowed and
 denied callers, including same-name classes in distinct loaders.
 
@@ -92,3 +91,64 @@ prepared repository. The script records each command, exit code, output
 and the before and after hashes in the supplied empty directory. Its own
 exit status reports collection of the evidence. Inspect the individual
 exit files for the compiler, native, module and classpath verdicts.
+
+## Implemented host profiles
+
+The [library and host workflow](../.github/workflows/java-library-probes.yml)
+prepares the release CLI, web build, Chromium and locked JDKs before
+running the following comparisons. Results are per implementation. The
+four historical F1 failures and the earlier module failures above still
+describe the old runtime.
+
+| Scope | Command | Independently observed outcomes |
+| --- | --- | --- |
+| F1 | `node ci/library_probes.mjs F1` | 30 of 30 matched, including both link groups |
+| F2 | `node ci/http_exchange.mjs` | Six loopback comparisons passed |
+| F3 | `node ci/java_process_lifecycle_test.mjs` | 24 checks, including expected denials and platform-thread statistics |
+| F4 | `node ci/foreign_memory.mjs` | Three Java 25 runs matched for memory and unary calls |
+| G1 and G2 | `node ci/module_layer_browser.mjs` | 18 launches matched for exploded modules and modular JARs |
+
+**F1.** The [BrowserFS adapter](../build-shims/browserfs-links.cjs)
+implements hard links within an InMemory filesystem and follows symlinks
+with a traversal limit. Other backends retain their own restrictions.
+Use `node --test ci/browserfs_links_test.cjs` for broken links, cycles,
+replacement and unlinking. The secure-operation and mapping limits above
+still apply.
+
+**F2.** HTTP requests require a VM startup grant such as
+`-Ddoppio.http.origin=http://127.0.0.1:8080`. Grant only the exact origin
+the guest should reach. The bridge uses Fetch without credentials,
+checks the origin again at dispatch and does not follow redirects.
+The [driver](../ci/library_probes/HttpExchangeProbe.java) compares a UTF-8
+GET, header propagation, binary POST, timeout and future cancellation.
+Chromium enforces CORS. The host bounds buffered responses at 16 MiB.
+The response facade reports HTTP/1.1 and exposes no SSL session. Full
+streaming, protocol negotiation, WebSockets and raw TCP/UDP remain open.
+
+**F3.** Child launch is disabled by default. On Linux Node with
+`process.getBuiltinModule`, `DOPPIO_TRUSTED_PROCESS` can authorize one
+absolute executable path for a trusted workload. This grants **every
+argument** supported by that executable, with the Node user's privileges.
+Avoid granting a shell, interpreter or guest-writable path. Children use
+pipes, an empty environment and no shell. Chromium rejects launches.
+The [management implementation](../src/natives/sun_management.ts) tracks
+platform thread IDs, live, peak and cumulative counts. Detailed thread
+information, CPU accounting, deadlock detection and JMX remain open.
+
+**F4.** Java 25 uses [arenas](../classes/modern_classlib/java/lang/foreign/Arena.java)
+and segments backed by the VM heap or a byte array. Tests include scalar
+and sequence layouts, byte order, overlap, bounds, alignment, read-only
+access, cross-thread ownership and invalidation at close. The only tested
+foreign signature is native-order `int(int)`. The guest resolves `abs`
+to a fixed WebAssembly export. An arena-scoped callback goes through a
+WebAssembly import and resumes the Java method handle on the guest thread.
+Native comparison uses the locked Linux JDK 25. Arbitrary addresses,
+dynamic libraries, C aggregates and general platform ABIs are unsupported.
+
+**G1 and G2.** Launch explicit modules with
+`--module-path mods -m app.module/app.Main`. The boot layer resolves
+dependencies, package ownership, transitive reads, services and qualified
+exports and opens. Run `node --test ci/module_layer_test.cjs` for the
+negative compiler, classpath and runtime controls. Automatic modules,
+child layers, dynamic changes to access, complete descriptors and a full
+JDK module image remain outside this implementation.

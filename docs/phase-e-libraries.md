@@ -124,3 +124,24 @@ runtime as a whole, then verify the category, case, identifier and
 directionality operations that consume it. A caller's class-file major
 version alone does not identify the active runtime. Broader locale data,
 cross-version serialization and provider behavior remain open.
+
+### Release-specific Character data
+
+The [guest lookup](../src/UnicodeProperties.ts) uses a single VM-wide
+profile. Java 25 is the default. Launch the Java 21 profile with
+`-Ddoppio.unicode.release=21`. The browser runner selects the same profile
+before starting the VM. Neither the calling class's file version nor a
+later change to a Java system property selects another profile.
+
+The [generator](../ci/unicode_tables.mjs) runs the same Java snapshot
+program on each locked JDK. After preparing both toolchains, use
+`node ci/unicode_tables.mjs --write` to regenerate the compressed tables.
+Rebuild the release CLI, then run `node ci/unicode_tables.mjs` to compare
+the built implementation with fresh native snapshots. It checks category
+at every code point and checks directionality, simple case mappings,
+numeric values, digits and 17 predicates at range boundaries.
+
+All 48 E3 diagnostic cells matched after this change, including the four
+previously failing cells. The two native baselines above remain distinct.
+This test does not cover contextual string casing, normalization or all
+locale data.

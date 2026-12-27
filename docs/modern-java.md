@@ -2910,3 +2910,14 @@ host gates, retained323 and compiler consumers were not rerun in this turn.
 C7d, unselected attributes/debug/mapper families, wider CFG/frame families and full
 Phase C/LIB-007/JVM/API/source-unit, module, memory-order/concurrency and GC
 contracts remain open; all broader flags stay false.
+
+## Release-specific data and host capabilities
+
+Character data defaults to Java 25. Use `-Ddoppio.unicode.release=21` to
+run the Java 21 profile. The Linux and Chromium comparisons also cover
+InMemory links, opt-in HTTP, process restrictions, scoped memory, a
+fixed WebAssembly callback and explicit boot-layer modules. See the
+[host profiles and permissions](https://github.com/seo-rii/doppio/blob/modern/docs/host-feasibility.md#implemented-host-profiles)
+before enabling network or child-process access. The
+[execution plan](https://github.com/seo-rii/doppio/blob/modern/docs/remaining-compatibility.md)
+tracks the remaining contracts by host.
