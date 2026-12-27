@@ -3,7 +3,7 @@ import {ClassData, ReferenceClassData} from './ClassData';
 import {ThreadStatus} from './enums';
 import * as util from './util';
 import * as JVMTypes from '../includes/JVMTypes';
-import {moduleGraph, RuntimeModule, ModuleTarget} from './ModuleGraph';
+import {moduleGraph, ModuleGraph, RuntimeModule, ModuleTarget} from './ModuleGraph';
 import {moduleCaller} from './ModuleAccess';
 import {loadServices} from './ModuleServices';
 export {providerMethods} from './ModuleServices';
@@ -47,7 +47,8 @@ export function moduleClass(thread: JVMThread, module: Obj, name: JString): Obj 
   const layer = moduleGraph(thread.getBsCl()), info = layer && layer.byMirror(module);
   const binary = name.toString(), descriptor = util.int_classname(binary);
   if (!binary || /[\[\/;]/.test(binary) || !util.verify_int_classname(descriptor) ||
-      info && info !== layer.base && !info.classes.has(binary)) return null;
+      info && info !== layer.base && (info.layer ?
+        !info.packages.has(binary.substring(0, binary.lastIndexOf('.'))) : !info.classes.has(binary))) return null;
   const loader = info ? info.loader : util.getLoader(thread, (<any> module)['java/lang/Module/loader']);
   thread.runWithExceptionBoundary<ClassData>(done => {
     loader.loadClass(thread, descriptor, cls => { if (cls) done(cls); }, true);
@@ -83,6 +84,19 @@ function authority(thread: JVMThread, self: Obj, delegate?: string): RuntimeModu
 }
 
 export const moduleMethods = {
+  'enableNativeAccess()V': (thread: JVMThread, self: Obj) => {
+    const graph = moduleGraph(thread.getBsCl()), caller = moduleCaller(thread, 'Ljava/lang/ModuleLayer$Controller;');
+    const source = graph && caller && graph.owner(caller);
+    if (source && (source === graph.base || source.mirror && (<any> source.mirror)['java/lang/Module/nativeAccess'])) {
+      (<any> self)['java/lang/Module/nativeAccess'] = 1;
+    } else {
+      thread.throwNewException('Ljava/lang/IllegalCallerException;', 'Native access is not enabled for caller');
+    }
+  },
+  'resourceVisible(Ljava/lang/String;)Z': (thread: JVMThread, self: Obj, pkg: JString) => {
+    const graph = moduleGraph(thread.getBsCl()), caller = moduleCaller(thread, 'Ljava/lang/Module;');
+    return graph.byMirror(self).permits(pkg.toString(), caller ? graph.owner(caller) || caller.getLoader() : null, true);
+  },
   'reads(Ljava/lang/Module;)Z': (thread: JVMThread, self: Obj, other: Obj) => {
     return moduleGraph(thread.getBsCl()).byMirror(self).canRead(targetModule(thread, other));
   },
@@ -136,13 +150,76 @@ export const moduleMethods = {
   }
 };
 
+function ensureGraph(thread: JVMThread): ModuleGraph {
+  let graph = moduleGraph(thread.getBsCl());
+  if (!graph) {
+    graph = new ModuleGraph(thread.getJVM().getSystemClassLoader());
+    graph.install();
+  }
+  return graph;
+}
+
 export const layerMethods = {
+  'configuration0([Ljava/lang/Module;)Ljava/lang/module/Configuration;':
+      (thread: JVMThread, modules: JVMTypes.JVMArray<Obj>) => {
+    const bootstrap = thread.getBsCl(), graph = ensureGraph(thread);
+    const paths = util.newArrayFromData(thread, bootstrap, '[Ljava/lang/String;', modules.array.map(module => {
+      const source = graph.byMirror(module).source;
+      return source && util.initString(bootstrap, source.getPath());
+    }));
+    thread.setStatus(ThreadStatus.ASYNC_WAITING);
+    bootstrap.initializeClass(thread, 'Ljava/lang/module/Configuration;', (cls: Reference) => {
+      if (!cls) return;
+      const signature = 'runtime([Ljava/lang/Module;[Ljava/lang/String;)Ljava/lang/module/Configuration;';
+      (<any> cls.getConstructor(thread))[signature](thread, [modules, paths],
+        (error: JVMTypes.java_lang_Throwable, value: Obj) => {
+          if (error) thread.throwException(error);
+          else thread.asyncReturn(value);
+        });
+    });
+  },
+  'register(Ljava/lang/ModuleLayer;[Ljava/lang/Module;)Z':
+      (thread: JVMThread, layer: Obj, modules: JVMTypes.JVMArray<Obj>) => {
+    const bindings = modules.array.map((module: any) => {
+      const loader = util.getLoader(thread, module['java/lang/Module/loader']);
+      const binding = new RuntimeModule(module['java/lang/Module/name'].toString(), null, loader);
+      binding.layer = layer;
+      binding.mirror = module;
+      binding.open = !!module['java/lang/Module/openModule'];
+      binding.automatic = !!module['java/lang/Module/automatic'];
+      module['java/lang/Module/packages'].array.forEach((pkg: JString) => binding.packages.add(pkg.toString()));
+      return binding;
+    });
+    for (const mod of bindings) {
+      const loader = mod.loader.getLoaderObject();
+      if (!loader || util.getClassLoaderDefinedPackageEntries(loader).some(pkg => mod.packages.has(pkg.name))) return false;
+    }
+    return ensureGraph(thread).register(layer, bindings);
+  },
+  'readEdge(Ljava/lang/Module;Ljava/lang/Module;Z)V':
+      (thread: JVMThread, self: Obj, target: Obj, added: number) => {
+    const owner = moduleGraph(thread.getBsCl()).byMirror(self);
+    if (added) owner.extraReads.add(targetModule(thread, target));
+    else owner.reads.add(moduleGraph(thread.getBsCl()).byMirror(target));
+  },
+  'expose(Ljava/lang/Module;Ljava/lang/String;Ljava/lang/Module;Z)V':
+      (thread: JVMThread, self: Obj, pkg: JString, target: Obj, deep: number) => {
+    const owner = moduleGraph(thread.getBsCl()).byMirror(self);
+    if (target) owner.grant(pkg.toString(), targetModule(thread, target), !!deep);
+    else (deep ? owner.opens : owner.exports).set(pkg.toString(), new Set());
+  },
+  'services(Ljava/lang/Module;Ljava/lang/String;[Ljava/lang/String;)V':
+      (thread: JVMThread, self: Obj, service: JString, providers: JVMTypes.JVMArray<JString>) => {
+    const owner = moduleGraph(thread.getBsCl()).byMirror(self);
+    if (providers) owner.providers.set(service.toString(), providers.array.map(name => name.toString()));
+    else owner.uses.add(service.toString());
+  },
   'namedModules()[Ljava/lang/Module;': (thread: JVMThread) => {
-    const bootstrap = thread.getBsCl(), graph = moduleGraph(bootstrap);
+    const bootstrap = thread.getBsCl(), graph = ensureGraph(thread);
     thread.setStatus(ThreadStatus.ASYNC_WAITING);
     bootstrap.initializeClass(thread, 'Ljava/lang/Module;', (type: Reference) => {
       if (!type) return;
-      const values = graph ? Array.from(graph.modules.values()).map(info => mirror(thread, type, info)) : [];
+      const values = Array.from(graph.modules.values()).map(info => mirror(thread, type, info));
       thread.asyncReturn(util.newArrayFromData(thread, bootstrap, '[Ljava/lang/Module;', values));
     });
   }
@@ -155,6 +232,6 @@ export const serviceMethods = {
       thread.throwNewException('Ljava/lang/NullPointerException;', '');
       return;
     }
-    loadServices(thread, moduleCaller(thread), service);
+    loadServices(thread, moduleCaller(thread), service, undefined, layer);
   }
 };

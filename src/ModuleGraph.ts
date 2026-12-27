@@ -18,6 +18,7 @@ export class RuntimeModule {
   public opens = new Map<string, Set<string>>();
   public uses = new Set<string>();
   public providers = new Map<string, string[]>();
+  public layer: JVMTypes.java_lang_Object = null;
   public mirror: JVMTypes.java_lang_Object = null;
   public descriptorBytes: Buffer = null;
   public mainClass: string = null;
@@ -37,7 +38,8 @@ export class RuntimeModule {
   }
 
   public canRead(target: ModuleTarget): boolean {
-    return this.automatic || (target instanceof RuntimeModule && this.reads.has(target)) || this.extraReads.has(target);
+    return this.extraReads.has(target) ||
+      (target instanceof RuntimeModule ? this.reads.has(target) : this.automatic);
   }
 
   public canUse(service: ClassData): boolean {
@@ -54,7 +56,7 @@ export class RuntimeModule {
     if (!this.packages.has(pkg)) return false;
     if (this === target || this.open || this.automatic) return true;
     const matches = (targets: Set<string>, added: WeakSet<ModuleTarget>) =>
-      (targets !== undefined && (!targets.size || target instanceof RuntimeModule && targets.has(target.name))) ||
+      (targets !== undefined && (!targets.size || target instanceof RuntimeModule && !target.layer && targets.has(target.name))) ||
       (target !== null && added !== undefined && added.has(target));
     return matches(this.opens.get(pkg), this.extraOpens.get(pkg)) ||
       (!deep && matches(this.exports.get(pkg), this.extraExports.get(pkg)));
@@ -68,6 +70,12 @@ export class ModuleGraph {
   public owners = new Map<string, RuntimeModule>();
   public base: RuntimeModule;
 
+  // Keep child layers and their loaders collectible. Neither a package
+  // name nor a module name identifies a module outside its own layer.
+  private children = new WeakMap<ClassLoader, RuntimeModule[]>();
+  private mirrors = new WeakMap<JVMTypes.java_lang_Object, RuntimeModule>();
+  private definitions = new WeakMap<JVMTypes.java_lang_Object, RuntimeModule[]>();
+
   constructor(public loader: ClassLoader) {
     this.base = new RuntimeModule('java.base', null, loader.bootstrap);
     this.modules.set(this.base.name, this.base);
@@ -76,6 +84,48 @@ export class ModuleGraph {
   public install(): void {
     layers.set(this.loader.bootstrap, this);
     layers.set(this.loader, this);
+  }
+
+  public register(layer: JVMTypes.java_lang_Object, modules: RuntimeModule[]): boolean {
+    const loaders = new Map<ClassLoader, RuntimeModule[]>();
+    for (const mod of modules) {
+      const loader = mod.loader;
+      if (loader === this.loader.bootstrap) return false;
+      if (!loaders.has(loader)) loaders.set(loader, (this.children.get(loader) || []).slice());
+      const existing = loaders.get(loader);
+      if (loader === this.loader && this.modules.has(mod.name) || existing.some(other => other.name === mod.name)) {
+        return false;
+      }
+      for (const pkg of Array.from(mod.packages)) {
+        if (loader === this.loader && this.owners.has(pkg) || existing.some(other => other.packages.has(pkg))) {
+          return false;
+        }
+      }
+      existing.push(mod);
+    }
+    // Publish only after validating every assignment.
+    loaders.forEach((items, loader) => this.children.set(loader, items));
+    modules.forEach(mod => this.mirrors.set(mod.mirror, mod));
+    this.definitions.set(layer, modules);
+    return true;
+  }
+
+  public forLayer(layer: JVMTypes.java_lang_Object): RuntimeModule[] {
+    const result: RuntimeModule[] = [], visited = new Set<JVMTypes.java_lang_Object>();
+    const visit = (node: any) => {
+      if (visited.has(node)) return;
+      visited.add(node);
+      if (node['java/lang/ModuleLayer/bootstrap']) this.modules.forEach(mod => result.push(mod));
+      else result.push(...(this.definitions.get(node) || []));
+      node['java/lang/ModuleLayer/ancestors'].array.forEach(visit);
+    };
+    visit(layer);
+    return result;
+  }
+
+  public forLoader(loader: ClassLoader): RuntimeModule[] {
+    const result = this.children.get(loader) || [];
+    return loader === this.loader ? result.concat(Array.from(this.modules.values())) : result;
   }
 
   public owner(cls: ClassData): RuntimeModule {
@@ -92,10 +142,14 @@ export class ModuleGraph {
       }
       return this.base;
     }
-    return loader === this.loader ? this.owners.get(cls.getPackageName()) || null : null;
+    const pkg = cls.getPackageName();
+    const modules = this.children.get(loader);
+    if (modules) for (const mod of modules) if (mod.packages.has(pkg)) return mod;
+    return loader === this.loader ? this.owners.get(pkg) || null : null;
   }
 
   public byMirror(mirror: JVMTypes.java_lang_Object): RuntimeModule {
+    if (this.mirrors.has(mirror)) return this.mirrors.get(mirror);
     for (const mod of Array.from(this.modules.values())) if (mod.mirror !== null && mod.mirror === mirror) return mod;
     return null;
   }

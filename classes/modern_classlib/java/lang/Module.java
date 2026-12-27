@@ -1,9 +1,13 @@
 package java.lang;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.annotation.Annotation;
 import java.lang.module.ModuleDescriptor;
+import java.lang.module.ModuleReader;
+import java.nio.ByteBuffer;
+import java.util.Optional;
 import java.lang.reflect.AnnotatedElement;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -14,6 +18,13 @@ public final class Module implements AnnotatedElement {
   private String name;
   private ClassLoader loader;
   private String[] packages = new String[0];
+  private ModuleLayer layer;
+  private ModuleDescriptor declaration;
+  private boolean openModule, automatic;
+  private volatile boolean nativeAccess;
+
+  private native boolean resourceVisible(String pkg);
+  native void enableNativeAccess();
 
   private native boolean permits(String pkg, Module target, boolean deep);
   private native boolean reads(Module target);
@@ -24,6 +35,20 @@ public final class Module implements AnnotatedElement {
   private native ModuleDescriptor descriptor();
 
   Module() {
+  }
+
+  Module(ModuleLayer layer, ModuleDescriptor descriptor, ClassLoader loader) {
+    this.layer = layer;
+    this.loader = loader;
+    this.declaration = descriptor;
+    this.name = descriptor.name();
+    this.openModule = descriptor.isOpen();
+    this.automatic = descriptor.isAutomatic();
+    this.packages = descriptor.packages().toArray(new String[0]);
+  }
+
+  public boolean isNativeAccessEnabled() {
+    return nativeAccess || "java.base".equals(name);
   }
 
   public boolean isNamed() {
@@ -39,10 +64,12 @@ public final class Module implements AnnotatedElement {
   }
 
   public ModuleDescriptor getDescriptor() {
+    if (declaration != null) return declaration;
     return isNamed() ? descriptor() : null;
   }
 
   public ModuleLayer getLayer() {
+    if (layer != null) return layer;
     return isNamed() ? ModuleLayer.boot() : null;
   }
 
@@ -126,6 +153,26 @@ public final class Module implements AnnotatedElement {
 
   public InputStream getResourceAsStream(String name) throws IOException {
     Objects.requireNonNull(name);
+    if (name.startsWith("/")) name = name.substring(1);
+    if (isNamed() && loader != null) {
+      int slash = name.lastIndexOf('/');
+      if (slash > 0 && !name.endsWith(".class")) {
+        String pkg = name.substring(0, slash).replace('/', '.');
+        if (getPackages().contains(pkg) && !resourceVisible(pkg)) return null;
+      }
+      try (ModuleReader reader = getLayer().configuration().findModule(this.name).get().reference().open()) {
+        Optional<ByteBuffer> bytes = reader.read(name);
+        if (!bytes.isPresent()) return null;
+        ByteBuffer buffer = bytes.get();
+        try {
+          byte[] data = new byte[buffer.remaining()];
+          buffer.get(data);
+          return new ByteArrayInputStream(data);
+        } finally {
+          reader.release(buffer);
+        }
+      }
+    }
     ClassLoader classLoader = loader;
     return classLoader == null ? ClassLoader.getSystemResourceAsStream(name) : classLoader.getResourceAsStream(name);
   }

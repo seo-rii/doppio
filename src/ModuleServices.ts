@@ -22,18 +22,10 @@ interface ProviderList {
 const serviceProviders = new WeakMap<Obj, ProviderList>();
 const layerServices = new WeakMap<Obj, Obj>();
 
-function visibleTo(loader: Loader, owner: RuntimeModule): boolean {
-  // ClassLoader-based discovery visits the specified loader and its
-  // ancestors. A disconnected loader must not see system providers.
-  const target = owner.loader.getLoaderObject();
-  while (loader && loader !== target) loader = loader['java/lang/ClassLoader/parent'];
-  return loader === target;
-}
-
 /** The layer overload has no class-path tail. The loader overloads use
  * the supplied loader (system for null), including a thread context loader. */
 export function loadServices(thread: JVMThread, caller: ClassData, service: JVMTypes.java_lang_Class,
-                             requested?: Loader): void {
+                             requested?: Loader, layer?: Obj): void {
   if (!service) {
     thread.throwNewException('Ljava/lang/NullPointerException;', '');
     return;
@@ -50,8 +42,19 @@ export function loadServices(thread: JVMThread, caller: ClassData, service: JVMT
   }
   const path = requested === undefined ? null : requested || thread.getJVM().getSystemClassLoader().getLoaderObject();
   const list: ProviderList = {service: type, entries: []};
-  if (graph) graph.modules.forEach(owner => {
-    if (path && !visibleTo(path, owner)) return;
+  const candidates = new Set<RuntimeModule>();
+  if (graph && layer) graph.forLayer(layer).forEach(owner => candidates.add(owner));
+  if (graph && path) {
+    // A layer may have a different loader for each module. Providers in
+    // that layer are visible to its loaders, not to their ancestors.
+    for (let loader = path; loader; loader = loader['java/lang/ClassLoader/parent']) {
+      graph.forLoader(util.getLoader(thread, loader)).forEach(owner => {
+        if (owner.layer) graph.forLayer(owner.layer).forEach(mod => candidates.add(mod));
+        else candidates.add(owner);
+      });
+    }
+  }
+  candidates.forEach(owner => {
     const providers = owner.providers.get(name);
     if (providers) providers.forEach(provider => list.entries.push({owner, name: provider}));
   });
@@ -138,7 +141,7 @@ export const providerMethods = {
     const list = serviceProviders.get(helper), entry = list && list.entries[index];
     const invalid = () => thread.throwNewException('Ljava/util/ServiceConfigurationError;',
       entry ? 'Invalid provider ' + entry.name + ' for ' + list.service.getExternalName() : 'Unknown provider');
-    if (!entry || !entry.owner.classes.has(entry.name)) { invalid(); return; }
+    if (!entry || !entry.owner.layer && !entry.owner.classes.has(entry.name)) { invalid(); return; }
     thread.setStatus(ThreadStatus.ASYNC_WAITING);
     const loader = entry.owner.loader;
     loader.resolveClass(thread, util.int_classname(entry.name), (cls: Reference) => {

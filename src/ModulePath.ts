@@ -216,6 +216,7 @@ export function resolveModules(loader: ClassLoader, available: Map<string, Runti
     });
   });
   graph.modules.forEach(module => {
+    if (module.automatic) graph.modules.forEach(target => module.reads.add(target));
     module.reads.forEach(read => {
       // Reads of an automatic module imply reads of the other automatic
       // modules. Its own universal readability does not otherwise propagate.
