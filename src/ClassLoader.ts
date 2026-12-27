@@ -4122,11 +4122,13 @@ function addLibraryOverlays(data: Buffer, typeStr: string): Buffer {
     declare(0x0009, name, descriptor, takesArgument ? 1 : 0, Buffer.concat([
       Buffer.from(takesArgument ? [0x2a, 0xb8] : [0xb8]), u2(target), Buffer.from([0xb0])]));
   }
-  function delegate(name: string, args: string, result: string, loads: number[], isStatic = false): void {
+  function delegate(name: string, args: string, result: string, loads: number[], isStatic = false,
+      signature?: string): void {
     const descriptor = '(' + args + ')' + result;
     const target = ref(helper, name, '(' + (isStatic ? '' : typeStr) + args + ')' + result);
+    const attributes = signature ? [Buffer.concat([u2(utf8('Signature')), u4(2), u2(utf8(signature))])] : [];
     declare(isStatic ? 9 : 1, name, descriptor, loads.length, Buffer.concat([
-      Buffer.from(loads.concat([0xb8])), u2(target), Buffer.from([result === 'V' ? 0xb1 : 0xb0])]));
+      Buffer.from(loads.concat([0xb8])), u2(target), Buffer.from([result === 'V' ? 0xb1 : 0xb0])]), attributes);
   }
   function reverseBridge(target: string, result: string): void {
     declare(0x1041, 'reversed', '()Ljava/util/' + result + ';', 1, Buffer.concat([
@@ -4183,6 +4185,8 @@ function addLibraryOverlays(data: Buffer, typeStr: string): Buffer {
       delegate(name, 'Ljava/lang/Object;Ljava/lang/Object;', 'Ljava/lang/Object;', [0x2a, 0x2b, 0x2c]);
     }
   } else if (typeStr === 'Ljava/util/Collections;') {
+    delegate('newSequencedSetFromMap', 'Ljava/util/SequencedMap;', 'Ljava/util/SequencedSet;', [0x2a], true,
+      '<E:Ljava/lang/Object;>(Ljava/util/SequencedMap<TE;Ljava/lang/Boolean;>;)Ljava/util/SequencedSet<TE;>;');
     for (const view of ['SequencedCollection', 'SequencedSet', 'SequencedMap']) {
       const descriptor = 'Ljava/util/' + view + ';';
       delegate('unmodifiable' + view, descriptor, descriptor, [0x2a], true);

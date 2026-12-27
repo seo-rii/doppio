@@ -298,9 +298,9 @@ const lifecycle = (owner, name, descriptor) => lifecycleMethods.some(([cls, meth
 
 const sequences = ['java/util/Collections', 'java/util/LinkedList', 'java/util/LinkedHashSet', 'java/util/LinkedHashMap'];
 
-test('E1 adds 16 delegates while preserving the 152 D4 and earlier overlay bodies', () => {
+test('E1 adds 17 delegates while preserving the 152 D4 and earlier overlay bodies', () => {
   assert.equal(inventory.selected.length, 46);
-  assert.equal(inventory.generated.length, 168);
+  assert.equal(inventory.generated.length, 169);
   assert.equal(inventory.unchanged, 1671);
   assert.equal(inventory.generated.filter(entry => isNominalConstantDelegate(entry.className, entry.member.name)).length, 3);
   assert.equal(nominalDescriptorAliases.length, 1, 'Only the held-type descriptor native redirects a stock MethodType method');
@@ -389,9 +389,16 @@ test('Reference.refersTo compares referent identity and enqueue clears before th
 });
 
 test('E1 dispatches each bridge virtually and gives instance delegates their original receivers', () => {
-  for (const [owner, total] of sequences.map((name, i) => [name, [3, 4, 5, 4][i]])) {
+  for (const [owner, total] of sequences.map((name, i) => [name, [4, 4, 5, 4][i]])) {
     const methods = inventory.generated.filter(entry => entry.className === owner);
     assert.equal(methods.length, total);
+    if (owner === 'java/util/Collections') {
+      const factories = methods.filter(({member}) => member.name === 'newSequencedSetFromMap');
+      assert.equal(factories.length, 1);
+      const {member} = factories[0];
+      assert.equal(member.descriptor, '(Ljava/util/SequencedMap;)Ljava/util/SequencedSet;');
+      assert.equal(member.code.maxLocals, 1);
+    }
     for (const {member, input} of methods) {
       const {instructions} = decodeMethodCode(input);
       const invoke = instructions.at(-2);
@@ -698,12 +705,12 @@ test('every generated overlay body passes pure decoding and type checking withou
   const {failures, obligations} = verifyAll(inventory.generated);
   assert.deepEqual(failures, []);
   assert.ok(obligations > 0, 'symbolic obligations are retained, not bypassed or claimed discharged');
-  t.diagnostic('168 generated methods checked; ' + obligations + ' metadata obligations remain for linking');
+  t.diagnostic('169 generated methods checked; ' + obligations + ' metadata obligations remain for linking');
 });
 
 test('all original and generated Code methods in transformed bootstrap classes pass pure verification', t => {
-  assert.equal(inventory.all.length, 1839);
+  assert.equal(inventory.all.length, 1840);
   const {failures, obligations} = verifyAll(inventory.all);
   assert.deepEqual(failures, []);
-  t.diagnostic('1839 methods checked; ' + obligations + ' metadata obligations remain for linking');
+  t.diagnostic('1840 methods checked; ' + obligations + ' metadata obligations remain for linking');
 });

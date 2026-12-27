@@ -27,6 +27,20 @@ const drivers = {
       'DEFAULTS|pendingReads=0|interruptRestored=3|completedReads=6',
       'EXECUTOR|virtual=true|success=identical|failure=identical'
     ]
+  },
+  SequencedMapSet: {
+    phase:'E1',
+    source:'0888e1613a81718230242fe8554fdb942c5d7d06494b187c0c6229560c0e9ec3',
+    trees:{
+      21:'fcc4f894dddc842709e8976c3692d1b7fff1d0e0cbce6c9713881fe46dcd889e',
+      25:'0f08c532b09263fa7f93d357501f72fb95a1f1f659d614ccb337ef56cb68192c'
+    },
+    output:[
+      'FACTORY|generic=true|null=rejected|nonempty=unchanged|empty=4|nullKey=true',
+      'LINKED|order=live|identity=true|reversed=true|ordered=2|iterator=fail-fast',
+      'POLICY|tree=ordered|positionRejected=2|unmodifiable=3',
+      'SERIAL|order=restored|independent=true|reverse=rejected'
+    ]
   }
 };
 const releases = [21,25];

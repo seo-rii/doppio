@@ -24,6 +24,44 @@ public final class DoppioSequencedCollections {
     return new ReadOnlyMap<>((SequencedMap<K, V>) source);
   }
 
+  public static <E> SequencedSet<E> newSequencedSetFromMap(SequencedMap<E, Boolean> map) {
+    if (!map.isEmpty()) throw new IllegalArgumentException("Map is non-empty");
+    return new MapSet<>(map);
+  }
+
+  // Only the public factory requires an empty map. A reverse view keeps the
+  // same mappings and delegates normal insertion to the map's own policy.
+  private static final class MapSet<E> extends AbstractSet<E> implements SequencedSet<E>, Serializable {
+    private static final long serialVersionUID = 1L;
+    private final SequencedMap<E, Boolean> map;
+
+    MapSet(SequencedMap<E, Boolean> map) { this.map = map; }
+
+    public int size() { return map.size(); }
+    public boolean contains(Object key) { return map.containsKey(key); }
+    public boolean add(E key) { return map.put(key, Boolean.TRUE) == null; }
+    public void addFirst(E key) { map.putFirst(key, Boolean.TRUE); }
+    public void addLast(E key) { map.putLast(key, Boolean.TRUE); }
+    public boolean remove(Object key) { return map.remove(key) != null; }
+    public void clear() { map.clear(); }
+    public Iterator<E> iterator() { return map.keySet().iterator(); }
+    public Spliterator<E> spliterator() {
+      Spliterator<E> keys = map.keySet().spliterator();
+      if (keys.hasCharacteristics(Spliterator.ORDERED)) return keys;
+      return Spliterators.spliterator(this, Spliterator.ORDERED | Spliterator.DISTINCT);
+    }
+    public SequencedSet<E> reversed() { return new MapSet<>(map.reversed()); }
+
+    private E key(Map.Entry<E, Boolean> entry) {
+      if (entry == null) throw new NoSuchElementException();
+      return entry.getKey();
+    }
+    public E getFirst() { return key(map.firstEntry()); }
+    public E getLast() { return key(map.lastEntry()); }
+    public E removeFirst() { return key(map.pollFirstEntry()); }
+    public E removeLast() { return key(map.pollLastEntry()); }
+  }
+
   private static class ReadOnlyCollection<E> extends AbstractCollection<E>
       implements SequencedCollection<E>, Serializable {
     private static final long serialVersionUID = 1L;
