@@ -1,5 +1,5 @@
 import {referenceHandler} from '../ReferenceProcessing';
-import {ProcessHost, stopChildProcesses} from '../ProcessHost';
+import {ProcessHost} from '../ProcessHost';
 import {namedModule, moduleClass, moduleMethods, layerMethods, serviceMethods, providerMethods} from '../ModuleRuntime';
 import {moduleGraph, moduleAccess} from '../ModuleGraph';
 import CleanerQueue from '../CleanerQueue';
@@ -1695,7 +1695,6 @@ export default function (): any {
   class java_lang_Shutdown {
 
     public static 'halt0(I)V'(thread: JVMThread, status: number): void {
-      stopChildProcesses(thread.getJVM());
       thread.getJVM().halt(status);
     }
 

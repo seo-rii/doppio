@@ -1,8 +1,7 @@
 import type {ChildProcess} from 'child_process';
 import type * as JVMTypes from '../includes/JVMTypes';
-import * as Doppio from './doppiojvm';
-import JVMThread = Doppio.VM.Threading.JVMThread;
-import ThreadStatus = Doppio.VM.Enums.ThreadStatus;
+import type {JVMThread} from './threading';
+import {ThreadStatus} from './enums';
 
 type Owner = JVMTypes.java_lang_Object;
 type Bytes = JVMTypes.JVMArray<number>;
@@ -59,6 +58,12 @@ class Pipe {
     this.resume();
   }
 
+  public cancel(): void {
+    // Halt bypasses guest callbacks, including pending read failures.
+    this.pending = null;
+    this.close();
+  }
+
   public close(): void {
     this.closed = true;
     this.stream.destroy();
@@ -73,6 +78,7 @@ interface Running {
   stderr: Pipe;
   code?: number;
   reaper?: JVMThread;
+  stopped?: boolean;
 }
 
 const owned = new WeakMap<Owner, Running>();
@@ -81,11 +87,14 @@ const running = new Set<Running>();
 export function stopChildProcesses(vm: object): void {
   running.forEach(state => {
     if (state.vm === vm) {
+      running.delete(state);
+      state.stopped = true;
       state.reaper = null;
-      state.child.kill('SIGKILL');
-      state.stdout.close();
-      state.stderr.close();
-      state.child.stdin.end();
+      if (state.code === undefined) state.child.kill('SIGKILL');
+      state.stdout.cancel();
+      state.stderr.cancel();
+      // The pinned Node stream declarations predate Writable.destroy().
+      (state.child.stdin as ChildProcess['stdin'] & {destroy(): void}).destroy();
     }
   });
 }
@@ -123,19 +132,22 @@ export class ProcessHost {
     let launched = false;
     child.stdin.on('error', () => { /* write callback reports EPIPE */ });
     child.on('error', (error: NodeJS.ErrnoException) => {
-      if (launched) return;
+      if (launched || state.stopped) return;
       running.delete(state);
       if (thread.getStatus() === ThreadStatus.ASYNC_WAITING) {
         fail(thread, 'Cannot start approved process: ' + error.code);
       }
     });
     child.once('spawn', () => {
+      if (state.stopped) return;
       launched = true;
       if (thread.getStatus() === ThreadStatus.ASYNC_WAITING) thread.asyncReturn(child.pid);
       else child.kill('SIGKILL');
     });
+    // 'exit' delivers the status. Descendants may still hold a pipe open
+    // until 'close', so keep the pipes cancellable without signalling that PID.
+    child.once('close', () => running.delete(state));
     child.once('exit', (code: number, signal: string) => {
-      running.delete(state);
       state.code = code === null ? 128 + host.getBuiltinModule('node:os').constants.signals[signal] : code;
       const waiter = state.reaper;
       state.reaper = null;

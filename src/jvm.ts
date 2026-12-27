@@ -15,6 +15,7 @@ import {JVMOptions} from './interfaces';
 import * as JVMTypes from '../includes/JVMTypes';
 import Parker from './parker';
 import ThreadPool from './threadpool';
+import {stopChildProcesses} from './ProcessHost';
 import * as JDKInfo from '../vendor/java_home/jdk.json';
 import global from './global';
 import getGlobalRequire from './global_require';
@@ -639,6 +640,7 @@ class JVM {
     if (this.status === JVMStatus.TERMINATED) return;
     this.exitCode = status;
     this.status = JVMStatus.TERMINATING;
+    stopChildProcesses(this);
     this.threadPool.halt();
   }
 

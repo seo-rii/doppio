@@ -39,14 +39,14 @@ class Clock {
   }
 }
 
-function sourceWorld({registry = FinalizationRegistry} = {}) {
+function sourceWorld({registry = FinalizationRegistry, processHost = process} = {}) {
   const runtime = path.resolve(process.env.DOPPIO_RELEASE_CLI_ROOT || path.join(__dirname, '../build/release-cli'));
   const sourceRoot = path.resolve(__dirname, '../src');
   const clock = new Clock();
   const globals = {FinalizationRegistry: registry, performance: {now: () => clock.now}};
   const cache = new Map();
   const sourceModules = new Set(['jvm', 'threading', 'threadpool', 'Monitor', 'parker',
-    'ThreadTimer', 'gLong', 'natives/java_lang']);
+    'ProcessHost', 'ThreadTimer', 'gLong', 'natives/java_lang']);
   function load(name) {
     if (cache.has(name)) return cache.get(name).exports;
     const filename = path.join(runtime, 'src', name + '.js');
@@ -67,7 +67,7 @@ function sourceWorld({registry = FinalizationRegistry} = {}) {
       target: ts.ScriptTarget.ES2015, module: ts.ModuleKind.CommonJS
     }}).outputText;
     vm.runInNewContext(js, {exports: loaded.exports, module: loaded, require: localRequire,
-      __dirname: path.dirname(filename), __filename: filename, Buffer, process, console,
+      __dirname: path.dirname(filename), __filename: filename, Buffer, process: name === 'ProcessHost' ? processHost : process, console,
       RELEASE: true, setTimeout: (callback, delay) => clock.setTimeout(callback, delay),
       clearTimeout: timer => clock.clearTimeout(timer)}, {filename});
     return loaded.exports;
