@@ -380,7 +380,7 @@ export default function (): any {
       if (receiver.$controller) receiver.$controller.abort();
     }
 
-    public static 'fetch(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;[BI)[B'(
+    public static 'fetch(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;[BI)V'(
         thread: JVMThread, receiver: any, uri: JVMTypes.java_lang_String,
         method: JVMTypes.java_lang_String, lines: JVMTypes.java_lang_String,
         payload: JVMTypes.JVMArray<number>, timeout: number): void {
@@ -393,16 +393,15 @@ export default function (): any {
       }, timeout) : null;
       const prefix = 'java/net/http/DoppioHttpExchange/';
       receiver.$controller = controller;
+      receiver.$cancel = cancel;
+      receiver.$remaining = 16777216;
       thread.abortHostRequest = cancel;
       thread.setStatus(ThreadStatus.ASYNC_WAITING);
-      function cleanup(): boolean {
+      function waiting(): boolean {
         if (timer !== null) clearTimeout(timer);
-        receiver.$controller = null;
-        if (thread.abortHostRequest !== cancel) return false;
-        thread.abortHostRequest = null;
-        return thread.getStatus() === ThreadStatus.ASYNC_WAITING;
+        return thread.abortHostRequest === cancel && thread.getStatus() === ThreadStatus.ASYNC_WAITING;
       }
-      async function exchange(): Promise<number[]> {
+      async function exchange(): Promise<void> {
         const url = new host.URL(uri.toString());
         if (url.origin !== thread.getJVM().getSystemProperty('doppio.http.origin') ||
             !/^https?:$/.test(url.protocol) || url.username || url.password) {
@@ -428,31 +427,57 @@ export default function (): any {
         let responseHeaders = '';
         result.headers.forEach((value: string, key: string) => { responseHeaders += key + ':' + value + '\n'; });
         receiver[prefix + 'responseLines'] = util.initString(thread.getBsCl(), responseHeaders);
-        const data: number[] = [];
-        if (result.body) {
-          const reader = result.body.getReader();
-          try {
-            while (true) {
-              const chunk = await reader.read();
-              if (chunk.done) break;
-              if (chunk.value.length > 16777216 - data.length) {
-                cancel();
-                throw new Error('HTTP response exceeds 16 MiB');
-              }
-              for (let i = 0; i < chunk.value.length; i++) data.push((chunk.value[i] << 24) >> 24);
-            }
-          } finally {
-            reader.releaseLock();
-          }
-        }
-        return data;
+        if (result.body) receiver.$reader = result.body.getReader();
       }
-      exchange().then(data => {
-        if (cleanup()) thread.asyncReturn(util.newArrayFromData<number>(thread, thread.getBsCl(), '[B', data));
+      exchange().then(() => {
+        if (waiting()) thread.asyncReturn();
       }, failure => {
-        if (cleanup()) thread.throwNewException(timedOut ? 'Ljava/net/http/HttpTimeoutException;' :
+        if (waiting()) thread.throwNewException(timedOut ? 'Ljava/net/http/HttpTimeoutException;' :
           'Ljava/io/IOException;', timedOut ? 'HTTP request timed out' : String(failure));
       });
+    }
+
+    public static 'readChunk()[B'(thread: JVMThread, receiver: any): JVMTypes.JVMArray<number> | void {
+      const reader = receiver.$reader;
+      if (!reader) return null;
+      const waiting = () => thread.abortHostRequest === receiver.$cancel &&
+        thread.getStatus() === ThreadStatus.ASYNC_WAITING;
+      thread.setStatus(ThreadStatus.ASYNC_WAITING);
+      async function read(): Promise<number[]> {
+        for (;;) {
+          const chunk = await reader.read();
+          if (chunk.done) {
+            reader.releaseLock();
+            receiver.$reader = null;
+            return null;
+          }
+          if (chunk.value.length === 0) continue;
+          if (chunk.value.length > receiver.$remaining) {
+            receiver.$controller.abort();
+            throw new Error('HTTP response exceeds 16 MiB');
+          }
+          receiver.$remaining -= chunk.value.length;
+          const bytes = new Array<number>(chunk.value.length);
+          for (let i = 0; i < bytes.length; i++) bytes[i] = (chunk.value[i] << 24) >> 24;
+          return bytes;
+        }
+      }
+      read().then(bytes => {
+        if (waiting()) thread.asyncReturn(bytes === null ? null :
+          util.newArrayFromData<number>(thread, thread.getBsCl(), '[B', bytes));
+      }, failure => {
+        if (waiting()) thread.throwNewException('Ljava/io/IOException;', String(failure));
+      });
+    }
+
+    public static 'release()V'(thread: JVMThread, receiver: any): void {
+      if (thread.abortHostRequest === receiver.$cancel) thread.abortHostRequest = null;
+      if (receiver.$reader) {
+        receiver.$controller.abort();
+        receiver.$reader.releaseLock();
+        receiver.$reader = null;
+      }
+      receiver.$controller = receiver.$cancel = null;
     }
   }
 

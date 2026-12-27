@@ -20,7 +20,8 @@ final class DoppioHttpExchange<T> extends CompletableFuture<HttpResponse<T>>
   private final HttpRequest request;
   private final HttpResponse.BodyHandler<T> handler;
   private volatile boolean cancelled;
-  private boolean demand;
+  private long demand;
+  private volatile CompletableFuture<byte[]> publishing;
   private boolean invalid;
   private volatile Flow.Subscription publisher;
   private volatile Thread worker;
@@ -30,8 +31,10 @@ final class DoppioHttpExchange<T> extends CompletableFuture<HttpResponse<T>>
   private int status;
 
   static native boolean enabled();
-  private native byte[] fetch(String uri, String method, String headers, byte[] body, int timeout) throws IOException;
+  private native void fetch(String uri, String method, String headers, byte[] body, int timeout) throws IOException;
+  private native byte[] readChunk() throws IOException;
   private native void abort();
+  private native void release();
 
   private DoppioHttpExchange(HttpRequest request, HttpResponse.BodyHandler<T> handler) {
     this.request = request;
@@ -73,7 +76,7 @@ final class DoppioHttpExchange<T> extends CompletableFuture<HttpResponse<T>>
 
   public synchronized void request(long n) {
     if (n <= 0) invalid = true;
-    else demand = true;
+    else demand = n >= Long.MAX_VALUE - demand ? Long.MAX_VALUE : demand + n;
     notifyAll();
   }
 
@@ -87,6 +90,8 @@ final class DoppioHttpExchange<T> extends CompletableFuture<HttpResponse<T>>
     synchronized (this) { notifyAll(); }
     Flow.Subscription pending = publisher;
     if (pending != null) pending.cancel();
+    CompletableFuture<byte[]> waiting = publishing;
+    if (waiting != null) waiting.cancel(false);
     return true;
   }
 
@@ -94,6 +99,8 @@ final class DoppioHttpExchange<T> extends CompletableFuture<HttpResponse<T>>
     if (!request.bodyPublisher().isPresent()) return null;
     HttpRequest.BodyPublisher body = request.bodyPublisher().get();
     CompletableFuture<byte[]> result = new CompletableFuture<>();
+    publishing = result;
+    if (cancelled) return null;
     ByteArrayOutputStream bytes = new ByteArrayOutputStream();
     body.subscribe(new Flow.Subscriber<ByteBuffer>() {
       public void onSubscribe(Flow.Subscription s) {
@@ -116,6 +123,7 @@ final class DoppioHttpExchange<T> extends CompletableFuture<HttpResponse<T>>
       public void onComplete() { result.complete(bytes.toByteArray()); }
     });
     byte[] data = result.get();
+    publishing = null;
     publisher = null;
     if (body.contentLength() >= 0 && data.length != body.contentLength()) throw new IOException("Invalid HTTP content length");
     return data;
@@ -132,7 +140,7 @@ final class DoppioHttpExchange<T> extends CompletableFuture<HttpResponse<T>>
       byte[] bytes = payload();
       if (cancelled) return;
       int timeout = request.timeout().map(d -> (int)Math.min(Integer.MAX_VALUE, Math.max(1, d.toMillis()))).orElse(0);
-      byte[] response = fetch(request.uri().toASCIIString(),request.method(),lines.toString(),bytes,timeout);
+      fetch(request.uri().toASCIIString(),request.method(),lines.toString(),bytes,timeout);
       if (cancelled) return;
       Map<String,List<String>> received = new LinkedHashMap<>();
       for (String line : responseLines.split("\n")) {
@@ -143,16 +151,24 @@ final class DoppioHttpExchange<T> extends CompletableFuture<HttpResponse<T>>
       HttpResponse.BodySubscriber<T> subscriber = handler.apply(this);
       subscriber.onSubscribe(this);
       CompletableFuture<T> body = subscriber.getBody().toCompletableFuture();
-      synchronized (this) {
-        while (response.length > 0 && !demand && !invalid && !cancelled) wait();
+      // Keep at most one host chunk ahead so an empty body or EOF does
+      // not need a request token. Each onNext consumes one demand unit.
+      try {
+        while (!cancelled) {
+          byte[] chunk = readChunk();
+          synchronized (this) {
+            while (chunk != null && demand == 0 && !invalid && !cancelled) wait();
+            if (cancelled) return;
+            if (invalid) throw new IllegalArgumentException("nonpositive demand");
+            if (chunk == null) break;
+            if (demand != Long.MAX_VALUE) demand--;
+          }
+          subscriber.onNext(Collections.singletonList(ByteBuffer.wrap(chunk).asReadOnlyBuffer()));
+        }
+      } catch (IOException | IllegalArgumentException failure) {
+        if (!cancelled) subscriber.onError(failure);
+        throw failure;
       }
-      if (cancelled) return;
-      if (invalid) {
-        IllegalArgumentException e = new IllegalArgumentException("nonpositive demand");
-        subscriber.onError(e);
-        throw e;
-      }
-      if (response.length > 0) subscriber.onNext(Collections.singletonList(ByteBuffer.wrap(response).asReadOnlyBuffer()));
       if (cancelled) return;
       subscriber.onComplete();
       T value = body.get();
@@ -171,6 +187,8 @@ final class DoppioHttpExchange<T> extends CompletableFuture<HttpResponse<T>>
     } catch (Throwable error) {
       completeExceptionally(error);
     } finally {
+      release();
+      publishing = null;
       worker = null;
       publisher = null;
     }
