@@ -18,6 +18,8 @@ public class Main {
     check(api.getName().equals("legacy.contract") && api.getDescriptor().isAutomatic());
     check(api.getDescriptor().rawVersion().orElseThrow().equals("1.2"));
     check(plugin.getDescriptor().isAutomatic() && !plugin.getDescriptor().isOpen());
+    check(plugin.getDescriptor().provides().iterator().next().providers().size() == 2);
+    check(plugin.getDescriptor().exports().isEmpty() && plugin.getDescriptor().opens().isEmpty());
     check(plugin.isExported("legacy.plugin") && plugin.isOpen("legacy.plugin"));
     check(!plugin.isOpen("legacy.missing", app));
     check(api.canUse(Greeter.class) && api.addUses(String.class) == api);

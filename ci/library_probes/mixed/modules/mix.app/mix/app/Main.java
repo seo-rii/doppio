@@ -60,6 +60,7 @@ public final class Main {
 
   public static void main(String[] args) throws Exception {
     Module app = Main.class.getModule(), api = Echo.class.getModule();
+    Descriptors.verify(args);
     Discovery.checkHandles();
     denied(Echo.class);
     app.addUses(Echo.class);
@@ -87,6 +88,6 @@ public final class Main {
         thread.setContextClassLoader(original);
       }
     }
-    System.out.println("MODULES|mixed|caller|uses|context|explicit|isolation|order|dedup|reload|stream|factory|errors");
+    System.out.println("MODULES|mixed|caller|uses|context|explicit|isolation|order|dedup|reload|stream|factory|errors|descriptor");
   }
 }

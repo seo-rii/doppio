@@ -98,7 +98,7 @@ for (const release of [21, 25]) {
     fs.cpSync(source('loose/META-INF'), path.join(dir, 'loose/META-INF'), {recursive: true});
     const launch = ['--module-path', 'mods', '-cp', 'loose', '-m', 'mix.app/mix.app.Main'];
     const oracle = run(path.join(home, 'bin/java'), ['-Xverify:all', ...launch], dir);
-    assert.equal(oracle.stdout, 'MODULES|mixed|caller|uses|context|explicit|isolation|order|dedup|reload|stream|factory|errors\n');
+    assert.equal(oracle.stdout, 'MODULES|mixed|caller|uses|context|explicit|isolation|order|dedup|reload|stream|factory|errors|descriptor\n');
     const result = run(process.execPath, ['--no-deprecation', runner, ...launch], dir);
     assert.equal(result.stdout, oracle.stdout);
     assert.equal(result.stderr, '');
