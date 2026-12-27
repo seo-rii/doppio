@@ -5,7 +5,7 @@ import java.util.EnumSet;
 import java.util.Objects;
 import java.util.Set;
 
-/** Selected current-format location contracts; historical version overloads are unclaimed. */
+/** Class-file flag locations, including version-specific changes. */
 public enum AccessFlag {
   PUBLIC(1, true, Location.CLASS, Location.FIELD, Location.METHOD, Location.INNER_CLASS),
   PRIVATE(2, true, Location.FIELD, Location.METHOD, Location.INNER_CLASS),
@@ -27,11 +27,17 @@ public enum AccessFlag {
   public enum Location {
     CLASS, FIELD, METHOD, INNER_CLASS, METHOD_PARAMETER, MODULE, MODULE_REQUIRES, MODULE_EXPORTS, MODULE_OPENS;
     public int flagsMask() {
+      return flagsMask(ClassFileFormatVersion.latest());
+    }
+    public int flagsMask(ClassFileFormatVersion version) {
       int result = 0;
-      for (AccessFlag flag : AccessFlag.values()) if (flag.locations().contains(this)) result |= flag.mask();
+      for (AccessFlag flag : AccessFlag.values()) if (flag.locations(version).contains(this)) result |= flag.mask();
       return result;
     }
-    public Set<AccessFlag> flags() { return AccessFlag.maskToAccessFlags(flagsMask(), this); }
+    public Set<AccessFlag> flags() { return flags(ClassFileFormatVersion.latest()); }
+    public Set<AccessFlag> flags(ClassFileFormatVersion version) {
+      return AccessFlag.maskToAccessFlags(flagsMask(version), this, version);
+    }
   }
   private final int mask;
   private final boolean modifier;
@@ -45,11 +51,52 @@ public enum AccessFlag {
   public int mask() { return mask; }
   public boolean sourceModifier() { return modifier; }
   public Set<Location> locations() { return locations; }
+  public Set<Location> locations(ClassFileFormatVersion version) {
+    int release = version.ordinal();
+    if (this == STRICT) {
+      return release >= 2 && release < 17 ? Collections.singleton(Location.METHOD) : Collections.emptySet();
+    }
+    if (release >= 9) return locations;
+    switch (this) {
+      case MODULE:
+      case TRANSITIVE:
+      case OPEN:
+      case STATIC_PHASE:
+        return Collections.emptySet();
+      case MANDATED:
+        return release == 8 ? Collections.singleton(Location.METHOD_PARAMETER) : Collections.emptySet();
+      case SYNTHETIC:
+      case ENUM:
+      case ANNOTATION:
+      case BRIDGE:
+      case VARARGS:
+        if (release < 5) return Collections.emptySet();
+        break;
+      default:
+        break;
+    }
+    EnumSet<Location> allowed = EnumSet.copyOf(locations);
+    allowed.removeAll(EnumSet.range(Location.MODULE, Location.MODULE_OPENS));
+    if (release < 8) allowed.remove(Location.METHOD_PARAMETER);
+    if (release == 0) allowed.remove(Location.INNER_CLASS);
+    return Collections.unmodifiableSet(allowed);
+  }
+
   public static Set<AccessFlag> maskToAccessFlags(int mask, Location location) {
+    return maskToAccessFlags(mask, location, ClassFileFormatVersion.latest());
+  }
+
+  public static Set<AccessFlag> maskToAccessFlags(int mask, Location location, ClassFileFormatVersion version) {
     Objects.requireNonNull(location);
-    if ((mask & ~location.flagsMask()) != 0) throw new IllegalArgumentException("Unknown access flag for location");
+    Objects.requireNonNull(version);
     EnumSet<AccessFlag> flags = EnumSet.noneOf(AccessFlag.class);
-    for (AccessFlag flag : values()) if (flag.locations().contains(location) && (mask & flag.mask()) != 0) flags.add(flag);
+    for (AccessFlag flag : values()) {
+      if ((mask & flag.mask()) != 0 && flag.locations(version).contains(location)) {
+        flags.add(flag);
+        mask &= ~flag.mask();
+      }
+    }
+    if (mask != 0) throw new IllegalArgumentException("Unknown access flag for location");
     return Collections.unmodifiableSet(flags);
   }
 }
