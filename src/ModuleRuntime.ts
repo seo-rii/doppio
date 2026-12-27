@@ -116,18 +116,22 @@ export const moduleMethods = {
     thread.setStatus(ThreadStatus.ASYNC_WAITING);
     bootstrap.initializeClass(thread, 'Ljava/lang/module/ModuleDescriptor;', (cls: Reference) => {
       if (!cls) return;
-      if (!descriptors.has(mod)) {
-        const value: any = new (cls.getConstructor(thread))(thread), prefix = 'java/lang/module/ModuleDescriptor/';
-        value[prefix + 'name'] = util.initString(bootstrap, mod.name);
-        value[prefix + 'main'] = mod.mainClass && util.initString(bootstrap, mod.mainClass);
-        value[prefix + 'version'] = mod.version && util.initString(bootstrap, mod.version);
-        value[prefix + 'open'] = mod.open ? 1 : 0;
-        value[prefix + 'automatic'] = mod.automatic ? 1 : 0;
-        value[prefix + 'packages'] = strings(thread, mod.packages);
-        value[prefix + 'uses'] = strings(thread, mod.uses);
-        descriptors.set(mod, value);
-      }
-      thread.asyncReturn(descriptors.get(mod));
+      if (descriptors.has(mod)) { thread.asyncReturn(descriptors.get(mod)); return; }
+      const bytes = mod.descriptorBytes && util.newArrayFromData(thread, bootstrap, '[B',
+        Array.from(mod.descriptorBytes).map(value => value << 24 >> 24));
+      const provided = util.newArrayFromData(thread, bootstrap, '[[Ljava/lang/String;',
+        Array.from(mod.providers).map(([service, providers]) => util.newArrayFromData(thread, bootstrap,
+          '[Ljava/lang/String;', [service, ...providers].map(value => util.initString(bootstrap, value)))));
+      const signature = 'runtime([BLjava/lang/String;Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;' +
+        '[[Ljava/lang/String;)Ljava/lang/module/ModuleDescriptor;';
+      (<any> cls.getConstructor(thread))[signature](thread,
+        [bytes, util.initString(bootstrap, mod.name), mod.version && util.initString(bootstrap, mod.version),
+          mod.mainClass && util.initString(bootstrap, mod.mainClass), strings(thread, mod.packages), provided],
+        (error: JVMTypes.java_lang_Throwable, value: Obj) => {
+          if (error) { thread.throwException(error); return; }
+          if (!descriptors.has(mod)) descriptors.set(mod, value);
+          thread.asyncReturn(descriptors.get(mod));
+        });
     });
   }
 };

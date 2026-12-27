@@ -19,6 +19,7 @@ export class RuntimeModule {
   public uses = new Set<string>();
   public providers = new Map<string, string[]>();
   public mirror: JVMTypes.java_lang_Object = null;
+  public descriptorBytes: Buffer = null;
   public mainClass: string = null;
   public open = false;
   public automatic = false;

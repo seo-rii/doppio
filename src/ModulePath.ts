@@ -146,6 +146,7 @@ export function readModule(source: IClasspathItem, loader: ClassLoader): Runtime
   requireValid(!input.hasBytes() && !!result && !!result.name && result.name !== 'java.base' &&
     result.requires.has('java.base') && !(result.requires.get('java.base') & 0x60));
   result.mainClass = main;
+  result.descriptorBytes = bytes;
   scanPackages(result);
   if (packages) for (const key of packages) result.packages.add(key);
   for (const table of [result.exports, result.opens]) {
