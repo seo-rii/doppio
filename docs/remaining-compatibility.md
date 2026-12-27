@@ -40,11 +40,11 @@ runtime inputs change; failed runs remain available and are not waived.
 | E2 | Streams and collectors | Sequential pipelines, short-circuiting, stateful operations, resource closure and collector contracts. Parallel execution requires D's model and its own evidence. Owns LIB-002. | 48 cells passed, including two Java 25 gatherer groups. Parallel gatherer combination and general cancellation remain open. |
 | E3 | Core and data libraries | Group math, time, formatting, random, charset/Unicode/locale and security families by actual shared contracts. Specify data-version and serialized/seeded-vector policies; arbitrary random-byte equality is not evidence. Owns LIB-008. | 48 of 48 matched with VM-wide Java 21 and 25 profiles. Broader locale, serialization and provider coverage remains open. |
 | F1 | Host capability and file/channel contracts | Separate Node/Chromium capability inventory; providers, attributes, links, walking/globs, secure operations, channels and resource lifetime. Owns LIB-005; resolve any D blocking-I/O dependency. | 30 of 30 matched after adding InMemory link support. Secure operations, mapping and general lifetime integration remain open. |
-| F2 | Networking and transport | Protocol/transport, asynchronous lifetime and specified errors, with per-host feasibility and D's scheduling/cancellation model. Owns LIB-006. | Twelve origin-scoped HTTP comparisons and eight grant controls passed. Streaming, raw sockets and TLS metadata remain open. |
-| F3 | Processes and management | Process, management and diagnostics contracts with explicit platform capabilities and lifecycle/error evidence. Owns LIB-009. | 24 process and platform thread checks passed. Child launch requires an opt-in Linux Node grant. Chromium cannot launch children. |
+| F2 | Networking and transport | Protocol/transport, asynchronous lifetime and specified errors, with per-host feasibility and D's scheduling/cancellation model. Owns LIB-006. | Twelve HTTP comparisons include demand-driven response delivery. Eight grant and four cancellation controls passed. Request streaming, raw sockets and TLS metadata remain open. |
+| F3 | Processes and management | Process, management and diagnostics contracts with explicit platform capabilities and lifecycle/error evidence. Owns LIB-009. | 24 process and platform thread checks passed. VM halt now closes pending pipes and stops direct children. Child launch requires an opt-in Linux Node grant. Chromium cannot launch children. |
 | F4 | Foreign-interface feasibility and implementation | Decide supported Node/browser arenas/segments, lifetime/confinement, layouts and controlled downcall/upcall ABI. Existing JS native bindings are not general JNI/foreign-linkage evidence. Owns LIB-010. | Three Java 25 comparisons passed for scoped memory and a fixed WebAssembly int(int) ABI. General native linkage remains open. |
 | G1 | Module resolution and ownership | Define module image/loading, resolution/layers, ownership and services using genuine named-module inputs. Metadata-only module-info and source module imports do not implement this runtime. Owns JVM-011. | Explicit boot-layer modules, services and modular JARs passed on both guest hosts. A complete system image and additional layers remain open. |
-| G2 | Module access enforcement and integration | Readability and qualified exports/opens; positive/negative reflection and Lookup access, service/layer and loader identities. Depends on G1 and B/C access foundations. | Qualified access, reflection, Lookup and denial controls passed in the selected boot layer. Dynamic graph changes and wider loader coverage remain open. |
+| G2 | Module access enforcement and integration | Readability and qualified exports/opens; positive/negative reflection and Lookup access, service/layer and loader identities. Depends on G1 and B/C access foundations. | Qualified access, public lookup, receiver validation and denial controls passed in the selected boot layer. Dynamic graph changes and wider loader coverage remain open. |
 | Exit | Whole approved workload reconciliation | Run the applicable retained release/compiler/runtime/browser gates on the final implementation and reconcile package/source obligations. No full Java SE claim while required contracts remain partial, missing, unassessed or host-blocked. | Scoped comparisons reached G2. The complete retained runtime, compiler and package obligations remain open. |
 
 Implementation proceeds in the order above. Read-only planning and independent
@@ -54,6 +54,16 @@ visible rather than being silently skipped to advance the table.
 
 ## Current evidence
 
+- On `19e111ff7`, the C7 checks covered 414 cases and 1,242 outcomes.
+  The sealing comparison checked 195 public sealed types and 241 public
+  edges. The D1–D4 and E1–E2 checks covered 203 cells and 275 outcomes.
+  An instruction-frame group exceeded the Node time limit under load.
+  It passed separately on the same build with the original time limit.
+- On `9298dc16d`, the release CLI and browser builds, retained Java 17
+  tests, library and host workflow, package consumer and Pages browser
+  smoke passed. The change preserves the declared access flags of
+  host-backed methods and constructors when queried through reflection.
+  These results do not cover changes after those commits.
 - [C7e verification and sealing](phase-c-invocation.md#c7e-public-verification-parser-and-sealing)
   records the native source, loader and public edge checks.
 - [D1–D4](phase-d-execution.md) records the shared execution model and

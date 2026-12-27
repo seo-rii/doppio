@@ -103,7 +103,7 @@ describe the old runtime.
 | Scope | Command | Independently observed outcomes |
 | --- | --- | --- |
 | F1 | `node ci/library_probes.mjs F1` | 30 of 30 matched, including both link groups |
-| F2 | `node ci/http_exchange.mjs` | Six exchange and six demand comparisons passed. Eight controls verified origin denials |
+| F2 | `node ci/http_exchange.mjs` | Six exchanges, six demand checks, eight origin denials and four cancellation controls passed |
 | F3 | `node ci/java_process_lifecycle_test.mjs` | 24 checks, including expected denials and platform-thread statistics |
 | F4 | `node ci/foreign_memory.mjs` | Three Java 25 runs matched for memory and unary calls |
 | G1 and G2 | `node ci/module_layer_browser.mjs` | 18 launches matched for exploded modules and modular JARs |
@@ -130,6 +130,11 @@ Chromium enforces CORS. The host caps each request and response at 16 MiB. The
 last byte until the first onNext call and requests two chunks separately.
 It checks that a guest cannot override a missing or different origin grant.
 The bridge keeps one chunk of lookahead to distinguish a body from EOF.
+The cancellation controls pause in a request accessor and cancel the
+future with both interrupt settings. Neither path may reach the server.
+[Halt tests](../ci/http_lifecycle_test.cjs) also cover a late response and
+a pending body read. VM shutdown aborts the request and releases the
+reader and deadline timer without resuming the guest.
 The response facade reports HTTP/1.1 and exposes no SSL session. Request
 streaming, protocol negotiation, WebSockets and raw TCP/UDP remain open.
 
@@ -139,6 +144,12 @@ absolute executable path for a trusted workload. This grants **every
 argument** supported by that executable, with the Node user's privileges.
 Avoid granting a shell, interpreter or guest-writable path. Children use
 pipes, an empty environment and no shell. Chromium rejects launches.
+Both Java shutdown and an embedder calling `JVM.halt()` stop the VM's
+live children and close remaining pipes. Children that already exited
+are never signalled again. This covers directly launched processes and
+does not terminate process trees. Run
+`node --test ci/jvm_halt_lifecycle_test.cjs` for the ordering and ownership
+checks alongside the real Linux launch probe.
 The [management implementation](../src/natives/sun_management.ts) tracks
 platform thread IDs, live, peak and cumulative counts. Detailed thread
 information, CPU accounting, deadlock detection and JMX remain open.
@@ -157,7 +168,11 @@ dynamic libraries, C aggregates and general platform ABIs are unsupported.
 **G1 and G2.** Launch explicit modules with
 `--module-path mods -m app.module/app.Main`. The boot layer resolves
 dependencies, package ownership, transitive reads, services and qualified
-exports and opens. Run `node --test ci/module_layer_test.cjs` for the
+exports and opens. A public lookup can reach an unconditionally exported
+class without granting the base module an additional read edge. Invalid
+receivers passed to `canAccess` produce an argument error even when the
+caller lacks module access.
+Run `node --test ci/module_layer_test.cjs` for the
 negative compiler, classpath and runtime controls. Automatic modules,
 child layers, dynamic changes to access, complete descriptors and a full
 JDK module image remain outside this implementation.
