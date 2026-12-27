@@ -2578,6 +2578,52 @@ function addJavaLangStringIndexOfRangeOverlays(data: Buffer): Buffer {
   ]);
 }
 
+/** Append public API declarations after the existing Character and String
+ * delegates. The helper takes the original String as its first argument. */
+function addTextOverlays(data: Buffer, string: boolean): Buffer {
+  const cp = constantPoolEnd(data), table = methodsInfo(data, cp.offset);
+  const constants: Buffer[] = [], methods: Buffer[] = [];
+  function add(value: Buffer): number {
+    return cp.count + constants.push(value) - 1;
+  }
+  const helper = add(utf8Constant(string ? 'java/lang/DoppioString' : 'java/lang/DoppioCharacter'));
+  const owner = add(Buffer.concat([Buffer.from([7]), u2(helper)]));
+  const code = add(utf8Constant('Code'));
+  function declare(name: string, parameter: string, result: string, generic?: string): void {
+    const method = add(utf8Constant(name));
+    const descriptor = add(utf8Constant('(' + parameter + ')' + result));
+    const targetDescriptor = string ? add(utf8Constant('(Ljava/lang/String;' + parameter + ')' + result)) : descriptor;
+    const pair = add(Buffer.concat([Buffer.from([12]), u2(method), u2(targetDescriptor)]));
+    const target = add(Buffer.concat([Buffer.from([10]), u2(owner), u2(pair)]));
+    const loads = string ? [0x2a] : [];
+    if (parameter) loads.push((parameter === 'I' ? 0x1a : 0x2a) + loads.length);
+    const body = Buffer.concat([Buffer.from(loads.concat([0xb8])), u2(target),
+      Buffer.from([result === 'I' || result === 'Z' ? 0xac : 0xb0])]);
+    const attributes = generic ? [Buffer.concat([u2(add(utf8Constant('Signature'))), u4(2), u2(add(utf8Constant(generic)))])] : [];
+    const flags = string ? (name === 'formatted' ? 0x81 : 1) : 9;
+    methods.push(Buffer.concat([u2(flags), u2(method), u2(descriptor), u2(1 + attributes.length),
+      u2(code), u4(body.length + 12), u2(loads.length), u2(loads.length), u4(body.length), body,
+      u2(0), u2(0), ...attributes]));
+  }
+  if (string) {
+    const text = 'Ljava/lang/String;';
+    declare('isBlank', '', 'Z');
+    for (const name of ['strip', 'stripLeading', 'stripTrailing', 'stripIndent', 'translateEscapes']) declare(name, '', text);
+    for (const name of ['repeat', 'indent']) declare(name, 'I', text);
+    declare('formatted', '[Ljava/lang/Object;', text);
+    declare('lines', '', 'Ljava/util/stream/Stream;', '()Ljava/util/stream/Stream<Ljava/lang/String;>;');
+    declare('transform', 'Ljava/util/function/Function;', 'Ljava/lang/Object;',
+      '<R:Ljava/lang/Object;>(Ljava/util/function/Function<-Ljava/lang/String;+TR;>;)TR;');
+  } else {
+    declare('codePointOf', 'Ljava/lang/String;', 'I');
+    for (const name of ['isEmoji', 'isEmojiPresentation', 'isEmojiModifier', 'isEmojiModifierBase',
+        'isEmojiComponent', 'isExtendedPictographic']) declare(name, 'I', 'Z');
+  }
+  return Buffer.concat([data.slice(0, 8), u2(cp.count + constants.length), data.slice(10, cp.offset),
+    ...constants, data.slice(cp.offset, table.countOffset), u2(table.count + methods.length),
+    data.slice(table.countOffset + 2, table.endOffset), ...methods, data.slice(table.endOffset)]);
+}
+
 function addJavaLangMathModernOverlays(data: Buffer): Buffer {
   var cp = constantPoolEnd(data),
     overlays = [
@@ -2603,7 +2649,17 @@ function addJavaLangMathModernOverlays(data: Buffer): Buffer {
       ['clamp', '(JII)I'],
       ['clamp', '(JJJ)J'],
       ['clamp', '(DDD)D'],
-      ['clamp', '(FFF)F']
+      ['clamp', '(FFF)F'],
+      ['multiplyExact', '(JI)J'],
+      ['fma', '(FFF)F'],
+      ['fma', '(DDD)D'],
+      ['powExact', '(II)I'],
+      ['powExact', '(JI)J'],
+      ['unsignedPowExact', '(II)I'],
+      ['unsignedPowExact', '(JI)J'],
+      ['unsignedMultiplyExact', '(II)I'],
+      ['unsignedMultiplyExact', '(JI)J'],
+      ['unsignedMultiplyExact', '(JJ)J']
     ],
     helperNameIndex = cp.count,
     helperClassIndex = cp.count + 1,
@@ -4478,7 +4534,7 @@ export function applyModernBootstrapOverlays(typeStr: string, data: Buffer): Buf
     data = addJavaLangRuntimeModernOverlays(data);
   }
   if (typeStr === 'Ljava/lang/Character;') {
-    data = addJavaLangCharacterModernOverlays(data);
+    data = addTextOverlays(addJavaLangCharacterModernOverlays(data), false);
   }
   if (typeStr === 'Ljava/lang/Math;' || typeStr === 'Ljava/lang/StrictMath;') {
     data = addJavaLangMathModernOverlays(data);
@@ -4491,7 +4547,7 @@ export function applyModernBootstrapOverlays(typeStr: string, data: Buffer): Buf
     data = addSplitWithDelimitersModernOverlay(data, typeStr);
   }
   if (typeStr === 'Ljava/lang/String;') {
-    data = addJavaLangStringIndexOfRangeOverlays(data);
+    data = addTextOverlays(addJavaLangStringIndexOfRangeOverlays(data), true);
   }
   if (typeStr === 'Ljava/util/concurrent/TimeUnit;') {
     data = addJavaUtilConcurrentTimeUnitModernOverlays(data);

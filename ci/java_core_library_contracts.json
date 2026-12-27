@@ -1,0 +1,86 @@
+{
+  "CoreText": {
+    "source": "335eab23a07dbf04b1afd0bc0fd9b615cb16efc9df48d2fca5fb3757011eb2fc",
+    "trees": {
+      "21": "b6fa9a2136850d633aaaa6bb2665355ebebad9cc13c82a687bff56bd739d8e5e",
+      "25": "807275b6c5ae7dfb26490c8a8b7d8b0664a2e1ec816f8c40fe678a4daad6235c"
+    },
+    "output": {
+      "21": [
+        "TEXT|whitespace=java|lines=crlf|indent=min|stripIndent=last",
+        "TRANSFORM|repeat=checked|octal=bounded|escapeErrors=3|invoke=direct,reflection,handle",
+        "RANGE|utf16=6|points=5|splitPair=bounded|errorOrder=nullFirst|case=supplementary",
+        "NAMES|inverse=11|todhri=null|face=null|rejected=5",
+        "EMOJI|probes=18|predicates=6|checksum=1501507516"
+      ],
+      "25": [
+        "TEXT|whitespace=java|lines=crlf|indent=min|stripIndent=last",
+        "TRANSFORM|repeat=checked|octal=bounded|escapeErrors=3|invoke=direct,reflection,handle",
+        "RANGE|utf16=6|points=5|splitPair=bounded|errorOrder=nullFirst|case=supplementary",
+        "NAMES|inverse=13|todhri=TODHRI LETTER A|face=FACE WITH BAGS UNDER EYES|rejected=5",
+        "EMOJI|probes=18|predicates=6|checksum=1501596889"
+      ]
+    }
+  },
+  "Java21StringIndexOfRange": {
+    "source": "14a72d345f8c5dd540181167b478b9946366bee3aa3f8ffd76943576d75e267f",
+    "trees": {
+      "21": "98a5a4dd5928d529ef92304fed4ee67a6f45642617de7072cca6a79f8ed7f070",
+      "25": "b17f5aa04b037e707787bd01d30d4d39ebfcb102df21452dd23c333a92b7d79b"
+    },
+    "output": {
+      "21": [
+        "string-indexof-range-code-points=true",
+        "string-indexof-range-substrings=true",
+        "string-indexof-range-boundaries=true",
+        "string-indexof-range-range-matrix=true",
+        "string-indexof-range-exceptions=true",
+        "string-indexof-range-reflection=true",
+        "string-indexof-range-method-handles=true",
+        "string-indexof-range-legacy-indexof=true"
+      ],
+      "25": [
+        "string-indexof-range-code-points=true",
+        "string-indexof-range-substrings=true",
+        "string-indexof-range-boundaries=true",
+        "string-indexof-range-range-matrix=true",
+        "string-indexof-range-exceptions=true",
+        "string-indexof-range-reflection=true",
+        "string-indexof-range-method-handles=true",
+        "string-indexof-range-legacy-indexof=true"
+      ]
+    }
+  },
+  "FusedArithmetic": {
+    "source": "332235af843f5099bc155a9d0a8e634f04cfca4f0b9ea4aa218801def8ebc983",
+    "trees": {
+      "21": "775469d5aea40b0b655b002b3b62c0b9d936a7ba6a30b4c236a38201c85dc793",
+      "25": "b67235816e1aa935f9dab9deebae8d645b17cb6d0afdbe2f2aad06b38a71cd97"
+    },
+    "output": {
+      "21": [
+        "PRODUCT|mixed=signed|rejected=2",
+        "FMA|double=6|rounding=single|limits=true",
+        "FMA|float=6|rounding=single|limits=true"
+      ],
+      "25": [
+        "PRODUCT|mixed=signed|rejected=2",
+        "FMA|double=6|rounding=single|limits=true",
+        "FMA|float=6|rounding=single|limits=true"
+      ]
+    }
+  },
+  "ExactPowers": {
+    "source": "f5dd6580b2898987dc6e6d55cc753cb5f5242af4dfdb5eb2cfec664324a20cd1",
+    "trees": {
+      "25": "f441f97c0c9c83a81fa871235b6106c873a0ab336891cc01ff967e33262e7902"
+    },
+    "output": {
+      "25": [
+        "POW|signed=exact|zero=1|exponent=max|rejected=4",
+        "PRODUCT|unsigned=exact|mixed=zeroExtended|rejected=4",
+        "POW|unsigned=exact|topBit=preserved|rejected=6"
+      ]
+    }
+  }
+}

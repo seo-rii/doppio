@@ -1,15 +1,18 @@
 /// <reference path="../vendor/pako.d.ts" />
 import {inflateRaw} from 'pako';
-import {release21, release25} from './UnicodeTables';
+import {release21, release25, names} from './UnicodeTables';
 
 // The two tables are immutable across VMs. Choose by the VM startup property,
 // never by the caller's class-file version or by a later System.setProperty.
 type Thread = { getJVM(): {getSystemProperty(name: string): string} };
 const tables: {[key: string]: Int32Array} = {};
-const stride = 7;
+const stride = 8;
+function profile(thread: Thread): number {
+  return thread.getJVM().getSystemProperty('doppio.unicode.release') === '21' ? 1 : 2;
+}
 
 function table(thread: Thread): Int32Array {
-  const version = thread.getJVM().getSystemProperty('doppio.unicode.release') === '21' ? '21' : '25';
+  const version = profile(thread) === 1 ? '21' : '25';
   let result = tables[version];
   if (result === undefined) {
     const encoded = version === '21' ? release21 : release25;
@@ -55,3 +58,105 @@ export const characterMethods: {[name: string]: Function} = {
   characterMethods['is' + property + '(I)Z'] = (thread: Thread, c: number) =>
     (lookup(thread, c, 1) >>> (10 + index)) & 1;
 });
+
+export const emojiMethods: {[name: string]: Function} = {};
+['Emoji', 'EmojiPresentation', 'EmojiModifier', 'EmojiModifierBase', 'EmojiComponent',
+    'ExtendedPictographic'].forEach((name, index) => {
+  emojiMethods['is' + name + '(I)Z'] = (thread: Thread, c: number) => (lookup(thread, c, 7) >>> index) & 1;
+});
+
+interface CharacterNames {
+  literals: Map<number, string>;
+  reverse: Map<string, number>;
+  ranges: {begin: number, end: number, prefix: string}[];
+}
+const dictionaries: {[key: number]: CharacterNames} = {};
+
+// The much larger name dictionary is needed only by getName and codePointOf.
+// Block-derived names share a prefix and never expand into per-point entries.
+function dictionary(thread: Thread): CharacterNames {
+  const mask = profile(thread);
+  if (dictionaries[mask]) return dictionaries[mask];
+  const table: CharacterNames = {literals: new Map(), reverse: new Map(), ranges: []};
+  const bytes = inflateRaw<Uint8Array>(Buffer.from(names, 'base64'));
+  for (const line of Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('utf8').split('\n')) {
+    const [profiles, start, length, label] = line.split('\t');
+    if (!(Number(profiles) & mask)) continue;
+    const begin = Number(start);
+    if (label.endsWith(' ')) {
+      table.ranges.push({begin, end: begin + Number(length), prefix: label});
+    } else {
+      table.literals.set(begin, label);
+      table.reverse.set(label, begin);
+    }
+  }
+  table.ranges.sort((a, b) => a.begin - b.begin);
+  return dictionaries[mask] = table;
+}
+
+export function characterName(thread: Thread, codePoint: number): string {
+  const {literals, ranges} = dictionary(thread);
+  const name = literals.get(codePoint);
+  if (name !== undefined) return name;
+  let low = 0, high = ranges.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1, range = ranges[mid];
+    if (codePoint < range.begin) high = mid;
+    else if (codePoint >= range.end) low = mid + 1;
+    else return range.prefix + codePoint.toString(16).toUpperCase();
+  }
+  return null;
+}
+
+export function codePointForName(thread: Thread, normalized: string): number {
+  const value = dictionary(thread).reverse.get(normalized);
+  if (value !== undefined) return value;
+  const suffix = normalized.substring(normalized.lastIndexOf(' ') + 1);
+  if (!/^[0-9A-F]{1,6}$/.test(suffix)) return -1;
+  const cp = parseInt(suffix, 16);
+  return characterName(thread, cp) === normalized ? cp : -1;
+}
+
+function fold(thread: Thread, cp: number): number {
+  if (cp < 128) return cp >= 65 && cp <= 90 ? cp + 32 : cp;
+  const upper = cp + lookup(thread, cp, 3);
+  return upper + lookup(thread, upper, 2);
+}
+
+function boundedPoint(value: string, i: number, start: number, end: number): number {
+  const unit = value.charCodeAt(i);
+  if (unit >= 0xd800 && unit <= 0xdbff && i + 1 < end) return value.codePointAt(i);
+  if (unit >= 0xdc00 && unit <= 0xdfff && i > start) {
+    const high = value.charCodeAt(i - 1);
+    if (high >= 0xd800 && high <= 0xdbff) return value.codePointAt(i - 1);
+  }
+  return unit;
+}
+
+/** Compare Java UTF-16 offsets, pairing surrogates only inside the requested
+ * region. A matching leading surrogate can be followed by unequal low units. */
+export function compareIgnoringCase(thread: Thread, left: string, start: number, end: number,
+    right: string, other: number, limit: number): number {
+  let i = start, j = other;
+  while (i < end && j < limit) {
+    const a = left.charCodeAt(i), b = right.charCodeAt(j);
+    if (a !== b) {
+      const pair = a >= 0xd800 && a <= 0xdfff || b >= 0xd800 && b <= 0xdfff;
+      // The compact Latin-1 comparison path on the reference JDK compares
+      // individual UTF-16 units against the Latin-1 operand.
+      if (pair && /[^\x00-\xff]/.test(left) && /[^\x00-\xff]/.test(right)) {
+        const first = boundedPoint(left,i,start,end), second = boundedPoint(right,j,other,limit);
+        const result = fold(thread, first) - fold(thread, second);
+        if (result !== 0) return result;
+        if (first > 0xffff && a <= 0xdbff) i++;
+        if (second > 0xffff && b <= 0xdbff) j++;
+      } else {
+        const result = fold(thread,a) - fold(thread,b);
+        if (result !== 0) return result;
+      }
+    }
+    i++;
+    j++;
+  }
+  return (end - start) - (limit - other);
+}

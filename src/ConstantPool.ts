@@ -3077,18 +3077,7 @@ export class MethodReference implements IConstantPoolItem {
 	          };
 	          method = <Method> syntheticMethod;
 	        } else if (syntheticCls.getInternalName() === 'Ljava/lang/String;' &&
-	            (this.signature === 'isBlank()Z' ||
-	             this.signature === 'strip()Ljava/lang/String;' ||
-	             this.signature === 'stripLeading()Ljava/lang/String;' ||
-	             this.signature === 'stripTrailing()Ljava/lang/String;' ||
-	             this.signature === 'repeat(I)Ljava/lang/String;' ||
-	             this.signature === 'indent(I)Ljava/lang/String;' ||
-	             this.signature === 'transform(Ljava/util/function/Function;)Ljava/lang/Object;' ||
-	             this.signature === 'formatted([Ljava/lang/Object;)Ljava/lang/String;' ||
-	             this.signature === 'stripIndent()Ljava/lang/String;' ||
-	             this.signature === 'translateEscapes()Ljava/lang/String;' ||
-	             this.signature === 'lines()Ljava/util/stream/Stream;' ||
-	             this.signature === 'describeConstable()Ljava/util/Optional;' ||
+	            (this.signature === 'describeConstable()Ljava/util/Optional;' ||
 	             this.signature === 'resolveConstantDesc(Ljava/lang/invoke/MethodHandles$Lookup;)Ljava/lang/String;')) {
           syntheticMethod = {
             cls: syntheticCls,
@@ -3099,15 +3088,9 @@ export class MethodReference implements IConstantPoolItem {
             attrs: [],
             signature: this.signature,
             fullSignature: syntheticFullSignature,
-            parameterTypes: this.signature === 'repeat(I)Ljava/lang/String;' ||
-	              this.signature === 'indent(I)Ljava/lang/String;' ? ['I'] :
-	              this.signature === 'transform(Ljava/util/function/Function;)Ljava/lang/Object;' ? ['Ljava/util/function/Function;'] :
-	              this.signature === 'formatted([Ljava/lang/Object;)Ljava/lang/String;' ? ['[Ljava/lang/Object;'] :
-	              this.signature === 'resolveConstantDesc(Ljava/lang/invoke/MethodHandles$Lookup;)Ljava/lang/String;' ? ['Ljava/lang/invoke/MethodHandles$Lookup;'] : [],
-	            returnType: this.signature === 'isBlank()Z' ? 'Z' :
-	              this.signature === 'transform(Ljava/util/function/Function;)Ljava/lang/Object;' ? 'Ljava/lang/Object;' :
-	              this.signature === 'lines()Ljava/util/stream/Stream;' ? 'Ljava/util/stream/Stream;' :
-	              this.signature === 'describeConstable()Ljava/util/Optional;' ? 'Ljava/util/Optional;' : 'Ljava/lang/String;',
+            parameterTypes: this.signature === 'resolveConstantDesc(Ljava/lang/invoke/MethodHandles$Lookup;)Ljava/lang/String;' ?
+              ['Ljava/lang/invoke/MethodHandles$Lookup;'] : [],
+            returnType: this.signature === 'describeConstable()Ljava/util/Optional;' ? 'Ljava/util/Optional;' : 'Ljava/lang/String;',
             getParamWordSize: function(): number {
               return this.parameterTypes.length;
             },
@@ -3115,23 +3098,9 @@ export class MethodReference implements IConstantPoolItem {
               return params.length > 1 ? [thread, params[0], params[1]] : [thread, params[0]];
             },
             getNativeFunction: function(): Function {
-              var stringSignature = this.signature,
-                stringMethod = this;
-              return function(thread: JVMThread, javaThis: JVMTypes.java_lang_String, count?: any): any {
-                var value = javaThis.toString();
-                if (stringSignature === 'isBlank()Z') {
-                  return /^[\s\u1680\u180e\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]*$/.test(value);
-                }
-                if (stringSignature === 'strip()Ljava/lang/String;') {
-                  return util.initString(thread.getBsCl(), value.replace(/^[\s\u1680\u180e\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+|[\s\u1680\u180e\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+$/g, ''));
-                }
-                if (stringSignature === 'stripLeading()Ljava/lang/String;') {
-                  return util.initString(thread.getBsCl(), value.replace(/^[\s\u1680\u180e\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/, ''));
-                }
-	                if (stringSignature === 'stripTrailing()Ljava/lang/String;') {
-	                  return util.initString(thread.getBsCl(), value.replace(/[\s\u1680\u180e\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+$/, ''));
-	                }
-	                if (stringSignature === 'describeConstable()Ljava/util/Optional;') {
+              var stringSignature = this.signature;
+              return function(thread: JVMThread, javaThis: JVMTypes.java_lang_String): any {
+                if (stringSignature === 'describeConstable()Ljava/util/Optional;') {
 	                  thread.setStatus(ThreadStatus.ASYNC_WAITING);
 	                  thread.getBsCl().initializeClass(thread, 'Ljava/util/Optional;', (optionalCls: ReferenceClassData<JVMTypes.java_lang_Object>) => {
 	                    if (optionalCls === null) {
@@ -3148,255 +3117,7 @@ export class MethodReference implements IConstantPoolItem {
 	                  });
 	                  return null;
 	                }
-	                if (stringSignature === 'resolveConstantDesc(Ljava/lang/invoke/MethodHandles$Lookup;)Ljava/lang/String;') {
-	                  return javaThis;
-	                }
-	                if (stringSignature === 'transform(Ljava/util/function/Function;)Ljava/lang/Object;') {
-	                  if (count === null) {
-	                    thread.throwNewException('Ljava/lang/NullPointerException;', '');
-                    return null;
-                  }
-                  thread.setStatus(ThreadStatus.ASYNC_WAITING);
-                  count['apply(Ljava/lang/Object;)Ljava/lang/Object;'](thread, [javaThis], (e?: JVMTypes.java_lang_Throwable, rv?: JVMTypes.java_lang_Object) => {
-                    if (e) {
-                      thread.throwException(e);
-                    } else {
-                      thread.asyncReturn(rv);
-                    }
-                  });
-                  return null;
-                }
-                if (stringSignature === 'formatted([Ljava/lang/Object;)Ljava/lang/String;') {
-                  thread.setStatus(ThreadStatus.ASYNC_WAITING);
-                  var stringCons = <any> stringMethod.cls.getConstructor(thread);
-                  stringCons['java/lang/String/format(Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/String;'](thread, [javaThis, count], (e?: JVMTypes.java_lang_Throwable, rv?: JVMTypes.java_lang_String) => {
-                    if (e) {
-                      thread.throwException(e);
-                    } else {
-                      thread.asyncReturn(rv);
-                    }
-                  });
-                  return null;
-                }
-                if (stringSignature === 'stripIndent()Ljava/lang/String;') {
-                  if (value.length === 0) {
-                    return util.initString(thread.getBsCl(), '');
-                  }
-                  var splitLines: string[] = [],
-                    start = 0,
-                    lastCode = value.charCodeAt(value.length - 1),
-                    optOut = lastCode === 10 || lastCode === 13;
-                  for (var i = 0; i < value.length; i++) {
-                    var code = value.charCodeAt(i);
-                    if (code === 10 || code === 13) {
-                      splitLines.push(value.substring(start, i));
-                      if (code === 13 && i + 1 < value.length && value.charCodeAt(i + 1) === 10) {
-                        i++;
-                      }
-                      start = i + 1;
-                    }
-                  }
-                  if (start < value.length) {
-                    splitLines.push(value.substring(start));
-                  }
-                  var outdent = 0;
-                  if (!optOut) {
-                    outdent = 2147483647;
-                    for (var lineIndex = 0; lineIndex < splitLines.length; lineIndex++) {
-                      var line = splitLines[lineIndex],
-                        firstNonWhitespace = 0;
-                      while (firstNonWhitespace < line.length) {
-                        var firstCode = line.charCodeAt(firstNonWhitespace);
-                        if ((firstCode >= 9 && firstCode <= 13) || (firstCode >= 28 && firstCode <= 32) ||
-                            firstCode === 0x1680 || (firstCode >= 0x2000 && firstCode <= 0x200a) ||
-                            firstCode === 0x2028 || firstCode === 0x2029 || firstCode === 0x205f ||
-                            firstCode === 0x3000) {
-                          firstNonWhitespace++;
-                        } else {
-                          break;
-                        }
-                      }
-                      if (firstNonWhitespace < line.length || lineIndex === splitLines.length - 1) {
-                        outdent = Math.min(outdent, firstNonWhitespace);
-                      }
-                    }
-                    if (outdent === 2147483647) {
-                      outdent = 0;
-                    }
-                  }
-                  var stripped = '';
-                  for (var lineIndex = 0; lineIndex < splitLines.length; lineIndex++) {
-                    var line = splitLines[lineIndex],
-                      firstNonWhitespace = 0;
-                    while (firstNonWhitespace < line.length) {
-                      var firstCode = line.charCodeAt(firstNonWhitespace);
-                      if ((firstCode >= 9 && firstCode <= 13) || (firstCode >= 28 && firstCode <= 32) ||
-                          firstCode === 0x1680 || (firstCode >= 0x2000 && firstCode <= 0x200a) ||
-                          firstCode === 0x2028 || firstCode === 0x2029 || firstCode === 0x205f ||
-                          firstCode === 0x3000) {
-                        firstNonWhitespace++;
-                      } else {
-                        break;
-                      }
-                    }
-                    if (firstNonWhitespace === line.length) {
-                      line = '';
-                    } else {
-                      line = line.substring(Math.min(outdent, firstNonWhitespace));
-                      var trailing = line.length;
-                      while (trailing > 0) {
-                        var trailingCode = line.charCodeAt(trailing - 1);
-                        if ((trailingCode >= 9 && trailingCode <= 13) || (trailingCode >= 28 && trailingCode <= 32) ||
-                            trailingCode === 0x1680 || (trailingCode >= 0x2000 && trailingCode <= 0x200a) ||
-                            trailingCode === 0x2028 || trailingCode === 0x2029 || trailingCode === 0x205f ||
-                            trailingCode === 0x3000) {
-                          trailing--;
-                        } else {
-                          break;
-                        }
-                      }
-                      line = line.substring(0, trailing);
-                    }
-                    if (lineIndex > 0) {
-                      stripped += '\n';
-                    }
-                    stripped += line;
-                  }
-                  if (optOut) {
-                    stripped += '\n';
-                  }
-                  return util.initString(thread.getBsCl(), stripped);
-                }
-                if (stringSignature === 'translateEscapes()Ljava/lang/String;') {
-                  var translated = '';
-                  for (var i = 0; i < value.length; i++) {
-                    var ch = value.charAt(i);
-                    if (ch !== '\\') {
-                      translated += ch;
-                      continue;
-                    }
-                    if (++i >= value.length) {
-                      thread.throwNewException('Ljava/lang/IllegalArgumentException;', 'Invalid escape sequence.');
-                      return null;
-                    }
-                    ch = value.charAt(i);
-                    if (ch === 'b') {
-                      translated += '\b';
-                    } else if (ch === 't') {
-                      translated += '\t';
-                    } else if (ch === 'n') {
-                      translated += '\n';
-                    } else if (ch === 'f') {
-                      translated += '\f';
-                    } else if (ch === 'r') {
-                      translated += '\r';
-                    } else if (ch === 's') {
-                      translated += ' ';
-                    } else if (ch === '"' || ch === "'" || ch === '\\') {
-                      translated += ch;
-                    } else if (ch === '\n') {
-                      continue;
-                    } else if (ch === '\r') {
-                      if (i + 1 < value.length && value.charAt(i + 1) === '\n') {
-                        i++;
-                      }
-                    } else if (ch >= '0' && ch <= '7') {
-                      var octal = ch;
-                      if (i + 1 < value.length && value.charAt(i + 1) >= '0' && value.charAt(i + 1) <= '7') {
-                        octal += value.charAt(++i);
-                        if (ch >= '0' && ch <= '3' &&
-                            i + 1 < value.length && value.charAt(i + 1) >= '0' && value.charAt(i + 1) <= '7') {
-                          octal += value.charAt(++i);
-                        }
-                      }
-                      translated += String.fromCharCode(parseInt(octal, 8));
-                    } else {
-                      thread.throwNewException('Ljava/lang/IllegalArgumentException;', 'Invalid escape sequence.');
-                      return null;
-                    }
-                  }
-                  return util.initString(thread.getBsCl(), translated);
-                }
-                if (stringSignature === 'indent(I)Ljava/lang/String;') {
-                  var indented = '',
-                    start = 0;
-                  while (start < value.length) {
-                    var end = start;
-                    while (end < value.length && value.charCodeAt(end) !== 10 && value.charCodeAt(end) !== 13) {
-                      end++;
-                    }
-                    var line = value.substring(start, end);
-                    if (count > 0) {
-                      for (var i = 0; i < count; i++) {
-                        indented += ' ';
-                      }
-                    } else if (count < 0) {
-                      var removable = Math.min(-count, line.length),
-                        removed = 0;
-                      while (removed < removable) {
-                        var code = line.charCodeAt(removed);
-                        if ((code >= 9 && code <= 13) || (code >= 28 && code <= 32) ||
-                            code === 0x1680 || (code >= 0x2000 && code <= 0x200a) ||
-                            code === 0x2028 || code === 0x2029 || code === 0x205f ||
-                            code === 0x3000) {
-                          removed++;
-                        } else {
-                          break;
-                        }
-                      }
-                      line = line.substring(removed);
-                    }
-                    indented += line + '\n';
-                    if (end < value.length && value.charCodeAt(end) === 13 && end + 1 < value.length && value.charCodeAt(end + 1) === 10) {
-                      start = end + 2;
-                    } else {
-                      start = end + 1;
-                    }
-                  }
-                  return util.initString(thread.getBsCl(), indented);
-                }
-                if (stringSignature === 'lines()Ljava/util/stream/Stream;') {
-                  var lines: JVMTypes.java_lang_Object[] = [],
-                    start = 0;
-                  for (var i = 0; i < value.length; i++) {
-                    var code = value.charCodeAt(i);
-                    if (code === 10 || code === 13) {
-                      lines.push(util.initString(thread.getBsCl(), value.substring(start, i)));
-                      if (code === 13 && i + 1 < value.length && value.charCodeAt(i + 1) === 10) {
-                        i++;
-                      }
-                      start = i + 1;
-                    }
-                  }
-                  if (start < value.length) {
-                    lines.push(util.initString(thread.getBsCl(), value.substring(start)));
-                  }
-                  thread.setStatus(ThreadStatus.ASYNC_WAITING);
-                  thread.getBsCl().initializeClass(thread, 'Ljava/util/stream/Stream;', (streamCls: ReferenceClassData<JVMTypes.java_lang_Object>) => {
-                    if (streamCls === null) {
-                      return;
-                    }
-                    var streamCons = <any> streamCls.getConstructor(thread),
-                      values = util.newArrayFromData<JVMTypes.java_lang_Object>(thread, thread.getBsCl(), '[Ljava/lang/Object;', lines);
-                    streamCons['java/util/stream/Stream/of([Ljava/lang/Object;)Ljava/util/stream/Stream;'](thread, [values], (e?: JVMTypes.java_lang_Throwable, rv?: JVMTypes.java_lang_Object) => {
-                      if (e) {
-                        thread.throwException(e);
-                      } else {
-                        thread.asyncReturn(rv);
-                      }
-                    });
-                  });
-                  return null;
-                }
-                if (count < 0) {
-                  thread.throwNewException('Ljava/lang/IllegalArgumentException;', 'count is negative');
-                  return null;
-                }
-                var repeated = '';
-                for (var i = 0; i < count; i++) {
-                  repeated += value;
-                }
-                return util.initString(thread.getBsCl(), repeated);
+                return javaThis;
               };
             },
             isSignaturePolymorphic: function(): boolean {
@@ -3734,18 +3455,7 @@ export class MethodReference implements IConstantPoolItem {
 	        (<any> thread).stack.push(new NativeStackFrame(syntheticWrapperMethod, [this].concat(args)));
 	        thread.setStatus(ThreadStatus.RUNNABLE);
 	      };
-	    } else if ((this.fullSignature === 'java/lang/String/isBlank()Z' ||
-	        this.fullSignature === 'java/lang/String/strip()Ljava/lang/String;' ||
-	        this.fullSignature === 'java/lang/String/stripLeading()Ljava/lang/String;' ||
-	        this.fullSignature === 'java/lang/String/stripTrailing()Ljava/lang/String;' ||
-	        this.fullSignature === 'java/lang/String/repeat(I)Ljava/lang/String;' ||
-	        this.fullSignature === 'java/lang/String/indent(I)Ljava/lang/String;' ||
-	        this.fullSignature === 'java/lang/String/transform(Ljava/util/function/Function;)Ljava/lang/Object;' ||
-	        this.fullSignature === 'java/lang/String/formatted([Ljava/lang/Object;)Ljava/lang/String;' ||
-	        this.fullSignature === 'java/lang/String/stripIndent()Ljava/lang/String;' ||
-	        this.fullSignature === 'java/lang/String/translateEscapes()Ljava/lang/String;' ||
-	        this.fullSignature === 'java/lang/String/lines()Ljava/util/stream/Stream;' ||
-	        this.fullSignature === 'java/lang/String/describeConstable()Ljava/util/Optional;' ||
+	    } else if ((this.fullSignature === 'java/lang/String/describeConstable()Ljava/util/Optional;' ||
 	        this.fullSignature === 'java/lang/String/resolveConstantDesc(Ljava/lang/invoke/MethodHandles$Lookup;)Ljava/lang/String;')
 	        && typeof this.jsConstructor.prototype[this.fullSignature] !== 'function') {
       var syntheticStringMethod = this.method;

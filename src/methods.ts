@@ -3,7 +3,7 @@ import {constructReference, constructSoftReference, readSoftReference, reachabil
 import {Flags, descriptor2typestr, forwardResult, initString, reescapeJVMName, getTypes} from './util';
 import * as util from './util';
 import ByteStream from './ByteStream';
-import {characterMethods} from './UnicodeProperties';
+import {characterMethods, emojiMethods, characterName, codePointForName, compareIgnoringCase} from './UnicodeProperties';
 import {IAttribute, AttributeContext, makeAttributes, Signature, RuntimeVisibleAnnotations, Code, ConstantValue, Exceptions, InnerClasses} from './attributes';
 import {ConstantPool, ConstUTF8, ClassReference, MethodReference, InterfaceMethodReference} from './ConstantPool';
 import {ReferenceClassData, ArrayClassData, ClassData} from './ClassData';
@@ -88,7 +88,48 @@ function kotlinCheckNotNull(thread: JVMThread, value: JVMTypes.java_lang_Object,
 }
 
 var trapped_methods: { [clsName: string]: { [methodName: string]: Function } } = {
-  'java/lang/Character': characterMethods,
+  'java/lang/String': {
+    'regionMatches(ZILjava/lang/String;II)Z': (thread: JVMThread, value: JVMTypes.java_lang_String, ignoreCase: boolean,
+        offset: number, other: JVMTypes.java_lang_String, start: number, length: number) => {
+      if (other === null) {
+        thread.throwNewException('Ljava/lang/NullPointerException;', '');
+        return;
+      }
+      const left = value.toString(), right = other.toString();
+      if (offset < 0 || start < 0 || offset > left.length - length || start > right.length - length) return 0;
+      if (length <= 0) return 1;
+      if (!ignoreCase) return left.substring(offset, offset + length) === right.substring(start, start + length) ? 1 : 0;
+      return compareIgnoringCase(thread, left, offset, offset + length, right, start, start + length) === 0 ? 1 : 0;
+    }
+  },
+  'java/lang/String$CaseInsensitiveComparator': {
+    'compare(Ljava/lang/String;Ljava/lang/String;)I': (thread: JVMThread, receiver: JVMTypes.java_lang_Object,
+        first: JVMTypes.java_lang_String, second: JVMTypes.java_lang_String) => {
+      if (first === null || second === null) {
+        thread.throwNewException('Ljava/lang/NullPointerException;', '');
+        return;
+      }
+      const left = first.toString(), right = second.toString();
+      return compareIgnoringCase(thread, left, 0, left.length, right, 0, right.length);
+    }
+  },
+  'java/lang/Character': {
+    ...characterMethods,
+    'getName(I)Ljava/lang/String;': (thread: JVMThread, cp: number) => {
+      if (cp < 0 || cp > 0x10ffff) {
+        thread.throwNewException('Ljava/lang/IllegalArgumentException;',
+          'Not a valid Unicode code point: 0x' + (cp >>> 0).toString(16).toUpperCase());
+        return;
+      }
+      const name = characterName(thread, cp);
+      return name === null ? null : util.initString(thread.getBsCl(), name);
+    }
+  },
+  'java/lang/DoppioCharacter': {
+    ...emojiMethods,
+    'lookupName(Ljava/lang/String;)I': (thread: JVMThread, name: JVMTypes.java_lang_String) =>
+      codePointForName(thread, name.toString())
+  },
   'java/lang/Class': {
     'getSimpleName()Ljava/lang/String;': function(thread: JVMThread, javaThis: JVMTypes.java_lang_Class): JVMTypes.java_lang_String {
       var cls = javaThis.$cls,

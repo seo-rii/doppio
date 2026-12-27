@@ -26,8 +26,15 @@ public final class UnicodeSnapshot {
         if (Character.isSpaceChar(c)) properties |= 1 << 24;
         if (Character.isWhitespace(c)) properties |= 1 << 25;
         if (Character.isMirrored(c)) properties |= 1 << 26;
+        int pictographs = 0;
+        if (Character.isEmoji(c)) pictographs |= 1;
+        if (Character.isEmojiPresentation(c)) pictographs |= 2;
+        if (Character.isEmojiModifier(c)) pictographs |= 4;
+        if (Character.isEmojiModifierBase(c)) pictographs |= 8;
+        if (Character.isEmojiComponent(c)) pictographs |= 16;
+        if (Character.isExtendedPictographic(c)) pictographs |= 32;
         int[] current = {properties, Character.toLowerCase(c)-c, Character.toUpperCase(c)-c,
-            Character.toTitleCase(c)-c, Character.getNumericValue(c), Character.digit(c,36)};
+            Character.toTitleCase(c)-c, Character.getNumericValue(c), Character.digit(c,36), pictographs};
         if (c > Character.MAX_CODE_POINT || !Arrays.equals(current,previous)) {
           out.writeInt(c);
           for (int property : current) out.writeInt(property);

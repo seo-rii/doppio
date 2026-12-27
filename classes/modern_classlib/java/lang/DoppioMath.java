@@ -157,4 +157,61 @@ final class DoppioMath {
     }
     return Math.min(max, Math.max(value, min));
   }
+
+  static long multiplyExact(long x, int y) { return Math.multiplyExact(x, (long) y); }
+
+  static int unsignedMultiplyExact(int x, int y) {
+    long product = (x & LONG_MASK) * (y & LONG_MASK);
+    if ((product >>> 32) != 0) throw new ArithmeticException("unsigned integer overflow");
+    return (int) product;
+  }
+
+  static long unsignedMultiplyExact(long x, int y) { return unsignedMultiplyExact(x, y & LONG_MASK); }
+
+  static long unsignedMultiplyExact(long x, long y) {
+    if (unsignedMultiplyHigh(x, y) != 0) throw new ArithmeticException("unsigned long overflow");
+    return x * y;
+  }
+
+  static int powExact(int base, int exponent) { return power(base, exponent, false); }
+  static int unsignedPowExact(int base, int exponent) { return power(base, exponent, true); }
+  static long powExact(long base, int exponent) { return power(base, exponent, false); }
+  static long unsignedPowExact(long base, int exponent) { return power(base, exponent, true); }
+
+  private static int power(int x, int exponent, boolean unsigned) {
+    if (exponent < 0) throw new ArithmeticException("negative exponent");
+    int value = 1;
+    for (int n = exponent; n > 0; n >>>= 1) {
+      if ((n & 1) != 0) value = unsigned ? unsignedMultiplyExact(value, x) : Math.multiplyExact(value, x);
+      if (n > 1) x = unsigned ? unsignedMultiplyExact(x, x) : Math.multiplyExact(x, x);
+    }
+    return value;
+  }
+
+  private static long power(long x, int exponent, boolean unsigned) {
+    if (exponent < 0) throw new ArithmeticException("negative exponent");
+    long value = 1;
+    for (int n = exponent; n > 0; n >>>= 1) {
+      if ((n & 1) != 0) value = unsigned ? unsignedMultiplyExact(value, x) : Math.multiplyExact(value, x);
+      if (n > 1) x = unsigned ? unsignedMultiplyExact(x, x) : Math.multiplyExact(x, x);
+    }
+    return value;
+  }
+
+  // Construct exact decimal values from the binary inputs and round only once.
+  private static java.math.BigDecimal sum(double x, double y, double z) {
+    return new java.math.BigDecimal(x).multiply(new java.math.BigDecimal(y)).add(new java.math.BigDecimal(z));
+  }
+
+  static double fma(double x, double y, double z) {
+    if (!Double.isFinite(x) || !Double.isFinite(y) || x == 0 || y == 0) return x * y + z;
+    if (!Double.isFinite(z)) return z;
+    return sum(x, y, z).doubleValue();
+  }
+
+  static float fma(float x, float y, float z) {
+    if (!Float.isFinite(x) || !Float.isFinite(y) || x == 0 || y == 0) return x * y + z;
+    if (!Float.isFinite(z)) return z;
+    return sum(x, y, z).floatValue();
+  }
 }

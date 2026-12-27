@@ -323,9 +323,46 @@ const lifecycle = (owner, name, descriptor) => lifecycleMethods.some(([cls, meth
 
 const sequences = ['java/util/Collections', 'java/util/LinkedList', 'java/util/LinkedHashSet', 'java/util/LinkedHashMap'];
 
+const textDescriptors = {
+  'java/lang/String': {
+    isBlank:'()Z', strip:'()Ljava/lang/String;', stripLeading:'()Ljava/lang/String;', stripTrailing:'()Ljava/lang/String;',
+    stripIndent:'()Ljava/lang/String;', translateEscapes:'()Ljava/lang/String;',
+    repeat:'(I)Ljava/lang/String;', indent:'(I)Ljava/lang/String;', formatted:'([Ljava/lang/Object;)Ljava/lang/String;',
+    transform:'(Ljava/util/function/Function;)Ljava/lang/Object;', lines:'()Ljava/util/stream/Stream;'
+  },
+  'java/lang/Character': {
+    isEmoji:'(I)Z', isEmojiPresentation:'(I)Z', isEmojiModifier:'(I)Z', isEmojiModifierBase:'(I)Z',
+    isEmojiComponent:'(I)Z', isExtendedPictographic:'(I)Z', codePointOf:'(Ljava/lang/String;)I'
+  }
+};
+const arithmeticDescriptors = ['multiplyExact(JI)J','fma(DDD)D','fma(FFF)F','powExact(II)I','powExact(JI)J',
+  'unsignedPowExact(II)I','unsignedPowExact(JI)J','unsignedMultiplyExact(II)I','unsignedMultiplyExact(JI)J',
+  'unsignedMultiplyExact(JJ)J'];
+function coreLibraryMethod(owner, name, descriptor) {
+  return textDescriptors[owner]?.[name] === descriptor ||
+    (['java/lang/Math','java/lang/StrictMath'].includes(owner) && arithmeticDescriptors.includes(name+descriptor));
+}
+
+test('core text and arithmetic methods retain their API flags and exact helper bindings', () => {
+  const added = inventory.generated.filter(({className, member}) =>
+    coreLibraryMethod(className,member.name,member.descriptor));
+  assert.equal(added.length,38);
+  assert.equal(new Set(added.map(({className,member}) => className+member.name+member.descriptor)).size,38);
+  for (const {className, member, input} of added) {
+    const text = className === 'java/lang/String';
+    assert.equal(member.flags, text ? (member.name === 'formatted' ? 0x81 : 1) : 9);
+    const invoke = decodeMethodCode(input).instructions.at(-2);
+    assert.equal(invoke.opcode,0xb8);
+    const target = input.constantPool.get(invoke.cpIndex);
+    assert.equal(target.classInfo.name,'Ljava/lang/Doppio'+(text?'String':className==='java/lang/Character'?'Character':'Math')+';');
+    assert.equal(target.nameAndTypeInfo.name,member.name);
+    assert.equal(target.nameAndTypeInfo.descriptor,text?'(Ljava/lang/String;'+member.descriptor.slice(1):member.descriptor);
+  }
+});
+
 test('E1 and ServiceLoader add 18 delegates while preserving the 152 D4 and earlier overlay bodies', () => {
   assert.equal(inventory.selected.length, 62);
-  assert.equal(inventory.generated.length, 454);
+  assert.equal(inventory.generated.length, 492);
   assert.equal(inventory.unchanged, 2182);
   assert.equal(inventory.generated.filter(entry => isNominalConstantDelegate(entry.className, entry.member.name)).length, 3);
   assert.equal(nominalDescriptorAliases.length, 1, 'Only the held-type descriptor native redirects a stock MethodType method');
@@ -335,9 +372,11 @@ test('E1 and ServiceLoader add 18 delegates while preserving the 152 D4 and earl
   const identity = inventory.generated.map(({className, member, bytes}) =>
     [className, member.name, member.descriptor, member.flags, member.code.maxStack, member.code.maxLocals,
       bytes.toString('hex')]);
-  const earlier = identity.filter(([owner,name]) => !additions.includes(owner) &&
+  const beforeCore = identity.filter(([owner,name,descriptor]) => !coreLibraryMethod(owner,name,descriptor));
+  assert.equal(beforeCore.length, 454);
+  const earlier = beforeCore.filter(([owner,name]) => !additions.includes(owner) &&
     !(owner === 'java/nio/MappedByteBuffer' && name !== 'force'));
-  const added = identity.filter(row => !earlier.includes(row));
+  const added = beforeCore.filter(row => !earlier.includes(row));
   assert.equal(added.filter(([owner]) => owner === 'java/util/Arrays').length,59);
   assert.equal(added.filter(([owner]) => owner.startsWith('java/util/concurrent/atomic/')).length,91);
   assert.equal(added.filter(([owner]) => owner.startsWith('java/nio/')).length,134);
@@ -748,12 +787,12 @@ test('every generated overlay body passes pure decoding and type checking withou
   const {failures, obligations} = verifyAll(inventory.generated);
   assert.deepEqual(failures, []);
   assert.ok(obligations > 0, 'symbolic obligations are retained, not bypassed or claimed discharged');
-  t.diagnostic('454 generated methods checked; ' + obligations + ' metadata obligations remain for linking');
+  t.diagnostic('492 generated methods checked; ' + obligations + ' metadata obligations remain for linking');
 });
 
 test('all original and generated Code methods in transformed bootstrap classes pass pure verification', t => {
-  assert.equal(inventory.all.length, 2636);
+  assert.equal(inventory.all.length, 2674);
   const {failures, obligations} = verifyAll(inventory.all);
   assert.deepEqual(failures, []);
-  t.diagnostic('2636 methods checked; ' + obligations + ' metadata obligations remain for linking');
+  t.diagnostic('2674 methods checked; ' + obligations + ' metadata obligations remain for linking');
 });
