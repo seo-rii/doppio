@@ -103,7 +103,7 @@ describe the old runtime.
 | Scope | Command | Independently observed outcomes |
 | --- | --- | --- |
 | F1 | `node ci/library_probes.mjs F1` | 30 of 30 matched, including both link groups |
-| F2 | `node ci/http_exchange.mjs` | Six loopback comparisons passed |
+| F2 | `node ci/http_exchange.mjs` | Six exchange and six demand comparisons passed. Eight controls verified origin denials |
 | F3 | `node ci/java_process_lifecycle_test.mjs` | 24 checks, including expected denials and platform-thread statistics |
 | F4 | `node ci/foreign_memory.mjs` | Three Java 25 runs matched for memory and unary calls |
 | G1 and G2 | `node ci/module_layer_browser.mjs` | 18 launches matched for exploded modules and modular JARs |
@@ -121,8 +121,12 @@ the guest should reach. The bridge uses Fetch without credentials,
 checks the origin again at dispatch and does not follow redirects.
 The [driver](../ci/library_probes/HttpExchangeProbe.java) compares a UTF-8
 GET, header propagation, binary POST, timeout and future cancellation.
-Chromium enforces CORS. The host bounds buffered responses at 16 MiB.
-The response facade reports HTTP/1.1 and exposes no SSL session. Full
+Chromium enforces CORS. The host caps each request and response at 16 MiB. The
+[demand probe](../ci/library_probes/HttpDemandProbe.java) withholds the
+last byte until the first onNext call and requests two chunks separately.
+It checks that a guest cannot override a missing or different origin grant.
+The bridge keeps one chunk of lookahead to distinguish a body from EOF.
+The response facade reports HTTP/1.1 and exposes no SSL session. Request
 streaming, protocol negotiation, WebSockets and raw TCP/UDP remain open.
 
 **F3.** Child launch is disabled by default. On Linux Node with
@@ -137,7 +141,8 @@ information, CPU accounting, deadlock detection and JMX remain open.
 
 **F4.** Java 25 uses [arenas](../classes/modern_classlib/java/lang/foreign/Arena.java)
 and segments backed by the VM heap or a byte array. Tests include scalar
-and sequence layouts, byte order, overlap, bounds, alignment, read-only
+and sequence layouts, structs, unions, explicit padding, nested group
+and sequence offsets, byte order, overlap, bounds, alignment, read-only
 access, cross-thread ownership and invalidation at close. The only tested
 foreign signature is native-order `int(int)`. The guest resolves `abs`
 to a fixed WebAssembly export. An arena-scoped callback goes through a
