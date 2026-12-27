@@ -21,6 +21,32 @@ function run(command, args, cwd, status = 0) {
 }
 
 for (const release of [21, 25]) {
+  test('JDK ' + release + ' child module layers, resolution, providers and controller isolation', t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'doppio-layers-'));
+    t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+    const home = toolchains.find(entry => entry.feature === release).home;
+    const fixture = path.join(fixtures, 'layers');
+    const plugins = path.join(dir, 'layers/plugins');
+    run(path.join(home, 'bin/javac'), ['--release', String(release), '-proc:none', '-g', '-parameters',
+      '-encoding', 'UTF-8', '--module-source-path', fixture, '-d', 'compiled',
+      '--module', 'host.app,layer.api,layer.bridge,layer.provider'], dir);
+    fs.mkdirSync(plugins, {recursive: true});
+    fs.cpSync(path.join(dir, 'compiled/host.app'), path.join(dir, 'layers/host.app'), {recursive: true});
+    for (const name of ['layer.api', 'layer.bridge']) {
+      fs.cpSync(path.join(dir, 'compiled', name), path.join(plugins, name), {recursive: true});
+    }
+    const payload = 'layer.bridge/layer/hidden/payload.txt';
+    fs.copyFileSync(path.join(fixture, payload), path.join(plugins, payload));
+    run(path.join(home, 'bin/jar'), ['--create', '--file', 'layers/plugins/layer.provider.jar',
+      '-C', 'compiled/layer.provider', '.'], dir);
+    const launch = ['--module-path', 'layers', '-m', 'host.app/host.app.Main', plugins];
+    const oracle = run(path.join(home, 'bin/java'), ['-Xverify:all', ...launch], dir);
+    assert.equal(oracle.stdout, 'MODULES|layers|finder|reader|resolve|bind|one|many|custom|controller|services|resources\n');
+    const result = run(process.execPath, ['--no-deprecation', runner, ...launch], dir);
+    assert.equal(result.stdout, oracle.stdout);
+    assert.equal(result.stderr, '');
+  });
+
   test('JDK ' + release + ' explicit boot layer, qualified access and service binding', t => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'doppio-modules-'));
     t.after(() => fs.rmSync(dir, {recursive: true, force: true}));

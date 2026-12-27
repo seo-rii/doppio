@@ -17,7 +17,7 @@ const releases = [21, 25];
 validateToolchains(toolchains, JSON.parse(lock), hash(lock), releases);
 
 const revision = () => execFileSync('git', ['rev-parse', 'HEAD'], {encoding: 'utf8'}).trim();
-const sources = () => Object.fromEntries(['src', 'binding', 'dynamic', 'automatic', 'mixed'].map(name =>
+const sources = () => Object.fromEntries(['src', 'binding', 'dynamic', 'automatic', 'mixed', 'layers'].map(name =>
   [name, browserInputInventory(path.join(fixtures, name))]));
 const ledger = {
   commit: revision(), runtime: runtimeSnapshot(root, runner), sources: sources(),
@@ -39,6 +39,7 @@ const dynamic = 'MODULES|dynamic|caller|reflection|lookup|direct|delegated|unnam
 const automatic = 'MODULES|automatic|filename|manifest|reads|opens|constructor|service\n';
 const automaticRoot = 'MODULES|automatic-root|service|manifest-main\n';
 const mixed = 'MODULES|mixed|caller|uses|context|explicit|isolation|order|dedup|reload|stream|factory|errors|descriptor\n';
+const layers = 'MODULES|layers|finder|reader|resolve|bind|one|many|custom|controller|services|resources\n';
 const plain = 'SERVICES|classpath|context|explicit|dedup|cache|reload|stream|errors\n';
 console.log(output);
 save();
@@ -101,6 +102,20 @@ try {
     await build('javac', [...javac, '--module-path', 'automatic', '-d', 'automatic/legacy.client',
       file('client/module-info.java'), file('client/legacy/app/Main.java')]);
 
+    // Keep child modules outside the boot search. ModuleFinder in the
+    // application discovers two exploded modules and one provider JAR.
+    await build('javac', [...javac, '--module-source-path', path.join(fixtures, 'layers'), '-d', 'compiled',
+      '--module', 'host.app,layer.api,layer.bridge,layer.provider']);
+    const plugins = path.join(cwd, 'layers/plugins');
+    fs.mkdirSync(plugins, {recursive: true});
+    fs.cpSync(path.join(cwd, 'compiled/host.app'), path.join(cwd, 'layers/host.app'), {recursive: true});
+    for (const name of ['layer.api', 'layer.bridge']) {
+      fs.cpSync(path.join(cwd, 'compiled', name), path.join(plugins, name), {recursive: true});
+    }
+    const payload = 'layer.bridge/layer/hidden/payload.txt';
+    fs.copyFileSync(path.join(fixtures, 'layers', payload), path.join(plugins, payload));
+    await build('jar', ['--create', '--file', 'layers/plugins/layer.provider.jar', '-C', 'compiled/layer.provider', '.']);
+
     const source = name => path.join(fixtures, 'mixed', name);
     await build('javac', [...javac, '--module-source-path', source('modules'), '-d', 'mixed',
       '--module', 'mix.api,mix.app,mix.provider']);
@@ -113,6 +128,7 @@ try {
     }
 
     for (const [format, moduleName, mainClass, args, expected] of [
+      ['layers', 'host.app', 'host.app.Main', [plugins], layers],
       ['mixed', 'mix.app', 'mix.app.Main', [path.join(cwd, 'mixed/loose')], mixed],
       ['plain', undefined, 'mix.plain.Main', [], plain],
       ['mods', 'probe.app', 'probe.app.Main', [], qualified],
@@ -126,7 +142,8 @@ try {
       const input = browserInputInventory(classesPath);
       // The same loose classes and service files are mounted below /classes
       // in BrowserFS. Both VMs pass the directory to a real URLClassLoader.
-      const browserArgs = format === 'mixed' ? ['/classes/loose'] : args;
+      const browserArgs = format === 'mixed' ? ['/classes/loose'] :
+        format === 'layers' ? ['/classes/plugins'] : args;
       const launch = (root, options) => moduleName ?
         ['--module-path', root, '-m', moduleName + '/' + mainClass, ...options] :
         ['-cp', root, mainClass, ...options];
@@ -156,7 +173,7 @@ try {
     }
   }
   ledger.browserIntegrity = browser.verifyIntegrity();
-  assert.equal(ledger.rows.length, 48);
+  assert.equal(ledger.rows.length, 54);
   assert.equal(revision(), ledger.commit);
   assert.deepEqual(sources(), ledger.sources);
   assert.deepEqual(runtimeSnapshot(root, runner), ledger.runtime);

@@ -15,6 +15,7 @@ in `build/module-layer-*/results.json`.
 | [Live grants](../ci/library_probes/dynamic) | Caller checks, repeated changes, delegated opens, distinct unnamed loaders, and the distinction between static declarations and added service uses |
 | [Automatic JARs](../ci/library_probes/automatic) | Filename and manifest names, version, entry point, implied reads, ordered service declarations, constructor discovery and provider type |
 | [Mixed module and class path](../ci/library_probes/mixed/modules) | Context and explicit loaders, isolated loader, named providers before loose classes, duplicate suppression, retained handles after reload and deferred construction |
+| [Child layers](../ci/library_probes/layers) | Directory and JAR discovery, descriptor-only resolution, service binding, loader identity, live grants, resource encapsulation and sibling-layer isolation |
 | [Class path alone](../ci/library_probes/mixed/plain) | A constructor provider with an unrelated static factory, missing and wrong service types, missing public no-argument constructor, failing constructor and duplicate entries |
 
 The mixed test checks static factory return types and initialization counters.
@@ -31,6 +32,16 @@ data, package suppliers, truncation, qualified declarations, access flags,
 provider order, versions, builder validation and immutable snapshots.
 Boot descriptors use the bytes saved during resolution. For a JAR without
 a descriptor, the VM supplies the automatic module's discovered metadata.
+
+The child-layer fixture starts with a named host and a separate plugin
+directory. It resolves two exploded modules with and without binding the
+provider in a modular JAR. The same configuration is instantiated with a
+shared loader and with a separate loader for every module. Both call code
+in a dependency and find their own provider. A custom URLClassLoader defines
+a third copy of the API. The tests check closed readers, a missing root,
+invalid parents and a second assignment to the same loader. Additional
+in-memory references exercise cyclic dependencies, overlapping exports
+and optional transitive dependencies without opening class files.
 
 ## Running the checks
 
@@ -49,9 +60,14 @@ node ci/module_layer_browser.mjs
 
 ## Boundaries
 
-The runtime provides a boot graph and a synthetic `java.base` for the retained
-platform image. Additional user-defined module layers, a complete JDK system
-image and security-manager context equivalence remain outside these checks.
+The retained platform image provides a synthetic `java.base`. System module
+discovery exposes this single image module. The tests use file-backed
+directories and ordinary JARs. They do not cover multi-release JAR selection,
+signed archives, a complete JDK system image, security-manager contexts,
+all multi-parent conflict cases or changes to native-access policy.
+The native-access query checks the default for java.base and user modules.
+Enabling access requires an authorized caller. The JDK 25 warning policy and
+command-line grants are outside this profile.
 The descriptor reader checks structural and declaration errors exercised by
 the probes. Exhaustive malformed class files, all historical class-file
 versions and all version-string edge cases remain unverified.
