@@ -104,6 +104,13 @@ jobs:
           node ci/jdbc_values.mjs
           test -s build/jdbc-values-*/results.json
 
+      - name: Check annotation processing defaults
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          node ci/java_annotation_processing_test.mjs
+          test -s build/java-annotation-processing-results.json
+
       # Reuse one runtime and retain independent failures without hiding them.
       - name: Check weak reference registration and mapping ownership
         if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
@@ -252,6 +259,7 @@ jobs:
             build/io-path-*/results.json
             build/java-language-model-results.json
             build/jdbc-values-*/results.json
+            build/java-annotation-processing-results.json
             build/java-reference-collection-results.json
             build/java-soft-reference-results.json
             build/java-library-extensions-results.json
