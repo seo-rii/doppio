@@ -1,3 +1,4 @@
+import {noteArrayDemand} from './ReferenceProcessing';
 import {ext_classname, Flags, descriptor2typestr, boxClassName, asyncForEach, typedArraysSupported, jvmName2JSName, initialValue} from './util';
 import * as util from './util';
 import ByteStream from './ByteStream';
@@ -917,6 +918,10 @@ export class ArrayClassData<T> extends ClassData {
         }
       }\n`)
     }
+    if (jsArrCons !== 'Array') {
+      // Keep small allocations off the reference-processing path.
+      outputStream.write(`    if (this.array.byteLength >= 65536 && thread) noteArrayDemand(thread, this.array.buffer);\n`);
+    }
     outputStream.write(`  }
 
   ${jsClassName}.prototype.slice = ${this._getSliceMethod()};
@@ -926,8 +931,9 @@ export class ArrayClassData<T> extends ClassData {
   return ${jsClassName};`);
     // All arrays extend java/lang/Object
     // function _create(extendClass, cls, superCls, gLongZero, thread) {
-    const fcn = new Function("extendClass", "cls", "superCls", "gLongZero", "thread", "getRef", "util", outputStream.flush());
-    return fcn(extendClass, this, this.superClass, gLong.ZERO, thread, getRef, util);
+    const fcn = new Function("extendClass", "cls", "superCls", "gLongZero", "thread", "getRef", "util",
+      "noteArrayDemand", outputStream.flush());
+    return fcn(extendClass, this, this.superClass, gLong.ZERO, thread, getRef, util, noteArrayDemand);
   }
 
   public getConstructor(thread: JVMThread): IJVMConstructor<JVMTypes.JVMArray<T>> {

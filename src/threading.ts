@@ -1,3 +1,4 @@
+import {releaseSoftReferences} from './ReferenceProcessing';
 import {moduleEntry} from './ModuleAccess';
 import {ClassData, IJVMConstructor, ReferenceClassData} from './ClassData';
 import {ClassLoader, BootstrapClassLoader} from './ClassLoader';
@@ -1377,6 +1378,7 @@ export class JVMThread implements Thread {
    */
   public throwNewException<T extends JVMTypes.java_lang_Throwable>(clsName: string, msg: string) {
     if (this.isHalted()) return;
+    if (clsName === 'Ljava/lang/OutOfMemoryError;') releaseSoftReferences(this);
     let loader = this.getLoader();
     var cls = <ReferenceClassData<T>> loader.getInitializedClass(this, clsName),
       throwException = () => {

@@ -1,4 +1,4 @@
-import {constructReference, reachabilityFence} from './ReferenceProcessing';
+import {constructReference, constructSoftReference, readSoftReference, reachabilityFence} from './ReferenceProcessing';
 import {Flags, descriptor2typestr, forwardResult, initString, reescapeJVMName, getTypes} from './util';
 import * as util from './util';
 import ByteStream from './ByteStream';
@@ -234,6 +234,11 @@ var trapped_methods: { [clsName: string]: { [methodName: string]: Function } } =
     // Host registrations use the lazy DoppioReferenceHandler instead.
     '<clinit>()V': function (thread: JVMThread): void { },
     'reachabilityFence(Ljava/lang/Object;)V': reachabilityFence
+  },
+  'java/lang/ref/SoftReference': {
+    '<init>(Ljava/lang/Object;)V': constructSoftReference,
+    '<init>(Ljava/lang/Object;Ljava/lang/ref/ReferenceQueue;)V': constructSoftReference,
+    'get()Ljava/lang/Object;': readSoftReference
   },
   'java/lang/ref/WeakReference': {
     '<init>(Ljava/lang/Object;)V': constructReference,
