@@ -145,7 +145,13 @@ public final class DoppioLinker implements Linker, SymbolLookup {
     if (abi.length() != arguments.length + 1) throw new IllegalArgumentException("Wrong argument count");
     long[] words = new long[arguments.length];
     for (int i = 0; i < words.length; i++) words[i] = bits(abi.charAt(i + 1), arguments[i]);
-    if (function.target != null) return symbol.upcall0(abi, words);
+    if (function.target != null) {
+      // Keep the arena alive across reentrant calls, without holding its monitor
+      // while arbitrary guest code runs in the callback.
+      symbol.arena.acquire();
+      try { return symbol.upcall0(abi, words); }
+      finally { symbol.arena.release(); }
+    }
     return scalar(abi.charAt(0), call0(function.name, words));
   }
 

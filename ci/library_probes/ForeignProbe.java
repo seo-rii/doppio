@@ -14,6 +14,11 @@ public final class ForeignProbe {
     catch (Throwable e) { if (type.isInstance(e)) return; throw new AssertionError(e); }
     throw new AssertionError(type);
   }
+  static int closeDuringCall(Arena arena) {
+    try { arena.close(); return 0; }
+    catch (IllegalStateException busy) { return 1; }
+    catch (Throwable other) { return -1; }
+  }
   static int plusTwo(int value) { return value + 2; }
   static long mix(long base, double scaled, int offset, float fractional) {
     return base + (long)(scaled * 4) + offset + (long)(fractional * 8);
@@ -267,6 +272,11 @@ public final class ForeignProbe {
       MemorySegment stub = linker.upcallStub(target, descriptor, arena);
       var callback = linker.downcallHandle(stub, descriptor);
       check((int)callback.invokeExact(40) == 42);
+      var guarded = MethodHandles.lookup().findStatic(ForeignProbe.class, "closeDuringCall",
+          MethodType.methodType(int.class, Arena.class)).bindTo(arena);
+      var guardType = FunctionDescriptor.of(JAVA_INT);
+      var guard = linker.downcallHandle(linker.upcallStub(guarded, guardType, arena), guardType);
+      check((int)guard.invokeExact() == 1 && arena.scope().isAlive());
     }
     System.out.println("linker: int(int) downcall upcall absent");
     typedCalls(linker);

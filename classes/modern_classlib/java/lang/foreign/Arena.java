@@ -46,9 +46,17 @@ final class DoppioArena implements Arena, MemorySegment.Scope {
     allocations.regions.add(region);
     return new DoppioSegment(this, region, 0, (int)bytes, false);
   }
+  private int activeCalls;
+  synchronized void acquire() {
+    check();
+    activeCalls++;
+  }
+  synchronized void release() { activeCalls--; }
+
   public synchronized void close() {
     if (!closeable) throw new UnsupportedOperationException();
     check();
+    if (activeCalls != 0) throw new IllegalStateException("Arena is in use");
     alive = false;
     allocations.run();
   }
