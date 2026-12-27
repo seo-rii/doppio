@@ -357,8 +357,53 @@ export default function (): any {
 
   }
 
+  // Never derive an allocation from a guest-supplied pointer. Only this
+  // owner object can access or return its original (possibly padded) block.
+  const regions = new WeakMap<object, {raw: number, base: number, size: number}>();
+  function byteAddress(thread: JVMThread, owner: object, index: number): number {
+    const region = regions.get(owner);
+    if (!region) thread.throwNewException('Ljava/lang/IllegalStateException;', 'Region is closed');
+    else if (index < 0 || index >= region.size) thread.throwNewException('Ljava/lang/IndexOutOfBoundsException;', '');
+    else return region.base + index;
+    return 0;
+  }
+  class ForeignRegion {
+    public static 'allocate0(II)J'(thread: JVMThread, owner: object, size: number, alignment: number): Long {
+      if (regions.has(owner) || size < 0 || alignment <= 0 || (alignment & (alignment - 1)) !== 0) {
+        thread.throwNewException('Ljava/lang/IllegalArgumentException;', 'Invalid region');
+        return;
+      }
+      const heap = thread.getJVM().getHeap();
+      try {
+        const raw = heap.malloc(Math.max(size, 1) + alignment - 1, true);
+        const base = Math.ceil(raw / alignment) * alignment;
+        heap.get_buffer(base, size).fill(0);
+        regions.set(owner, {raw, base, size});
+        return Long.fromNumber(base);
+      } catch (error) {
+        thread.throwNewException('Ljava/lang/OutOfMemoryError;', 'Foreign memory allocation failed');
+      }
+    }
+    public static 'release0()V'(thread: JVMThread, owner: object): void {
+      const region = regions.get(owner);
+      if (region) {
+        regions.delete(owner);
+        thread.getJVM().getHeap().free(region.raw);
+      }
+    }
+    public static 'read0(I)B'(thread: JVMThread, owner: object, index: number): number {
+      const address = byteAddress(thread, owner, index);
+      if (address) return thread.getJVM().getHeap().get_signed_byte(address);
+    }
+    public static 'write0(IB)V'(thread: JVMThread, owner: object, index: number, value: number): void {
+      const address = byteAddress(thread, owner, index);
+      if (address) thread.getJVM().getHeap().set_signed_byte(address, value);
+    }
+  }
+
   // Export line. This is what DoppioJVM sees.
   return {
+    'java/lang/foreign/DoppioRegion': ForeignRegion,
     'java/nio/Bits': java_nio_Bits,
     'java/nio/MappedByteBuffer': java_nio_MappedByteBuffer
   };
