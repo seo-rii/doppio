@@ -1327,209 +1327,7 @@ export class MethodReference implements IConstantPoolItem {
             }
           };
           method = <Method> syntheticMethod;
-	        } else if (syntheticCls.getInternalName() === 'Ljava/util/concurrent/CompletableFuture;' &&
-		            (this.signature === 'completedStage(Ljava/lang/Object;)Ljava/util/concurrent/CompletionStage;' ||
-		             this.signature === 'delayedExecutor(JLjava/util/concurrent/TimeUnit;)Ljava/util/concurrent/Executor;' ||
-		             this.signature === 'delayedExecutor(JLjava/util/concurrent/TimeUnit;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/Executor;' ||
-		             this.signature === 'failedFuture(Ljava/lang/Throwable;)Ljava/util/concurrent/CompletableFuture;' ||
-		             this.signature === 'failedStage(Ljava/lang/Throwable;)Ljava/util/concurrent/CompletionStage;')) {
-		          syntheticMethod = {
-		            cls: syntheticCls,
-		            slot: -1,
-		            accessFlags: syntheticAccessFlags,
-		            name: this.nameAndTypeInfo.name,
-		            rawDescriptor: this.nameAndTypeInfo.descriptor,
-		            attrs: [],
-		            signature: this.signature,
-		            fullSignature: syntheticFullSignature,
-		            parameterTypes: this.signature === 'delayedExecutor(JLjava/util/concurrent/TimeUnit;)Ljava/util/concurrent/Executor;' ?
-		              ['J', 'Ljava/util/concurrent/TimeUnit;'] :
-		              this.signature === 'delayedExecutor(JLjava/util/concurrent/TimeUnit;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/Executor;' ?
-		                ['J', 'Ljava/util/concurrent/TimeUnit;', 'Ljava/util/concurrent/Executor;'] :
-		                [this.signature === 'completedStage(Ljava/lang/Object;)Ljava/util/concurrent/CompletionStage;' ? 'Ljava/lang/Object;' : 'Ljava/lang/Throwable;'],
-		            returnType: this.signature === 'failedFuture(Ljava/lang/Throwable;)Ljava/util/concurrent/CompletableFuture;' ?
-		              'Ljava/util/concurrent/CompletableFuture;' :
-		              this.signature.indexOf('delayedExecutor(') === 0 ?
-		                'Ljava/util/concurrent/Executor;' : 'Ljava/util/concurrent/CompletionStage;',
-		            getParamWordSize: function(): number {
-		              return util.getMethodDescriptorWordSize(this.rawDescriptor);
-		            },
-		            convertArgs: function(thread: JVMThread, params: any[]): any[] {
-		              return [thread].concat(params);
-		            },
-		            getNativeFunction: function(): Function {
-		              var completableFutureSignature = this.signature;
-		              return function(thread: JVMThread, arg1: any, arg2?: any, arg3?: JVMTypes.java_lang_Object, arg4?: JVMTypes.java_lang_Object): any {
-		                thread.setStatus(ThreadStatus.ASYNC_WAITING);
-		                thread.getBsCl().initializeClass(thread, 'Ljava/util/concurrent/CompletableFuture$DoppioFactories;', (factoriesCls: ReferenceClassData<JVMTypes.java_lang_Object>) => {
-		                  if (factoriesCls === null) {
-		                    return;
-		                  }
-		                  var factoriesCons = <any> factoriesCls.getConstructor(thread),
-		                    helperArgs: any[],
-		                    helperSignature: string;
-		                  if (completableFutureSignature === 'completedStage(Ljava/lang/Object;)Ljava/util/concurrent/CompletionStage;') {
-		                    helperSignature = 'java/util/concurrent/CompletableFuture$DoppioFactories/completedStage(Ljava/lang/Object;)Ljava/util/concurrent/CompletionStage;';
-		                    helperArgs = [arg1];
-		                  } else if (completableFutureSignature === 'delayedExecutor(JLjava/util/concurrent/TimeUnit;)Ljava/util/concurrent/Executor;') {
-		                    helperSignature = 'java/util/concurrent/CompletableFuture$DoppioFactories/delayedExecutor(JLjava/util/concurrent/TimeUnit;)Ljava/util/concurrent/Executor;';
-		                    helperArgs = [arg1, null, arg3 !== undefined ? arg3 : arg2];
-		                  } else if (completableFutureSignature === 'delayedExecutor(JLjava/util/concurrent/TimeUnit;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/Executor;') {
-		                    helperSignature = 'java/util/concurrent/CompletableFuture$DoppioFactories/delayedExecutor(JLjava/util/concurrent/TimeUnit;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/Executor;';
-		                    helperArgs = [arg1, null, arg3 !== undefined ? arg3 : arg2, arg3 !== undefined ? arg4 : arg3];
-		                  } else if (completableFutureSignature === 'failedFuture(Ljava/lang/Throwable;)Ljava/util/concurrent/CompletableFuture;') {
-		                    helperSignature = 'java/util/concurrent/CompletableFuture$DoppioFactories/failedFuture(Ljava/lang/Throwable;)Ljava/util/concurrent/CompletableFuture;';
-		                    helperArgs = [arg1];
-		                  } else {
-		                    helperSignature = 'java/util/concurrent/CompletableFuture$DoppioFactories/failedStage(Ljava/lang/Throwable;)Ljava/util/concurrent/CompletionStage;';
-		                    helperArgs = [arg1];
-		                  }
-		                  factoriesCons[helperSignature](thread, helperArgs, (e?: JVMTypes.java_lang_Throwable, rv?: JVMTypes.java_lang_Object) => {
-		                    if (e) {
-		                      thread.throwException(e);
-		                    } else {
-		                      thread.asyncReturn(rv);
-		                    }
-		                  });
-		                });
-		                return null;
-		              };
-		            },
-		            isSignaturePolymorphic: function(): boolean {
-		              return false;
-		            },
-		            isHidden: function(): boolean {
-		              return false;
-		            },
-		            isCallerSensitive: function(): boolean {
-		              return false;
-		            },
-		            getFullSignature: function(): string {
-		              return syntheticCls.getExternalName() + '.' + this.signature;
-		            }
-		          };
-		          method = <Method> syntheticMethod;
-		        } else if (syntheticCls.isSubclass(thread.getBsCl().getResolvedClass('Ljava/util/concurrent/CompletableFuture;')) &&
-		            (this.signature === 'completeAsync(Ljava/util/function/Supplier;)Ljava/util/concurrent/CompletableFuture;' ||
-		             this.signature === 'completeAsync(Ljava/util/function/Supplier;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletableFuture;' ||
-		             this.signature === 'completeOnTimeout(Ljava/lang/Object;JLjava/util/concurrent/TimeUnit;)Ljava/util/concurrent/CompletableFuture;' ||
-		             this.signature === 'exceptionallyAsync(Ljava/util/function/Function;)Ljava/util/concurrent/CompletableFuture;' ||
-		             this.signature === 'exceptionallyAsync(Ljava/util/function/Function;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletableFuture;' ||
-		             this.signature === 'exceptionallyCompose(Ljava/util/function/Function;)Ljava/util/concurrent/CompletableFuture;' ||
-		             this.signature === 'exceptionallyComposeAsync(Ljava/util/function/Function;)Ljava/util/concurrent/CompletableFuture;' ||
-		             this.signature === 'exceptionallyComposeAsync(Ljava/util/function/Function;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletableFuture;' ||
-		             this.signature === 'copy()Ljava/util/concurrent/CompletableFuture;' ||
-		             this.signature === 'defaultExecutor()Ljava/util/concurrent/Executor;' ||
-		             this.signature === 'minimalCompletionStage()Ljava/util/concurrent/CompletionStage;' ||
-		             this.signature === 'newIncompleteFuture()Ljava/util/concurrent/CompletableFuture;' ||
-		             this.signature === 'orTimeout(JLjava/util/concurrent/TimeUnit;)Ljava/util/concurrent/CompletableFuture;')) {
-		          syntheticMethod = {
-		            cls: syntheticCls,
-		            slot: -1,
-		            accessFlags: new util.Flags(util.FlagMasks.PUBLIC | util.FlagMasks.NATIVE),
-		            name: this.nameAndTypeInfo.name,
-		            rawDescriptor: this.nameAndTypeInfo.descriptor,
-		            attrs: [],
-		            signature: this.signature,
-		            fullSignature: syntheticFullSignature,
-		            parameterTypes: this.signature === 'completeAsync(Ljava/util/function/Supplier;)Ljava/util/concurrent/CompletableFuture;' ?
-		              ['Ljava/util/function/Supplier;'] :
-		              this.signature === 'completeAsync(Ljava/util/function/Supplier;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletableFuture;' ?
-		                ['Ljava/util/function/Supplier;', 'Ljava/util/concurrent/Executor;'] :
-		                this.signature === 'completeOnTimeout(Ljava/lang/Object;JLjava/util/concurrent/TimeUnit;)Ljava/util/concurrent/CompletableFuture;' ?
-		                  ['Ljava/lang/Object;', 'J', 'Ljava/util/concurrent/TimeUnit;'] :
-		                (this.signature === 'exceptionallyAsync(Ljava/util/function/Function;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletableFuture;' ||
-		                 this.signature === 'exceptionallyComposeAsync(Ljava/util/function/Function;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletableFuture;') ?
-		                  ['Ljava/util/function/Function;', 'Ljava/util/concurrent/Executor;'] :
-		                  (this.signature === 'exceptionallyAsync(Ljava/util/function/Function;)Ljava/util/concurrent/CompletableFuture;' ||
-		                   this.signature === 'exceptionallyCompose(Ljava/util/function/Function;)Ljava/util/concurrent/CompletableFuture;' ||
-		                   this.signature === 'exceptionallyComposeAsync(Ljava/util/function/Function;)Ljava/util/concurrent/CompletableFuture;') ?
-		                    ['Ljava/util/function/Function;'] :
-		                    this.signature === 'orTimeout(JLjava/util/concurrent/TimeUnit;)Ljava/util/concurrent/CompletableFuture;' ?
-		                      ['J', 'Ljava/util/concurrent/TimeUnit;'] : [],
-		            returnType: this.signature === 'minimalCompletionStage()Ljava/util/concurrent/CompletionStage;' ?
-		              'Ljava/util/concurrent/CompletionStage;' :
-		              this.signature === 'defaultExecutor()Ljava/util/concurrent/Executor;' ?
-		                'Ljava/util/concurrent/Executor;' : 'Ljava/util/concurrent/CompletableFuture;',
-		            getParamWordSize: function(): number {
-		              return util.getMethodDescriptorWordSize(this.rawDescriptor);
-		            },
-		            convertArgs: function(thread: JVMThread, params: any[]): any[] {
-		              return [thread].concat(params);
-		            },
-		            getNativeFunction: function(): Function {
-		              var completableFutureSignature = this.signature;
-		              return function(thread: JVMThread, javaThis: JVMTypes.java_lang_Object, arg1?: JVMTypes.java_lang_Object, arg2?: any, arg3?: any, arg4?: JVMTypes.java_lang_Object): any {
-		                thread.setStatus(ThreadStatus.ASYNC_WAITING);
-		                thread.getBsCl().initializeClass(thread, 'Ljava/util/concurrent/CompletableFuture$DoppioFactories;', (factoriesCls: ReferenceClassData<JVMTypes.java_lang_Object>) => {
-		                  if (factoriesCls === null) {
-		                    return;
-		                  }
-		                  var factoriesCons = <any> factoriesCls.getConstructor(thread),
-		                    helperArgs = [javaThis],
-		                    helperSignature: string;
-		                  if (completableFutureSignature === 'completeAsync(Ljava/util/function/Supplier;)Ljava/util/concurrent/CompletableFuture;') {
-		                    helperSignature = 'java/util/concurrent/CompletableFuture$DoppioFactories/completeAsync(Ljava/util/concurrent/CompletableFuture;Ljava/util/function/Supplier;)Ljava/util/concurrent/CompletableFuture;';
-		                    helperArgs.push(arg1);
-		                  } else if (completableFutureSignature === 'completeAsync(Ljava/util/function/Supplier;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletableFuture;') {
-		                    helperSignature = 'java/util/concurrent/CompletableFuture$DoppioFactories/completeAsync(Ljava/util/concurrent/CompletableFuture;Ljava/util/function/Supplier;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletableFuture;';
-		                    helperArgs.push(arg1, arg2);
-		                  } else if (completableFutureSignature === 'completeOnTimeout(Ljava/lang/Object;JLjava/util/concurrent/TimeUnit;)Ljava/util/concurrent/CompletableFuture;') {
-		                    helperSignature = 'java/util/concurrent/CompletableFuture$DoppioFactories/completeOnTimeout(Ljava/util/concurrent/CompletableFuture;Ljava/lang/Object;JLjava/util/concurrent/TimeUnit;)Ljava/util/concurrent/CompletableFuture;';
-		                    helperArgs.push(arg1, arg2, null, arg4 !== undefined ? arg4 : arg3);
-		                  } else if (completableFutureSignature === 'exceptionallyAsync(Ljava/util/function/Function;)Ljava/util/concurrent/CompletableFuture;') {
-		                    helperSignature = 'java/util/concurrent/CompletableFuture$DoppioFactories/exceptionallyAsync(Ljava/util/concurrent/CompletableFuture;Ljava/util/function/Function;)Ljava/util/concurrent/CompletableFuture;';
-		                    helperArgs.push(arg1);
-		                  } else if (completableFutureSignature === 'exceptionallyAsync(Ljava/util/function/Function;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletableFuture;') {
-		                    helperSignature = 'java/util/concurrent/CompletableFuture$DoppioFactories/exceptionallyAsync(Ljava/util/concurrent/CompletableFuture;Ljava/util/function/Function;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletableFuture;';
-		                    helperArgs.push(arg1, arg2);
-		                  } else if (completableFutureSignature === 'exceptionallyCompose(Ljava/util/function/Function;)Ljava/util/concurrent/CompletableFuture;') {
-		                    helperSignature = 'java/util/concurrent/CompletableFuture$DoppioFactories/exceptionallyCompose(Ljava/util/concurrent/CompletableFuture;Ljava/util/function/Function;)Ljava/util/concurrent/CompletableFuture;';
-		                    helperArgs.push(arg1);
-		                  } else if (completableFutureSignature === 'exceptionallyComposeAsync(Ljava/util/function/Function;)Ljava/util/concurrent/CompletableFuture;') {
-		                    helperSignature = 'java/util/concurrent/CompletableFuture$DoppioFactories/exceptionallyComposeAsync(Ljava/util/concurrent/CompletableFuture;Ljava/util/function/Function;)Ljava/util/concurrent/CompletableFuture;';
-		                    helperArgs.push(arg1);
-		                  } else if (completableFutureSignature === 'exceptionallyComposeAsync(Ljava/util/function/Function;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletableFuture;') {
-		                    helperSignature = 'java/util/concurrent/CompletableFuture$DoppioFactories/exceptionallyComposeAsync(Ljava/util/concurrent/CompletableFuture;Ljava/util/function/Function;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletableFuture;';
-		                    helperArgs.push(arg1, arg2);
-		                  } else if (completableFutureSignature === 'copy()Ljava/util/concurrent/CompletableFuture;') {
-		                    helperSignature = 'java/util/concurrent/CompletableFuture$DoppioFactories/copy(Ljava/util/concurrent/CompletableFuture;)Ljava/util/concurrent/CompletableFuture;';
-		                  } else if (completableFutureSignature === 'defaultExecutor()Ljava/util/concurrent/Executor;') {
-		                    helperSignature = 'java/util/concurrent/CompletableFuture$DoppioFactories/defaultExecutor(Ljava/util/concurrent/CompletableFuture;)Ljava/util/concurrent/Executor;';
-		                  } else if (completableFutureSignature === 'minimalCompletionStage()Ljava/util/concurrent/CompletionStage;') {
-		                    helperSignature = 'java/util/concurrent/CompletableFuture$DoppioFactories/minimalCompletionStage(Ljava/util/concurrent/CompletableFuture;)Ljava/util/concurrent/CompletionStage;';
-		                  } else if (completableFutureSignature === 'orTimeout(JLjava/util/concurrent/TimeUnit;)Ljava/util/concurrent/CompletableFuture;') {
-		                    helperSignature = 'java/util/concurrent/CompletableFuture$DoppioFactories/orTimeout(Ljava/util/concurrent/CompletableFuture;JLjava/util/concurrent/TimeUnit;)Ljava/util/concurrent/CompletableFuture;';
-		                    helperArgs.push(arg1, null, arg3 !== undefined ? arg3 : arg2);
-		                  } else {
-		                    helperSignature = 'java/util/concurrent/CompletableFuture$DoppioFactories/newIncompleteFuture(Ljava/util/concurrent/CompletableFuture;)Ljava/util/concurrent/CompletableFuture;';
-		                  }
-		                  factoriesCons[helperSignature](thread, helperArgs, (e?: JVMTypes.java_lang_Throwable, rv?: JVMTypes.java_lang_Object) => {
-		                    if (e) {
-		                      thread.throwException(e);
-		                    } else {
-		                      thread.asyncReturn(rv);
-		                    }
-		                  });
-		                });
-		                return null;
-		              };
-		            },
-		            isSignaturePolymorphic: function(): boolean {
-		              return false;
-		            },
-		            isHidden: function(): boolean {
-		              return false;
-		            },
-		            isCallerSensitive: function(): boolean {
-		              return false;
-		            },
-		            getFullSignature: function(): string {
-		              return syntheticCls.getExternalName() + '.' + this.signature;
-		            }
-		          };
-		          method = <Method> syntheticMethod;
-		        } else if (syntheticCls.getInternalName() === 'Ljava/util/regex/Pattern;' &&
+	        } else if (syntheticCls.getInternalName() === 'Ljava/util/regex/Pattern;' &&
 		            this.signature === 'asMatchPredicate()Ljava/util/function/Predicate;') {
 		          syntheticMethod = {
 		            cls: syntheticCls,
@@ -3220,11 +3018,6 @@ export class MethodReference implements IConstantPoolItem {
         this.fullSignature === 'java/nio/file/FileSystems/newFileSystem(Ljava/nio/file/Path;Ljava/util/Map;Ljava/lang/ClassLoader;)Ljava/nio/file/FileSystem;';
 	    if ((this.fullSignature === 'java/lang/Thread/sleep(Ljava/time/Duration;)V' ||
 	        resolvedNumberFormatCompact ||
-	        this.fullSignature === 'java/util/concurrent/CompletableFuture/completedStage(Ljava/lang/Object;)Ljava/util/concurrent/CompletionStage;' ||
-	        this.fullSignature === 'java/util/concurrent/CompletableFuture/delayedExecutor(JLjava/util/concurrent/TimeUnit;)Ljava/util/concurrent/Executor;' ||
-	        this.fullSignature === 'java/util/concurrent/CompletableFuture/delayedExecutor(JLjava/util/concurrent/TimeUnit;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/Executor;' ||
-	        this.fullSignature === 'java/util/concurrent/CompletableFuture/failedFuture(Ljava/lang/Throwable;)Ljava/util/concurrent/CompletableFuture;' ||
-	        this.fullSignature === 'java/util/concurrent/CompletableFuture/failedStage(Ljava/lang/Throwable;)Ljava/util/concurrent/CompletionStage;' ||
 	        resolvedFileSystemsPathNewFileSystem)
 	        && (resolvedFileSystemsPathNewFileSystem || typeof this.jsConstructor[this.fullSignature] !== 'function')) {
 	      var syntheticMethod = this.method;
@@ -3240,29 +3033,6 @@ export class MethodReference implements IConstantPoolItem {
 	          (<any> thread).stack.push(new InternalStackFrame(cb));
 	        }
 	        (<any> thread).stack.push(new NativeStackFrame(syntheticThreadMethod, [this].concat(args)));
-	        thread.setStatus(ThreadStatus.RUNNABLE);
-	      };
-	    } else if (this.method.cls.isSubclass(thread.getBsCl().getResolvedClass('Ljava/util/concurrent/CompletableFuture;')) &&
-	        (this.signature === 'completeAsync(Ljava/util/function/Supplier;)Ljava/util/concurrent/CompletableFuture;' ||
-	        this.signature === 'completeAsync(Ljava/util/function/Supplier;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletableFuture;' ||
-	        this.signature === 'completeOnTimeout(Ljava/lang/Object;JLjava/util/concurrent/TimeUnit;)Ljava/util/concurrent/CompletableFuture;' ||
-	        this.signature === 'exceptionallyAsync(Ljava/util/function/Function;)Ljava/util/concurrent/CompletableFuture;' ||
-	        this.signature === 'exceptionallyAsync(Ljava/util/function/Function;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletableFuture;' ||
-	        this.signature === 'exceptionallyCompose(Ljava/util/function/Function;)Ljava/util/concurrent/CompletableFuture;' ||
-	        this.signature === 'exceptionallyComposeAsync(Ljava/util/function/Function;)Ljava/util/concurrent/CompletableFuture;' ||
-	        this.signature === 'exceptionallyComposeAsync(Ljava/util/function/Function;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletableFuture;' ||
-	        this.signature === 'copy()Ljava/util/concurrent/CompletableFuture;' ||
-	        this.signature === 'defaultExecutor()Ljava/util/concurrent/Executor;' ||
-	        this.signature === 'minimalCompletionStage()Ljava/util/concurrent/CompletionStage;' ||
-	        this.signature === 'newIncompleteFuture()Ljava/util/concurrent/CompletableFuture;' ||
-	        this.signature === 'orTimeout(JLjava/util/concurrent/TimeUnit;)Ljava/util/concurrent/CompletableFuture;') &&
-	        typeof this.jsConstructor.prototype[this.fullSignature] !== 'function') {
-	      var syntheticCompletableFutureMethod = this.method;
-	      this.jsConstructor.prototype[this.fullSignature] = this.jsConstructor.prototype[this.signature] = function(thread: JVMThread, args: any[], cb?: (e?: JVMTypes.java_lang_Throwable, rv?: any) => void): void {
-	        if (typeof cb === 'function') {
-	          (<any> thread).stack.push(new InternalStackFrame(cb));
-	        }
-	        (<any> thread).stack.push(new NativeStackFrame(syntheticCompletableFutureMethod, [this].concat(args)));
 	        thread.setStatus(ThreadStatus.RUNNABLE);
 	      };
 	    } else if (this.fullSignature === 'java/util/regex/Pattern/asMatchPredicate()Ljava/util/function/Predicate;' &&
@@ -3579,89 +3349,8 @@ export class InterfaceMethodReference implements IConstantPoolItem {
         cb(false);
         return;
       }
-      var method = cls.methodLookup(this.signature),
-        syntheticMethod: any;
+      var method = cls.methodLookup(this.signature);
       this.paramWordSize = util.getMethodDescriptorWordSize(this.nameAndTypeInfo.descriptor);
-      if (method === null && cls.getInternalName() === 'Ljava/util/concurrent/CompletionStage;' &&
-          (this.signature === 'exceptionallyAsync(Ljava/util/function/Function;)Ljava/util/concurrent/CompletionStage;' ||
-           this.signature === 'exceptionallyAsync(Ljava/util/function/Function;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletionStage;' ||
-           this.signature === 'exceptionallyCompose(Ljava/util/function/Function;)Ljava/util/concurrent/CompletionStage;' ||
-           this.signature === 'exceptionallyComposeAsync(Ljava/util/function/Function;)Ljava/util/concurrent/CompletionStage;' ||
-           this.signature === 'exceptionallyComposeAsync(Ljava/util/function/Function;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletionStage;')) {
-        var syntheticCls = <ReferenceClassData<JVMTypes.java_lang_Object>> cls,
-          syntheticFullSignature = util.descriptor2typestr(cls.getInternalName()) + '/' + this.signature;
-        syntheticMethod = {
-          cls: syntheticCls,
-          slot: -1,
-          accessFlags: new util.Flags(util.FlagMasks.PUBLIC | util.FlagMasks.NATIVE),
-          name: this.nameAndTypeInfo.name,
-          rawDescriptor: this.nameAndTypeInfo.descriptor,
-          attrs: [],
-          signature: this.signature,
-          fullSignature: syntheticFullSignature,
-          parameterTypes: (this.signature === 'exceptionallyAsync(Ljava/util/function/Function;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletionStage;' ||
-            this.signature === 'exceptionallyComposeAsync(Ljava/util/function/Function;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletionStage;') ?
-            ['Ljava/util/function/Function;', 'Ljava/util/concurrent/Executor;'] : ['Ljava/util/function/Function;'],
-          returnType: 'Ljava/util/concurrent/CompletionStage;',
-          getParamWordSize: function(): number {
-            return util.getMethodDescriptorWordSize(this.rawDescriptor);
-          },
-          convertArgs: function(thread: JVMThread, params: any[]): any[] {
-            return [thread].concat(params);
-          },
-          getNativeFunction: function(): Function {
-            var completionStageSignature = this.signature;
-            return function(thread: JVMThread, javaThis: JVMTypes.java_lang_Object, arg1?: JVMTypes.java_lang_Object, arg2?: JVMTypes.java_lang_Object): any {
-              thread.setStatus(ThreadStatus.ASYNC_WAITING);
-              thread.getBsCl().initializeClass(thread, 'Ljava/util/concurrent/CompletableFuture$DoppioFactories;', (factoriesCls: ReferenceClassData<JVMTypes.java_lang_Object>) => {
-                if (factoriesCls === null) {
-                  return;
-                }
-                var factoriesCons = <any> factoriesCls.getConstructor(thread),
-                  helperArgs = [javaThis],
-                  helperSignature: string;
-                if (completionStageSignature === 'exceptionallyAsync(Ljava/util/function/Function;)Ljava/util/concurrent/CompletionStage;') {
-                  helperSignature = 'java/util/concurrent/CompletableFuture$DoppioFactories/exceptionallyAsync(Ljava/util/concurrent/CompletableFuture;Ljava/util/function/Function;)Ljava/util/concurrent/CompletableFuture;';
-                  helperArgs.push(arg1);
-                } else if (completionStageSignature === 'exceptionallyAsync(Ljava/util/function/Function;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletionStage;') {
-                  helperSignature = 'java/util/concurrent/CompletableFuture$DoppioFactories/exceptionallyAsync(Ljava/util/concurrent/CompletableFuture;Ljava/util/function/Function;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletableFuture;';
-                  helperArgs.push(arg1, arg2);
-                } else if (completionStageSignature === 'exceptionallyCompose(Ljava/util/function/Function;)Ljava/util/concurrent/CompletionStage;') {
-                  helperSignature = 'java/util/concurrent/CompletableFuture$DoppioFactories/exceptionallyCompose(Ljava/util/concurrent/CompletableFuture;Ljava/util/function/Function;)Ljava/util/concurrent/CompletableFuture;';
-                  helperArgs.push(arg1);
-                } else if (completionStageSignature === 'exceptionallyComposeAsync(Ljava/util/function/Function;)Ljava/util/concurrent/CompletionStage;') {
-                  helperSignature = 'java/util/concurrent/CompletableFuture$DoppioFactories/exceptionallyComposeAsync(Ljava/util/concurrent/CompletableFuture;Ljava/util/function/Function;)Ljava/util/concurrent/CompletableFuture;';
-                  helperArgs.push(arg1);
-                } else {
-                  helperSignature = 'java/util/concurrent/CompletableFuture$DoppioFactories/exceptionallyComposeAsync(Ljava/util/concurrent/CompletableFuture;Ljava/util/function/Function;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletableFuture;';
-                  helperArgs.push(arg1, arg2);
-                }
-                factoriesCons[helperSignature](thread, helperArgs, (e?: JVMTypes.java_lang_Throwable, rv?: JVMTypes.java_lang_Object) => {
-                  if (e) {
-                    thread.throwException(e);
-                  } else {
-                    thread.asyncReturn(rv);
-                  }
-                });
-              });
-              return null;
-            };
-          },
-          isSignaturePolymorphic: function(): boolean {
-            return false;
-          },
-          isHidden: function(): boolean {
-            return false;
-          },
-          isCallerSensitive: function(): boolean {
-            return false;
-          },
-          getFullSignature: function(): string {
-            return syntheticCls.getExternalName() + '.' + this.signature;
-          }
-        };
-        method = <Method> syntheticMethod;
-      }
       if (method !== null) {
         resolveExactMemberAccess(thread, caller, method, cls, allowed => {
           if (allowed === null) { cb(false); return; }
@@ -3674,7 +3363,6 @@ export class InterfaceMethodReference implements IConstantPoolItem {
             cb(false);
             return;
           }
-          if (syntheticMethod !== undefined && method === syntheticMethod) method = method.cls.registerVMMethod(method);
           this.setResolved(thread, method);
           cb(true);
         });
@@ -3690,24 +3378,6 @@ export class InterfaceMethodReference implements IConstantPoolItem {
     this.paramWordSize = util.getMethodDescriptorWordSize(this.nameAndTypeInfo.descriptor);
     this.fullSignature = this.method.fullSignature;
     this.jsConstructor = this.method.cls.getConstructor(thread);
-    if ((this.fullSignature === 'java/util/concurrent/CompletionStage/exceptionallyAsync(Ljava/util/function/Function;)Ljava/util/concurrent/CompletionStage;' ||
-        this.fullSignature === 'java/util/concurrent/CompletionStage/exceptionallyAsync(Ljava/util/function/Function;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletionStage;' ||
-        this.fullSignature === 'java/util/concurrent/CompletionStage/exceptionallyCompose(Ljava/util/function/Function;)Ljava/util/concurrent/CompletionStage;' ||
-        this.fullSignature === 'java/util/concurrent/CompletionStage/exceptionallyComposeAsync(Ljava/util/function/Function;)Ljava/util/concurrent/CompletionStage;' ||
-        this.fullSignature === 'java/util/concurrent/CompletionStage/exceptionallyComposeAsync(Ljava/util/function/Function;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletionStage;')) {
-      var completableFutureCls = <ReferenceClassData<JVMTypes.java_lang_Object>> thread.getBsCl().getInitializedClass(thread, 'Ljava/util/concurrent/CompletableFuture;');
-      if (completableFutureCls !== null) {
-        var syntheticCompletionStageMethod = this.method,
-          completableFutureCons = <any> completableFutureCls.getConstructor(thread);
-        completableFutureCons.prototype[this.fullSignature] = completableFutureCons.prototype[this.signature] = function(thread: JVMThread, args: any[], cb?: (e?: JVMTypes.java_lang_Throwable, rv?: any) => void): void {
-          if (typeof cb === 'function') {
-            (<any> thread).stack.push(new InternalStackFrame(cb));
-          }
-          (<any> thread).stack.push(new NativeStackFrame(syntheticCompletionStageMethod, [this].concat(args)));
-          thread.setStatus(ThreadStatus.RUNNABLE);
-        };
-      }
-    }
   }
 
   public getParamWordSize(): number {

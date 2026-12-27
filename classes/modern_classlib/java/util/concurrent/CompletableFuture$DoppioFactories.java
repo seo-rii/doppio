@@ -1,7 +1,5 @@
 package java.util.concurrent;
 
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Method;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Function;
@@ -38,7 +36,7 @@ final class CompletableFuture$DoppioFactories {
     executor.execute(new Runnable() {
       public void run() {
         try {
-          source.complete(supplier.get());
+          if (!source.isDone()) source.complete(supplier.get());
         } catch (Throwable t) {
           source.completeExceptionally(t);
         }
@@ -127,7 +125,7 @@ final class CompletableFuture$DoppioFactories {
         if (throwable == null) {
           copy.complete(value);
         } else {
-          copy.completeExceptionally(throwable);
+          copy.completeExceptionally(throwable instanceof CompletionException ? throwable : new CompletionException(throwable));
         }
       }
     });
@@ -258,25 +256,46 @@ final class CompletableFuture$DoppioFactories {
     return throwable;
   }
 
+  // Interface defaults must also work on non-CompletableFuture stages.
+  // Schedule an asynchronous recovery only for a failed source.
+  public static <U> CompletionStage<U> exceptionallyAsync(CompletionStage<U> source,
+      Function<Throwable, ? extends U> fn) {
+    return recover(source, error -> CompletableFuture.completedFuture(fn.apply(error)), null);
+  }
+
+  public static <U> CompletionStage<U> exceptionallyAsync(CompletionStage<U> source,
+      Function<Throwable, ? extends U> fn, Executor executor) {
+    return recover(source, error -> CompletableFuture.completedFuture(fn.apply(error)), executor);
+  }
+
+  public static <U> CompletionStage<U> exceptionallyCompose(CompletionStage<U> source,
+      Function<Throwable, ? extends CompletionStage<U>> fn) {
+    return source.<CompletionStage<U>>handle((value, error) -> error == null ? source : fn.apply(error))
+        .thenCompose(Function.identity());
+  }
+
+  public static <U> CompletionStage<U> exceptionallyComposeAsync(CompletionStage<U> source,
+      Function<Throwable, ? extends CompletionStage<U>> fn) {
+    return recover(source, fn, null);
+  }
+
+  public static <U> CompletionStage<U> exceptionallyComposeAsync(CompletionStage<U> source,
+      Function<Throwable, ? extends CompletionStage<U>> fn, Executor executor) {
+    return recover(source, fn, executor);
+  }
+
+  private static <U> CompletionStage<U> recover(CompletionStage<U> source,
+      Function<Throwable, ? extends CompletionStage<U>> fn, Executor executor) {
+    return source.<CompletionStage<U>>handle((value, error) -> {
+      if (error == null) return source;
+      BiFunction<U, Throwable, CompletionStage<U>> recovery = (unused, ex) -> fn.apply(ex);
+      return (executor == null ? source.handleAsync(recovery) : source.handleAsync(recovery, executor))
+          .thenCompose(Function.identity());
+    }).thenCompose(Function.identity());
+  }
+
   private static <U> CompletableFuture<U> newIncompleteFutureLike(CompletableFuture<?> source) {
-    try {
-      Method method = source.getClass().getMethod("newIncompleteFuture");
-      method.setAccessible(true);
-      return (CompletableFuture<U>) method.invoke(source);
-    } catch (NoSuchMethodException e) {
-      return new CompletableFuture<U>();
-    } catch (InvocationTargetException e) {
-      Throwable cause = e.getCause();
-      if (cause instanceof RuntimeException) {
-        throw (RuntimeException) cause;
-      }
-      if (cause instanceof Error) {
-        throw (Error) cause;
-      }
-      throw new CompletionException(cause);
-    } catch (IllegalAccessException e) {
-      throw new CompletionException(e);
-    }
+    return source.newIncompleteFuture();
   }
 }
 

@@ -5141,6 +5141,8 @@ function modernJava(grunt: IGrunt) {
       'java/util/LinkedList.class',
       'java/util/ServiceLoader$Provider.class',
       'java/util/ServiceLoader.class',
+      'java/util/concurrent/CompletableFuture.class',
+      'java/util/concurrent/CompletionStage.class',
       'java/util/concurrent/ExecutorService.class',
       'java/util/concurrent/Executors.class',
       'java/util/concurrent/TimeUnit.class',

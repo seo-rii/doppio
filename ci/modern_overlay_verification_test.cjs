@@ -48,6 +48,8 @@ const additions = [
   'java/nio/LongBuffer',
   'java/nio/ShortBuffer',
   'java/util/Arrays',
+  'java/util/concurrent/CompletableFuture',
+  'java/util/concurrent/CompletionStage',
   'java/util/concurrent/atomic/AtomicBoolean',
   'java/util/concurrent/atomic/AtomicInteger',
   'java/util/concurrent/atomic/AtomicIntegerArray',
@@ -367,9 +369,9 @@ test('core text and arithmetic methods retain their API flags and exact helper b
 });
 
 test('E1 and ServiceLoader add 19 delegates while preserving the 152 D4 and earlier overlay bodies', () => {
-  assert.equal(inventory.selected.length, 62);
-  assert.equal(inventory.generated.length, 493);
-  assert.equal(inventory.unchanged, 2182);
+  assert.equal(inventory.selected.length, 64);
+  assert.equal(inventory.generated.length, 521);
+  assert.equal(inventory.unchanged, 2341);
   assert.equal(inventory.generated.filter(entry => isNominalConstantDelegate(entry.className, entry.member.name)).length, 3);
   assert.equal(nominalDescriptorAliases.length, 1, 'Only the held-type descriptor native redirects a stock MethodType method');
   assert.equal(inventory.generated.filter(entry => isHiddenClassDelegate(entry.className, entry.member.name)).length, 15);
@@ -379,9 +381,10 @@ test('E1 and ServiceLoader add 19 delegates while preserving the 152 D4 and earl
     [className, member.name, member.descriptor, member.flags, member.code.maxStack, member.code.maxLocals,
       bytes.toString('hex')]);
   const beforeCore = identity.filter(([owner,name,descriptor]) => !coreLibraryMethod(owner,name,descriptor));
-  assert.equal(beforeCore.length, 455);
+  assert.equal(beforeCore.length, 483);
   const earlier = beforeCore.filter(([owner,name]) => !additions.includes(owner) &&
     !(owner === 'java/nio/MappedByteBuffer' && name !== 'force'));
+  assert.equal(identity.filter(([owner]) => owner.startsWith('java/util/concurrent/Comple')).length,28);
   const added = beforeCore.filter(row => !earlier.includes(row));
   assert.equal(added.filter(([owner]) => owner === 'java/util/Arrays').length,59);
   assert.equal(added.filter(([owner]) => owner.startsWith('java/util/concurrent/atomic/')).length,91);
@@ -795,12 +798,12 @@ test('every generated overlay body passes pure decoding and type checking withou
   const {failures, obligations} = verifyAll(inventory.generated);
   assert.deepEqual(failures, []);
   assert.ok(obligations > 0, 'symbolic obligations are retained, not bypassed or claimed discharged');
-  t.diagnostic('493 generated methods checked; ' + obligations + ' metadata obligations remain for linking');
+  t.diagnostic('521 generated methods checked; ' + obligations + ' metadata obligations remain for linking');
 });
 
 test('all original and generated Code methods in transformed bootstrap classes pass pure verification', t => {
-  assert.equal(inventory.all.length, 2675);
+  assert.equal(inventory.all.length, 2862);
   const {failures, obligations} = verifyAll(inventory.all);
   assert.deepEqual(failures, []);
-  t.diagnostic('2675 methods checked; ' + obligations + ' metadata obligations remain for linking');
+  t.diagnostic('2862 methods checked; ' + obligations + ' metadata obligations remain for linking');
 });

@@ -4324,10 +4324,11 @@ function addReferenceIdentityOverlay(data: Buffer): Buffer {
  * Publish complete method_info entries for the compiler, reflection and
  * ordinary JVM linkage. Delegates use erased helper descriptors internally.
  */
-function addArrayAtomicBufferMethods(data: Buffer, typeStr: string): Buffer {
+function addLibraryDelegates(data: Buffer, typeStr: string): Buffer {
   const atomic = /^Ljava\/util\/concurrent\/atomic\/Atomic(Boolean|Integer|Long|Reference)(Array)?;$/.exec(typeStr);
   const buffer = /^Ljava\/nio\/(Byte|Char|Double|Float|Int|Long|Short|MappedByte)?Buffer;$/.exec(typeStr);
-  if (!atomic && !buffer && typeStr !== 'Ljava/util/Arrays;') return data;
+  const future = 'Ljava/util/concurrent/CompletableFuture;', stage = 'Ljava/util/concurrent/CompletionStage;';
+  if (!atomic && !buffer && typeStr !== future && typeStr !== stage && typeStr !== 'Ljava/util/Arrays;') return data;
 
   const names: {[index: number]: string} = {}, pool = constantPoolEnd(data, names);
   const table = methodsInfo(data, pool.offset), constants: Buffer[] = [], methods: Buffer[] = [];
@@ -4386,7 +4387,44 @@ function addArrayAtomicBufferMethods(data: Buffer, typeStr: string): Buffer {
   }
 
   const object = 'Ljava/lang/Object;';
-  if (atomic) {
+  if (typeStr === future || typeStr === stage) {
+    const impl = 'Ljava/util/concurrent/CompletableFuture$DoppioFactories;';
+    const executor = 'Ljava/util/concurrent/Executor;', unit = 'Ljava/util/concurrent/TimeUnit;';
+    const supplier = 'Ljava/util/function/Supplier;', fn = 'Ljava/util/function/Function;';
+    const throwable = 'Ljava/lang/Throwable;', variable = '<U:Ljava/lang/Object;>';
+    const generic = (type: string, t = 'T') => type.slice(0, -1) + '<T' + t + ';>;';
+    const instance = (name: string, args: string, result: string, signature?: string) =>
+      method(1, name, args, result, impl, name, '(' + typeStr + args + ')' + result, false, signature);
+    const factory = (name: string, args: string, result: string, signature?: string) =>
+      method(9, name, args, result, impl, name, '(' + args + ')' + result, false, signature);
+    if (typeStr === future) {
+      factory('completedStage', object, stage, variable + '(TU;)' + generic(stage, 'U'));
+      factory('failedFuture', throwable, future, variable + '(' + throwable + ')' + generic(future, 'U'));
+      factory('failedStage', throwable, stage, variable + '(' + throwable + ')' + generic(stage, 'U'));
+      for (const dispatch of ['', executor]) {
+        factory('delayedExecutor', 'J' + unit + dispatch, executor);
+        instance('completeAsync', supplier + dispatch, future,
+          '(Ljava/util/function/Supplier<+TT;>;' + dispatch + ')' + generic(future));
+      }
+      instance('copy', '', future, '()' + generic(future));
+      instance('defaultExecutor', '', executor);
+      instance('newIncompleteFuture', '', future, variable + '()' + generic(future, 'U'));
+      instance('minimalCompletionStage', '', stage, '()' + generic(stage));
+      instance('orTimeout', 'J' + unit, future, '(J' + unit + ')' + generic(future));
+      instance('completeOnTimeout', object + 'J' + unit, future, '(TT;J' + unit + ')' + generic(future));
+    }
+    for (const name of ['exceptionallyAsync', 'exceptionallyCompose', 'exceptionallyComposeAsync']) {
+      const result = name === 'exceptionallyAsync' ? 'TT;' : generic(stage);
+      for (const dispatch of (name === 'exceptionallyCompose' ? [''] : ['', executor])) {
+        const args = fn + dispatch;
+        instance(name, args, typeStr, '(Ljava/util/function/Function<' + throwable + '+' + result +
+          '>;' + dispatch + ')' + generic(typeStr));
+        if (typeStr === future) {
+          method(0x1041, name, args, stage, future, name, '(' + args + ')' + future, true);
+        }
+      }
+    }
+  } else if (atomic) {
     const value = ({Boolean: 'Z', Integer: 'I', Long: 'J', Reference: object} as {[kind: string]: string})[atomic[1]];
     const index = atomic[2] ? 'I' : '';
     // The retained CAS and volatile accesses provide the required ordering
@@ -4439,7 +4477,7 @@ function addArrayAtomicBufferMethods(data: Buffer, typeStr: string): Buffer {
     } else {
       for (const name of ['clear', 'flip', 'limit', 'mark', 'position', 'reset', 'rewind']) {
         const arg = name === 'limit' || name === 'position' ? 'I' : '';
-        method(mapped ? 17 : 1, name, arg, typeStr, base, name, '(' + arg + ')' + base, true);
+        method(typeStr === byteBuffer ? 1 : 17, name, arg, typeStr, base, name, '(' + arg + ')' + base, true);
       }
       if (mapped) {
         for (const name of ['compact', 'duplicate', 'slice']) {
@@ -4686,7 +4724,7 @@ export function applyModernBootstrapOverlays(typeStr: string, data: Buffer, unic
   if (typeStr === 'Ljava/nio/MappedByteBuffer;') {
     data = addJavaNioMappedByteBufferModernOverlays(data);
   }
-  data = addArrayAtomicBufferMethods(data, typeStr);
+  data = addLibraryDelegates(data, typeStr);
   // Keep this last so pre-existing String overlay CP operands do not change.
   if (typeStr === 'Ljava/lang/Integer;' || typeStr === 'Ljava/lang/Long;' ||
       typeStr === 'Ljava/lang/Float;' || typeStr === 'Ljava/lang/Double;' ||
