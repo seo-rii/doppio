@@ -30,8 +30,10 @@ public final class Main {
   }
 
   private static void providers(ServiceLoader<Echo> loader, boolean mixed) {
+    Echo selected = loader.findFirst().orElseThrow();
     Iterator<Echo> it = loader.iterator();
     Echo first = it.next();
+    check(selected == first && loader.findFirst().orElseThrow() == first);
     check(first.value() == 11 && first.getClass().getModule().getName().equals("mix.provider"));
     Echo second = mixed ? it.next() : null;
     if (mixed) check(second.value() == 17 && !second.getClass().getModule().isNamed());
@@ -43,6 +45,7 @@ public final class Main {
       it.hasNext();
       throw new AssertionError("stale iterator");
     } catch (ConcurrentModificationException expected) {}
+    check(loader.findFirst().orElseThrow() != first);
     Iterator<Echo> fresh = loader.iterator();
     check(fresh.next() != first && (!mixed || fresh.next() != second) && !fresh.hasNext());
   }
@@ -59,7 +62,8 @@ public final class Main {
     boolean combined = args.length == 0;
     providers(ServiceLoader.load(Echo.class), combined);
     providers(ServiceLoader.load(Echo.class, null), combined);
-    check(!ServiceLoader.load(Echo.class, new ClassLoader(null) {}).iterator().hasNext());
+    ServiceLoader<Echo> isolated = ServiceLoader.load(Echo.class, new ClassLoader(null) {});
+    check(!isolated.iterator().hasNext() && !isolated.findFirst().isPresent());
     if (!combined) {
       Thread thread = Thread.currentThread();
       ClassLoader original = thread.getContextClassLoader();

@@ -140,7 +140,13 @@ before(async () => {
       assert.deepEqual(entry.attributes.entries.map(a => a.name), ['Signature']);
       assert.equal(afterLayout.pool[overlaid.readUInt16BE(entry.attributes.entries[0].body)].value, signature);
       if (className === 'java/util/ServiceLoader') {
-        assert.equal(afterLayout.methods.entries.length, beforeLayout.methods.entries.length + 1);
+        assert.equal(afterLayout.methods.entries.length, beforeLayout.methods.entries.length + 2);
+        const first = afterLayout.methods.entries.find(m => m.name === 'findFirst');
+        assert.equal(first.flags, 0x0001);
+        assert.equal(first.descriptor, '()Ljava/util/Optional;');
+        assert.deepEqual(first.attributes.entries.map(a => a.name), ['Code', 'Signature']);
+        assert.equal(afterLayout.pool[overlaid.readUInt16BE(first.attributes.entries[1].body)].value,
+          '()Ljava/util/Optional<TS;>;');
         for (const old of beforeLayout.methods.entries) {
           const retained = afterLayout.methods.entries.find(m => m.name === old.name && m.descriptor === old.descriptor);
           assert.deepEqual(overlaid.subarray(retained.start, retained.end), original.subarray(old.start, old.end));
@@ -298,9 +304,9 @@ const lifecycle = (owner, name, descriptor) => lifecycleMethods.some(([cls, meth
 
 const sequences = ['java/util/Collections', 'java/util/LinkedList', 'java/util/LinkedHashSet', 'java/util/LinkedHashMap'];
 
-test('E1 adds 17 delegates while preserving the 152 D4 and earlier overlay bodies', () => {
+test('E1 and ServiceLoader add 18 delegates while preserving the 152 D4 and earlier overlay bodies', () => {
   assert.equal(inventory.selected.length, 46);
-  assert.equal(inventory.generated.length, 169);
+  assert.equal(inventory.generated.length, 170);
   assert.equal(inventory.unchanged, 1671);
   assert.equal(inventory.generated.filter(entry => isNominalConstantDelegate(entry.className, entry.member.name)).length, 3);
   assert.equal(nominalDescriptorAliases.length, 1, 'Only the held-type descriptor native redirects a stock MethodType method');
@@ -310,7 +316,9 @@ test('E1 adds 17 delegates while preserving the 152 D4 and earlier overlay bodie
   const identity = inventory.generated.map(({className, member, bytes}) =>
     [className, member.name, member.descriptor, member.flags, member.code.maxStack, member.code.maxLocals,
       bytes.toString('hex')]);
-  const d4Identity = identity.filter(([className]) => !sequences.includes(className));
+  const e1Identity = identity.filter(([owner, name]) => !(owner === 'java/util/ServiceLoader' && name === 'findFirst'));
+  assert.equal(e1Identity.length, 169);
+  const d4Identity = e1Identity.filter(([className]) => !sequences.includes(className));
   assert.equal(d4Identity.length, 152);
   const d2Identity = d4Identity.filter(([className, name, descriptor]) => !(className === 'java/lang/ref/Reference' &&
     (name === 'refersTo' && descriptor === '(Ljava/lang/Object;)Z' || name === 'enqueue' && descriptor === '()Z')));
@@ -386,6 +394,16 @@ test('Reference.refersTo compares referent identity and enqueue clears before th
       assert.deepEqual(overlaid.subarray(next.start, next.end), original.subarray(old.start, old.end));
     }
   }
+});
+
+test('ServiceLoader.findFirst passes its receiver to the iterator-based helper', () => {
+  const {input} = inventory.generated.find(e => e.className === 'java/util/ServiceLoader' && e.member.name === 'findFirst');
+  const {instructions} = decodeMethodCode(input);
+  assert.deepEqual(instructions.map(i => i.opcode), [0x2a, 0xb8, 0xb0]);
+  const target = input.constantPool.get(instructions[1].cpIndex);
+  assert.equal(target.classInfo.name, 'Ljava/util/DoppioLayerServices;');
+  assert.equal(target.nameAndTypeInfo.name, 'findFirst');
+  assert.equal(target.nameAndTypeInfo.descriptor, '(Ljava/util/ServiceLoader;)Ljava/util/Optional;');
 });
 
 test('E1 dispatches each bridge virtually and gives instance delegates their original receivers', () => {
@@ -705,12 +723,12 @@ test('every generated overlay body passes pure decoding and type checking withou
   const {failures, obligations} = verifyAll(inventory.generated);
   assert.deepEqual(failures, []);
   assert.ok(obligations > 0, 'symbolic obligations are retained, not bypassed or claimed discharged');
-  t.diagnostic('169 generated methods checked; ' + obligations + ' metadata obligations remain for linking');
+  t.diagnostic('170 generated methods checked; ' + obligations + ' metadata obligations remain for linking');
 });
 
 test('all original and generated Code methods in transformed bootstrap classes pass pure verification', t => {
-  assert.equal(inventory.all.length, 1840);
+  assert.equal(inventory.all.length, 1841);
   const {failures, obligations} = verifyAll(inventory.all);
   assert.deepEqual(failures, []);
-  t.diagnostic('1840 methods checked; ' + obligations + ' metadata obligations remain for linking');
+  t.diagnostic('1841 methods checked; ' + obligations + ' metadata obligations remain for linking');
 });
