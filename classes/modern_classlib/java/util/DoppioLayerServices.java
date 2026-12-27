@@ -14,6 +14,11 @@ final class DoppioLayerServices {
     path = loader == null ? null : ServiceLoader.load(service, loader);
   }
 
+  static <S> Optional<S> findFirst(ServiceLoader<S> services) {
+    Iterator<S> iterator = services.iterator();
+    return iterator.hasNext() ? Optional.of(iterator.next()) : Optional.empty();
+  }
+
   private native Object create(int index);
 
   public void reload() {

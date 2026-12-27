@@ -4107,6 +4107,7 @@ function addLibraryOverlays(data: Buffer, typeStr: string): Buffer {
   const owner = data.readUInt16BE(pool.offset + 2), thread = typeStr === 'Ljava/lang/Thread;';
   const helper = cls(thread ? 'java/lang/Thread$DoppioBuilders' :
     typeStr === 'Ljava/util/Collections;' ? 'java/util/DoppioSequencedCollections' :
+    typeStr === 'Ljava/util/ServiceLoader;' ? 'java/util/DoppioLayerServices' :
     typeStr === 'Ljava/util/LinkedList;' ? 'java/util/DoppioLinkedList' :
     typeStr === 'Ljava/util/LinkedHashSet;' || typeStr === 'Ljava/util/LinkedHashMap;' ?
       'java/util/DoppioLinkedHash' : 'java/util/concurrent/DoppioPerTaskExecutor');
@@ -4168,6 +4169,10 @@ function addLibraryOverlays(data: Buffer, typeStr: string): Buffer {
   } else if (typeStr === 'Ljava/util/concurrent/Executors;') {
     factory('newVirtualThreadPerTaskExecutor', '()Ljava/util/concurrent/ExecutorService;', false);
     factory('newThreadPerTaskExecutor', '(Ljava/util/concurrent/ThreadFactory;)Ljava/util/concurrent/ExecutorService;', true);
+  } else if (typeStr === 'Ljava/util/ServiceLoader;') {
+    declare(0x0001, 'findFirst', '()Ljava/util/Optional;', 1, Buffer.concat([
+      Buffer.from([0x2a, 0xb8]), u2(ref(helper, 'findFirst', '(Ljava/util/ServiceLoader;)Ljava/util/Optional;')),
+      Buffer.from([0xb0])]), [Buffer.concat([u2(utf8('Signature')), u4(2), u2(utf8('()Ljava/util/Optional<TS;>;'))])]);
   } else if (typeStr === 'Ljava/util/LinkedList;') {
     delegate('reversed', '', typeStr, [0x2a]);
     for (const view of ['List', 'Deque', 'SequencedCollection']) reverseBridge('LinkedList', view);
@@ -4276,6 +4281,7 @@ export function applyModernBootstrapOverlays(typeStr: string, data: Buffer): Buf
   if (typeStr === 'Ljava/util/ServiceLoader;') {
     data = addModuleNative(data, 'load', '(Ljava/lang/ModuleLayer;Ljava/lang/Class;)Ljava/util/ServiceLoader;',
       '<S:Ljava/lang/Object;>(Ljava/lang/ModuleLayer;Ljava/lang/Class<TS;>;)Ljava/util/ServiceLoader<TS;>;');
+    data = addLibraryOverlays(data, typeStr);
   }
   if (typeStr === 'Ljava/lang/reflect/Executable;') {
     data = addJavaLangReflectExecutableReceiverModernOverlays(data, false);
