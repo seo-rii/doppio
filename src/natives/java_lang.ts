@@ -2429,7 +2429,10 @@ export default function (): any {
    * Returns the MemberName flags for the given method.
    */
   function methodFlags(method: Method): number {
-    var flags = method.accessFlags.getRawByte();
+    // Keep MethodHandleInfo consistent with reflection. Only generated
+    // bridges without a class-file declaration need the runtime flags.
+    var flags = method.declaredAccessFlags === undefined ? method.accessFlags.getRawByte() :
+      method.declaredAccessFlags;
     if (method.isCallerSensitive()) {
       flags |= MemberNameConstants.CALLER_SENSITIVE;
     }

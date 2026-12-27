@@ -1,5 +1,7 @@
 package classes.modern_test;
 
+import java.lang.invoke.MethodHandles;
+import java.lang.reflect.Modifier;
 import java.lang.ref.PhantomReference;
 import java.lang.ref.Reference;
 import java.lang.ref.ReferenceQueue;
@@ -44,7 +46,20 @@ public final class ReferenceCollection {
     Reference.reachabilityFence(owner);
   }
 
+  private static void checkModifiers() throws Exception {
+    var fence = Reference.class.getDeclaredMethod("reachabilityFence", Object.class);
+    var lookup = MethodHandles.lookup();
+    int expected = Modifier.PUBLIC | Modifier.STATIC;
+    check(fence.getModifiers() == expected, "fence modifiers");
+    check(lookup.revealDirect(lookup.unreflect(fence)).getModifiers() == expected, "direct handle modifiers");
+    check(WeakReference.class.getConstructor(Object.class).getModifiers() == Modifier.PUBLIC, "weak constructor");
+    check(PhantomReference.class.getConstructor(Object.class, ReferenceQueue.class).getModifiers() == Modifier.PUBLIC,
+        "phantom constructor");
+    check(Modifier.isNative(Object.class.getDeclaredMethod("hashCode").getModifiers()), "native modifier");
+  }
+
   public static void main(String[] args) throws Exception {
+    checkModifiers();
     retain();
     int weakCount = 0, phantomCount = 0;
     for (int attempt = 0; attempt < 100 && (weakCount == 0 || phantomCount == 0); attempt++) {
