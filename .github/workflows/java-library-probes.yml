@@ -111,6 +111,13 @@ jobs:
           node ci/java_annotation_processing_test.mjs
           test -s build/java-annotation-processing-results.json
 
+      - name: Check Java file managers and compiler interfaces
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node ci/java_compiler_files_test.mjs
+          test -s build/java-compiler-files-results.json
+
       # Reuse one runtime and retain independent failures without hiding them.
       - name: Check weak reference registration and mapping ownership
         if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
@@ -260,6 +267,7 @@ jobs:
             build/java-language-model-results.json
             build/jdbc-values-*/results.json
             build/java-annotation-processing-results.json
+            build/java-compiler-files-results.json
             build/java-reference-collection-results.json
             build/java-soft-reference-results.json
             build/java-library-extensions-results.json
