@@ -113,7 +113,7 @@ const fakeRuntime = `window.Doppio = { VM: { CLI(args, options, done) {
   }
   process.stdout.write('héllo\\n');
   process.stderr.write('diagnostic\\n');
-  if (mode === 'arguments') process.stdout.write(JSON.stringify({
+  if (mode === 'arguments' || mode === '-m') process.stdout.write(JSON.stringify({
     args, options, cwd: process.cwd(), timezone: process.env.TZ,
     classBytes: fs.readFileSync('/classes/fixture/Main.class').toString('hex'),
     writable: (fs.writeFileSync('/work/example', 'written'), fs.readFileSync('/work/example', 'utf8')),
@@ -138,6 +138,12 @@ test('Chromium adapter captures streams, arguments and errors and recovers after
     assert.ok(passed.stdout.startsWith('héllo\n'));
     const captured = JSON.parse(passed.stdout.split('\n')[1]);
     assert.deepEqual(captured.args, ['-cp', '/classes', 'arguments', 'one', 'two with spaces', '☕']);
+    const module = await execute('example.Main', {moduleName: 'example.app', arguments: ['-version']});
+    assert.equal(module.status, 'passed', JSON.stringify(module));
+    const launched = JSON.parse(module.stdout.split('\n')[1]).args;
+    assert.deepEqual(launched, ['--module-path', '/classes', '-m', 'example.app/example.Main', '-version']);
+    assert.deepEqual(module.command.slice(2), launched);
+    await assert.rejects(execute('example.Main', {moduleName: 'wrong/name'}), /module name/);
     assert.equal(captured.cwd, '/work');
     assert.equal(captured.timezone, 'UTC');
     assert.equal(captured.classBytes, 'cafebabe');

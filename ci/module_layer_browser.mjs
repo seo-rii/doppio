@@ -1,0 +1,128 @@
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {browserInputInventory, createBrowserSession} from './java_compatibility_browser.mjs';
+import {runCommand, runtimeSnapshot, validateToolchains} from './run_java_compatibility.mjs';
+
+const root = process.cwd();
+const runner = path.resolve('build/release-cli/console/runner.js');
+const fixtures = path.resolve('ci/library_probes');
+const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+const lock = fs.readFileSync('ci/java_compatibility_toolchains.lock.json');
+const toolchains = JSON.parse(fs.readFileSync('build/java-compatibility-toolchains/toolchains.json'));
+const releases = [21, 25];
+validateToolchains(toolchains, JSON.parse(lock), hash(lock), releases);
+
+const revision = () => execFileSync('git', ['rev-parse', 'HEAD'], {encoding: 'utf8'}).trim();
+const sources = () => Object.fromEntries(['src', 'binding'].map(name =>
+  [name, browserInputInventory(path.join(fixtures, name))]));
+const ledger = {
+  commit: revision(), runtime: runtimeSnapshot(root, runner), sources: sources(),
+  toolchains, lockSha256: hash(lock), compilation: [], rows: [], status: 'running'
+};
+const folder = fs.mkdtempSync(path.join(root, 'build/module-layer-'));
+const output = path.join(folder, 'results.json');
+const save = () => fs.writeFileSync(output, JSON.stringify(ledger, null, 2) + '\n');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'doppio-modules-browser-'));
+const timeoutMs = 120000;
+const qualified = [
+  'MODULES|named=3|layer=boot|loaders=matched|reads=directed',
+  'SERVICE|provider=probe.lib|implementations=1|package=hidden',
+  'ACCESS|probe.app|direct=41|reflection=41,43|lookup=41,43',
+  'DENIED|probe.observer|public=reflection,lookup|private=reflection,lookup'
+].join('\n') + '\n';
+const binding = 'MODULES|transitive|service-only|cache|reload|uses|direct-denied|field-denied|1\n';
+console.log(output);
+save();
+
+function successful(result) {
+  assert.equal(result.exitCode, 0, JSON.stringify(result));
+  assert.equal(result.status, 'passed');
+  assert.equal(result.signal, null);
+  assert.equal(result.error, null);
+  assert.equal(result.timedOut, false);
+  assert.equal(result.outputLimitExceeded, false);
+  assert.deepEqual(result.browserErrors || [], []);
+  assert.deepEqual(result.httpAborts || [], []);
+}
+
+let browser;
+try {
+  browser = await createBrowserSession({repoRoot: root});
+  ledger.browser = browser.provenance;
+  for (const release of releases) {
+    const home = toolchains.toolchains.find(entry => entry.feature === release).home;
+    const cwd = path.join(tmp, String(release));
+    fs.mkdirSync(cwd);
+    fs.mkdirSync(path.join(cwd, 'empty'));
+    const build = async (command, args) => {
+      const result = await runCommand(path.join(home, 'bin', command), args, {cwd, timeoutMs});
+      ledger.compilation.push({release, result});
+      save();
+      successful(result);
+    };
+    const javac = ['-J-XX:-UsePerfData', '--release', String(release), '-proc:none', '-g', '-parameters',
+      '-encoding', 'UTF-8', '-classpath', 'empty'];
+    const modules = ['test.api', 'test.provider', 'test.bridge', 'test.client'];
+    await build('javac', [...javac, '--module-source-path', path.join(fixtures, 'src'),
+      '-d', 'mods', '--module', 'probe.lib,probe.observer,probe.app']);
+    // Permit the forbidden symbolic reference at compile time only.
+    await build('javac', [...javac, '--module-source-path', path.join(fixtures, 'binding'),
+      '--add-exports', 'test.api/test.hidden=test.client', '-d', 'binding', '--module', modules.join(',')]);
+    fs.mkdirSync(path.join(cwd, 'jars'));
+    for (const module of modules) {
+      await build('jar', ['--create', '--file', 'jars/' + module + '.jar', '-C', 'binding/' + module, '.']);
+    }
+
+    for (const [format, moduleName, mainClass, args, expected] of [
+      ['mods', 'probe.app', 'probe.app.Main', [], qualified],
+      ['binding', 'test.client', 'test.client.Main', ['-version'], binding],
+      ['jars', 'test.client', 'test.client.Main', ['-version'], binding]
+    ]) {
+      const classesPath = path.join(cwd, format);
+      const input = browserInputInventory(classesPath);
+      const launch = ['--module-path', classesPath, '-m', moduleName + '/' + mainClass, ...args];
+      let oracle;
+      for (const host of ['native', 'node', 'chromium']) {
+        const result = host === 'chromium' ?
+          await browser.execute({classesPath, moduleName, mainClass, arguments: args, timeoutMs}) :
+          await runCommand(host === 'native' ? path.join(home, 'bin/java') : process.execPath,
+            [...(host === 'native' ? ['-XX:-UsePerfData', '-Xverify:all'] : ['--no-deprecation', runner]),
+              ...launch], {cwd, timeoutMs});
+        ledger.rows.push({release, host, format, input, result});
+        save();
+        console.log(release, format, host, result.status, result.exitCode);
+        successful(result);
+        if (host === 'chromium') {
+          assert.deepEqual(result.command, ['chromium', 'Doppio.VM.CLI', '--module-path', '/classes',
+            '-m', moduleName + '/' + mainClass, ...args]);
+          assert.deepEqual(result.browserErrors, []);
+        }
+        assert.equal(result.stderr, '');
+        if (host === 'native') {
+          assert.equal(result.stdout, expected);
+          oracle = result.stdout;
+        }
+        assert.equal(result.stdout, oracle);
+        assert.deepEqual(browserInputInventory(classesPath), input);
+      }
+    }
+  }
+  ledger.browserIntegrity = browser.verifyIntegrity();
+  assert.equal(ledger.rows.length, 18);
+  assert.equal(revision(), ledger.commit);
+  assert.deepEqual(sources(), ledger.sources);
+  assert.deepEqual(runtimeSnapshot(root, runner), ledger.runtime);
+  ledger.status = 'passed';
+} catch (error) {
+  ledger.status = 'failed';
+  ledger.failure = String(error.stack || error);
+  throw error;
+} finally {
+  save();
+  if (browser) await browser.close();
+  fs.rmSync(tmp, {recursive: true, force: true});
+}
