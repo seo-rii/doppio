@@ -75,6 +75,21 @@ jobs:
           node ci/java_reference_collection_test.mjs
           test -s build/java-reference-collection-results.json
 
+      - name: D4 soft reference retention and queue observations
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node --no-deprecation --test --test-concurrency=1 ci/soft_reference_test.cjs
+          node ci/java_soft_reference_test.mjs
+          test -s build/java-soft-reference-results.json
+
+      - name: D3 and E1 Future state and sequenced map-backed sets
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node ci/java_library_extensions_test.mjs
+          test -s build/java-library-extensions-results.json
+
       - name: Check collection and stream comparison contracts
         timeout-minutes: 5
         run: node --test --test-concurrency=1 ci/java_sequenced_collections_contract_test.mjs ci/java_streams_contract_test.mjs
@@ -92,6 +107,13 @@ jobs:
         run: |
           node ci/java_streams_test.mjs --browser
           test -s build/java-streams-results.json
+
+      - name: E2 Java 25 parallel gatherer reduction
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          node ci/gather_parallel.mjs
+          test -s build/gather-parallel-results.json
 
       - name: Check Unicode tables against the locked JDKs
         if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
@@ -121,8 +143,23 @@ jobs:
         if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
         timeout-minutes: 15
         run: |
+          node --no-deprecation --test ci/http_lifecycle_test.cjs
           node ci/http_exchange.mjs
           test -s build/http-probe-*/results.json
+
+      - name: F2 Chromium upload over loopback HTTP/2
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          node ci/http2_upload.mjs
+          test -s build/http2-upload-*/results.json
+
+      - name: F2 Linux Node TCP grant and shutdown
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          node ci/tcp_loopback.mjs
+          test -s build/tcp-loopback-*/results.json
 
       - name: F3 thread exit and management counters
         if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
@@ -162,6 +199,11 @@ jobs:
           name: java-library-probes-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             build/java-reference-collection-results.json
+            build/java-soft-reference-results.json
+            build/java-library-extensions-results.json
+            build/gather-parallel-results.json
+            build/http2-upload-*/results.json
+            build/tcp-loopback-*/results.json
             build/java-sequenced-collections-results.json
             build/java-streams-results.json
             build/E3-diagnostic-*/results.json
