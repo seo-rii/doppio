@@ -50,7 +50,7 @@ const server=http.createServer((req,res)=>{
   } else if (req.url==='/continue' && stream) {
     stream.end('b');
     stream=undefined;
-    res.writeHead(204).end();
+    res.end("ack");
   } else if (req.url==='/slow') {
     const timer=setTimeout(()=>res.end('late'),4000);
     res.once('close',()=>clearTimeout(timer));

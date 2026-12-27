@@ -49,7 +49,7 @@ public final class HttpDemandProbe implements HttpResponse.BodySubscriber<String
     // The server withholds its last byte until the first onNext. A client
     // that reads the entire response before delivering bytes will time out.
     check(probe.first.get(30, TimeUnit.SECONDS));
-    check(client.send(get(args[0] + "/continue"), HttpResponse.BodyHandlers.discarding()).statusCode() == 204);
+    check(client.send(get(args[0] + "/continue"), HttpResponse.BodyHandlers.ofString()).body().equals("ack"));
     check(!exchange.isDone());
     probe.subscription.request(1);
     check(exchange.get(30, TimeUnit.SECONDS).body().equals("ab"));
