@@ -4,26 +4,26 @@
     "rows": 168181,
     "totals": {
       "types": {
-        "shape-present": 3834,
-        "added-final": 5,
-        "missing-type": 172,
+        "shape-present": 3884,
+        "added-final": 4,
+        "missing-type": 123,
         "static": 5,
         "added-abstract": 1
       },
       "declared": {
-        "shape-present": 44435,
-        "descriptor-mismatch": 168,
-        "missing-member": 547,
-        "missing-type": 1017,
+        "shape-present": 44739,
+        "descriptor-mismatch": 162,
+        "missing-member": 420,
+        "missing-type": 849,
         "removed-final": 4,
         "visibility": 10,
-        "added-abstract": 10,
+        "added-abstract": 7,
         "added-final": 1
       },
       "inherited": {
-        "shape-present": 114668,
-        "missing-type": 2437,
-        "missing-member": 491,
+        "shape-present": 115619,
+        "missing-type": 1534,
+        "missing-member": 443,
         "descriptor-mismatch": 348,
         "added-final": 11,
         "visibility": 13,
@@ -32,33 +32,33 @@
     },
     "censusSha256": "f2f0912e0cb76f5a365f6f3310d8ecad4143546c82ab735cb5d410b7c11eec17",
     "descriptorsSha256": "f92137eef94217c77d2231be056c46cfccee32020d0f9aae7c20ac885bff3cf5",
-    "gapsSha256": "614f58b51bd2d3d1de22737ff576e816b1e99db38e6ecda9ded458f744a6743a"
+    "gapsSha256": "8f39b82cb9780dc81be51f3be4bdfd42b9653371727ff91389bd2a4a922cc15f"
   },
   {
     "edition": 25,
     "rows": 174887,
     "totals": {
       "types": {
-        "shape-present": 4087,
-        "added-final": 2,
-        "missing-type": 189,
+        "shape-present": 4138,
+        "added-final": 1,
+        "missing-type": 139,
         "static": 5,
         "added-abstract": 1
       },
       "declared": {
-        "shape-present": 46353,
-        "descriptor-mismatch": 174,
-        "missing-member": 629,
-        "missing-type": 1140,
+        "shape-present": 46674,
+        "descriptor-mismatch": 168,
+        "missing-member": 491,
+        "missing-type": 966,
         "removed-final": 4,
         "visibility": 10,
-        "added-abstract": 17,
+        "added-abstract": 14,
         "added-final": 1
       },
       "inherited": {
-        "shape-present": 118698,
-        "missing-type": 2643,
-        "missing-member": 562,
+        "shape-present": 119663,
+        "missing-type": 1724,
+        "missing-member": 516,
         "descriptor-mismatch": 344,
         "added-final": 11,
         "visibility": 13,
@@ -67,6 +67,6 @@
     },
     "censusSha256": "0dda61dc4596c17bdff4ceaa7e7a9d26ba8b162df8776c6b022cf019ea1786c4",
     "descriptorsSha256": "cc046cf88e38055bf358d4907ab2cae2af878749a6db5bbcbcef3e5974019801",
-    "gapsSha256": "088140ad8ea7336f01c7cd7fd2f801b3808a79c12331d05009e3b14174709aca"
+    "gapsSha256": "f33612d3db77d71ef60a66613828f1d7835c7aea668ebdaace753feb7a6074dc"
   }
 ]
