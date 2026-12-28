@@ -1,0 +1,25 @@
+{
+  "UtilScheduling": {
+    "source": "a9c9e8e645e7efd4df36bf3d258d97540fdb58e51b129916649e15b1decdfc09",
+    "trees": {
+      "25": "2415af09d29d9719b21025b346ba0022b4762e57f5967a98c4f4bdcb4f4c31a9"
+    },
+    "output": {
+      "25": [
+        "invalid=IllegalArgumentException/IllegalArgumentException",
+        "pending=true/1/true/true/true",
+        "one=true/null/1",
+        "recurring=true/true/true",
+        "recurring=true/true/true",
+        "failure=java.lang.ArithmeticException/true",
+        "all=true/3/4",
+        "fast=7",
+        "expired=true",
+        "fallback=99",
+        "graceful=true/15/true",
+        "closed=RejectedExecutionException",
+        "abandon=true/true"
+      ]
+    }
+  }
+}

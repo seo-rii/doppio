@@ -60,3 +60,9 @@ Run `node ci/java_util_joins_test.mjs`. Timed joins use the retained task's comp
 Run `node ci/java_util_pools_test.mjs`. The extended constructor applies the maximum, minimum runnable count, saturation policy and idle duration to worker compensation and parking. The retained pool creates workers on demand and does not prestart a core set. Parallelism changes rebase the packed worker counts using a compare-and-set loop. Lazy submissions publish work without signalling a worker, so callers need an active worker or another source of progress.
 
 Comparisons exercise invalid bounds, active and pending work, nested local submission, managed blocking at the replacement limit and shutdown rejection for lazy submissions. Direct external submissions to a closed pool continue to follow the retained pool's rejection policy. Java 25 can accept such a submission on a previously used queue. Exact retirement order, idle timing and concurrent resize races remain unverified.
+
+## Scheduling
+
+`node ci/java_util_scheduling_test.mjs` compares Java 25 delayed callable and runnable work, both recurring modes, failure and cancellation, interrupt-preserving bulk invocation, default and custom timeouts, and graceful and cancelling shutdown. A lazy per-pool timer dispatches enabled tasks to the owning worker pool. Fixed-rate tasks retain the previous deadline while fixed-delay tasks measure from completion. A timeout without a custom callback cancels the computation. A callback can complete the task before the runner is interrupted.
+
+The pending count reflects timers awaiting dispatch. Reference counts are estimates and can lag publication. Delays use host clocks and the VM's cooperative scheduling. Timeout callbacks share the pool's timer thread, so long-running callbacks can delay subsequent dispatch. The tests establish a set of observable lifecycle outcomes and do not establish scheduler fairness or hard real-time guarantees.

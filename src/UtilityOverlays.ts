@@ -514,6 +514,58 @@ function joins(c: Projection, name: string) {
   c.method(1, 'getQueuedTaskCount', '()I', 1, pack(0x2a, c.get('workQueue', queue),
     c.virtual(queueName, 'queueSize', '()I'), 0xac));
 }
+function scheduling(c: Projection) {
+  const helper = concurrent + 'DoppioScheduler', state = signature(helper);
+  const current = pack(0x2a, c.get('doppioTimers', state)), push = '(' + taskSig + ')V';
+  c.implement(concurrent + 'ScheduledExecutorService');
+  c.field(0x42, 'doppioTimers', state);
+  c.method(0x22, 'doppio$scheduler', '()' + state, 3, pack(0x2a, 0x2a, current,
+    c.call(helper, 'get', '(' + poolSig + state + ')' + state), 0x5a, c.put('doppioTimers', state), 0xb0));
+
+  // A graceful shutdown may still have accepted one-shot timers. Close the
+  // retained executor only after those timers have submitted or been cancelled.
+  c.rename('isShutdown', '()Z', 'doppio$stopped', 2);
+  c.method(1, 'isShutdown', '()Z', 2, pack(current, 0x2a, c.special(poolName, 'doppio$stopped', '()Z'),
+    c.call(helper, 'stopped', '(' + state + 'Z)Z'), 0xac));
+  c.rename('externalPush', push, 'doppio$push', 2);
+  c.method(0x10, 'externalPush', push, 2, pack(current, c.call(helper, 'checkSubmission', '(' + state + ')V'),
+    0x2a, 0x2b, c.special(poolName, 'doppio$push', push), 0xb1));
+  const close = (force: number) => pack(c.call(poolName, 'checkPermission', '()V'), current, force,
+    c.call(helper, 'shutdown', '(' + state + 'Z)Z'));
+  const stop = pack(0x2a, 3, 4, c.special(poolName, 'tryTerminate', '(ZZ)Z'), 0x57);
+  const graceful = pack(close(3), 0x99, word(stop.length + 3), stop, 0xb1);
+  c.replace('shutdown', '()V', 3, graceful, {frames: pack(word(1), graceful.length - 1)});
+  const now = '()Ljava/util/List;';
+  c.replace('shutdownNow', now, 3, pack(close(4), 0x57, 0x2a, 4, 4,
+    c.special(poolName, 'tryTerminate', '(ZZ)Z'), 0x57, c.call(util + 'Collections', 'emptyList', now), 0xb0));
+
+  function call(name: string, desc: string, generic?: string) {
+    const args = typeList(desc.slice(1, desc.indexOf(')')));
+    let slots = 1;
+    const loads = args.map(t => {
+      const code = load(t, slots); slots += width(t); return code;
+    });
+    c.method(1, name, desc, Math.max(slots, 2),
+      pack(0x2a, c.special(poolName, 'doppio$scheduler', '()' + state), ...loads,
+        c.virtual(helper, name, desc), returnOp(desc.slice(desc.indexOf(')') + 1))), {generic});
+  }
+  const scheduled = 'L' + concurrent + 'ScheduledFuture', any = scheduled + '<*>;';
+  const delay = 'J' + unitSig + ')', recurring = '(' + runnableSig + 'J' + delay;
+  const callableV = 'L' + concurrent + 'Callable<TV;>;', genericV = '<V:' + object + '>';
+  call('schedule', '(' + runnableSig + delay + scheduled + ';', '(' + runnableSig + delay + any);
+  call('schedule', '(' + callableSig + delay + scheduled + ';', genericV + '(' + callableV + delay + scheduled + '<TV;>;');
+  for (const name of ['scheduleAtFixedRate', 'scheduleWithFixedDelay'])
+    call(name, recurring + scheduled + ';', recurring + any);
+  const consumer = 'Ljava/util/function/Consumer', taskV = 'L' + taskName + '<TV;>;';
+  call('submitWithTimeout', '(' + callableSig + 'J' + unitSig + consumer + ';)' + taskSig,
+    genericV + '(' + callableV + 'J' + unitSig + consumer + '<-' + taskV + '>;)' + taskV);
+  call('getDelayedTaskCount', '()J');
+  call('cancelDelayedTasksOnShutdown', '()V');
+  c.delegate(1, 'invokeAllUninterruptibly', '(Ljava/util/Collection;)Ljava/util/List;', helper, {
+    generic: genericT + '(Ljava/util/Collection<+Ljava/util/concurrent/Callable<TT;>;>;)Ljava/util/List<Ljava/util/concurrent/Future<TT;>;>;'
+  });
+}
+
 function pools(c: Projection) {
   const push = '(' + taskSig + ')V', submit = '(' + taskSig + ')' + taskSig;
   // Lazy submission uses the same memory ordering, resize, and locking paths.
@@ -529,6 +581,7 @@ function pools(c: Projection) {
     return;
   }
 
+  scheduling(c);
   const helper = concurrent + 'DoppioForkPolicy', policy = signature(helper), queue = signature(queueName);
   const handler = 'Ljava/lang/Thread$UncaughtExceptionHandler;', factory = signature(poolName + '$ForkJoinWorkerThreadFactory');
   const regular = '(I' + factory + handler + 'Z', predicate = 'Ljava/util/function/Predicate;';
