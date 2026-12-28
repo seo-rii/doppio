@@ -4142,6 +4142,24 @@ class ClassLocks {
   }
 }
 
+const xmlDefaults: {[type: string]: string} = {
+  'Ljavax/xml/datatype/DatatypeFactory;': 'com/sun/org/apache/xerces/internal/jaxp/datatype/DatatypeFactoryImpl',
+  'Ljavax/xml/parsers/DocumentBuilderFactory;': 'com/sun/org/apache/xerces/internal/jaxp/DocumentBuilderFactoryImpl',
+  'Ljavax/xml/parsers/SAXParserFactory;': 'com/sun/org/apache/xerces/internal/jaxp/SAXParserFactoryImpl',
+  'Ljavax/xml/stream/XMLEventFactory;': 'com/sun/xml/internal/stream/events/XMLEventFactoryImpl',
+  'Ljavax/xml/stream/XMLInputFactory;': 'com/sun/xml/internal/stream/XMLInputFactoryImpl',
+  'Ljavax/xml/stream/XMLOutputFactory;': 'com/sun/xml/internal/stream/XMLOutputFactoryImpl',
+  'Ljavax/xml/transform/TransformerFactory;': 'com/sun/org/apache/xalan/internal/xsltc/trax/TransformerFactoryImpl',
+  'Ljavax/xml/validation/SchemaFactory;': 'com/sun/org/apache/xerces/internal/jaxp/validation/XMLSchemaFactory'
+};
+const xmlElement = 'Lcom/sun/org/apache/xerces/internal/dom/ElementImpl;';
+const xmlSources = new Set(['Lorg/xml/sax/InputSource;', 'Ljavax/xml/transform/Source;',
+  'Ljavax/xml/transform/stream/StreamSource;', 'Ljavax/xml/transform/dom/DOMSource;',
+  'Ljavax/xml/transform/sax/SAXSource;', 'Ljavax/xml/transform/stax/StAXSource;']);
+function hasXmlDefaults(type: string): boolean {
+  return !!xmlDefaults[type] || type === xmlElement || type === 'Lorg/xml/sax/ContentHandler;' || xmlSources.has(type);
+}
+
 const jdbcFactories: {[type: string]: string} = {
   'Ljavax/sql/CommonDataSource;': 'java/sql/ShardingKeyBuilder',
   'Ljavax/sql/DataSource;': 'java/sql/ConnectionBuilder',
@@ -4175,7 +4193,7 @@ function addLibraryOverlays(data: Buffer, typeStr: string): Buffer {
   const table = methodsInfo(data, pool.offset), codeName = utf8('Code');
   const owner = data.readUInt16BE(pool.offset + 2), thread = typeStr === 'Ljava/lang/Thread;';
   const jdbc = hasJdbcDefaults(typeStr);
-  const helper = cls(jdbc ? 'java/sql/DoppioJdbc' : thread ? 'java/lang/Thread$DoppioBuilders' :
+  const helper = cls(hasXmlDefaults(typeStr) ? 'jdk/internal/doppio/xml/XmlSupport' : jdbc ? 'java/sql/DoppioJdbc' : thread ? 'java/lang/Thread$DoppioBuilders' :
     typeStr === 'Ljava/util/Collections;' ? 'java/util/DoppioSequencedCollections' :
     typeStr === 'Ljava/util/ServiceLoader;' ? 'java/util/DoppioLayerServices' :
     typeStr === 'Ljava/util/LinkedList;' ? 'java/util/DoppioLinkedList' :
@@ -4205,7 +4223,45 @@ function addLibraryOverlays(data: Buffer, typeStr: string): Buffer {
     declare(0x1041, 'reversed', '()Ljava/util/' + result + ';', 1, Buffer.concat([
       Buffer.from([0x2a, 0xb6]), u2(ref(owner, 'reversed', '()Ljava/util/' + target + ';')), Buffer.from([0xb0])]));
   }
-  if (typeStr === 'Ljava/sql/DriverManager;') {
+  if (xmlDefaults[typeStr]) {
+    // Default factories bypass service discovery. Preserve the provider
+    // lookup performed by the existing newInstance overloads for newNSInstance.
+    const impl = cls(xmlDefaults[typeStr]);
+    const method = typeStr.startsWith('Ljavax/xml/stream/') ? 'newDefaultFactory' : 'newDefaultInstance';
+    declare(9, method, '()' + typeStr, 0, Buffer.concat([
+      Buffer.from([0xbb]), u2(impl), Buffer.from([0x59, 0xb7]), u2(ref(impl, '<init>', '()V')), Buffer.from([0xb0])
+    ]), [], 2);
+    if (typeStr.startsWith('Ljavax/xml/parsers/')) {
+      const aware = ref(owner, 'setNamespaceAware', '(Z)V');
+      for (const name of ['newDefaultNSInstance', 'newNSInstance', 'newNSInstanceWithLoader']) {
+        const explicit = name === 'newNSInstanceWithLoader';
+        const descriptor = (explicit ? '(Ljava/lang/String;Ljava/lang/ClassLoader;)' : '()') + typeStr;
+        const target = ref(owner, name === 'newDefaultNSInstance' ? method : 'newInstance', descriptor);
+        declare(9, explicit ? 'newNSInstance' : name, descriptor, explicit ? 2 : 0, Buffer.concat([
+          Buffer.from(explicit ? [0x2a, 0x2b, 0xb8] : [0xb8]), u2(target),
+          Buffer.from([0x59, 0x04, 0xb6]), u2(aware), Buffer.from([0xb0])
+        ]), [], 3);
+      }
+    }
+  } else if (typeStr === xmlElement) {
+    extraInterface = cls('org/w3c/dom/ElementTraversal');
+    for (const name of ['getFirstElementChild', 'getLastElementChild', 'getNextElementSibling',
+                        'getPreviousElementSibling', 'getChildElementCount']) {
+      const result = name === 'getChildElementCount' ? 'I' : 'Lorg/w3c/dom/Element;';
+      declare(1, name, '()' + result, 1, Buffer.concat([
+        Buffer.from([0x2a, 0xb8]), u2(ref(helper, name, '(Lorg/w3c/dom/Node;)' + result)),
+        Buffer.from([result === 'I' ? 0xac : 0xb0])
+      ]));
+    }
+  } else if (xmlSources.has(typeStr)) {
+    declare(1, 'isEmpty', '()Z', 1, Buffer.concat([
+      Buffer.from([0x2a, 0xb8]), u2(ref(helper, 'isEmpty', '(Ljava/lang/Object;)Z')), Buffer.from([0xac])
+    ]));
+  } else if (typeStr === 'Lorg/xml/sax/ContentHandler;') {
+    // The SAX declaration event has a default empty handler for older consumers.
+    declare(1, 'declaration', '(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V', 4,
+      Buffer.from([0xb1]), [Buffer.concat([u2(utf8('Exceptions')), u4(4), u2(1), u2(cls('org/xml/sax/SAXException'))])]);
+  } else if (typeStr === 'Ljava/sql/DriverManager;') {
     // getDrivers filters registrations by the caller's class loader. A call
     // from a bootstrap helper would silently change that caller. Duplicate
     // the stock caller-sensitive method, returning the same Vector snapshot
@@ -4701,7 +4757,7 @@ export function applyModernBootstrapOverlays(typeStr: string, data: Buffer, unic
   if (typeStr === 'Ljava/lang/Thread;' || typeStr === 'Ljava/util/concurrent/Executors;' ||
       typeStr === 'Ljava/util/Collections;' || typeStr === 'Ljava/util/LinkedList;' ||
       typeStr === 'Ljava/util/LinkedHashMap;' || typeStr === 'Ljava/util/LinkedHashSet;' ||
-      typeStr === 'Ljava/util/concurrent/ExecutorService;' || hasJdbcDefaults(typeStr)) {
+      typeStr === 'Ljava/util/concurrent/ExecutorService;' || hasJdbcDefaults(typeStr) || hasXmlDefaults(typeStr)) {
     data = addLibraryOverlays(data, typeStr);
   }
   if (typeStr === 'Ljava/lang/ref/Reference;') {

@@ -27,8 +27,8 @@ fi
 
 entries_output="$(jar tf "$artifact")"
 mapfile -t entries <<<"$entries_output"
-if [ "${#entries[@]}" -ne 80 ]; then
-  echo "Expected 80 compiler bootstrap classes, found ${#entries[@]}." >&2
+if [ "${#entries[@]}" -ne 96 ]; then
+  echo "Expected 96 compiler bootstrap classes, found ${#entries[@]}." >&2
   exit 1
 fi
 for entry in "${entries[@]}"; do
@@ -60,6 +60,22 @@ for required_entry in \
     javax/sql/ConnectionPoolDataSource.class \
     javax/sql/DataSource.class \
     javax/sql/XADataSource.class \
+    com/sun/org/apache/xerces/internal/dom/ElementImpl.class \
+    javax/xml/datatype/DatatypeFactory.class \
+    javax/xml/parsers/DocumentBuilderFactory.class \
+    javax/xml/parsers/SAXParserFactory.class \
+    javax/xml/stream/XMLEventFactory.class \
+    javax/xml/stream/XMLInputFactory.class \
+    javax/xml/stream/XMLOutputFactory.class \
+    javax/xml/transform/Source.class \
+    javax/xml/transform/TransformerFactory.class \
+    javax/xml/transform/dom/DOMSource.class \
+    javax/xml/transform/sax/SAXSource.class \
+    javax/xml/transform/stax/StAXSource.class \
+    javax/xml/transform/stream/StreamSource.class \
+    javax/xml/validation/SchemaFactory.class \
+    org/xml/sax/ContentHandler.class \
+    org/xml/sax/InputSource.class \
     java/time/Duration.class \
     java/util/Collections.class \
     java/util/LinkedHashMap.class \

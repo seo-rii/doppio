@@ -1,0 +1,80 @@
+{
+  "XmlCatalog": {
+    "source": "a001c9bbe1913ed0d1b56d2c65d4c062b5df0e94b8561bf1320044a0608511c0",
+    "trees": {
+      "21": "5980790cd97ce4487799835b971bd9872e344679ecdc295a48efc1cd47da6c68",
+      "25": "ddd0df3346260887e12b3c9adbd8d05065027766202a6858b31e103ae416b488"
+    },
+    "output": {
+      "21": [
+        "FEATURES|snapshot|defaults|validation|constant",
+        "CATALOG|exact|public|rewrite|longest|suffix|base",
+        "RESOLVE|delegate|next|public|uri|fragment",
+        "OFFLINE|LS|StAX|SAX|parsed=amber",
+        "MISSING|strict|ignore|continue|null-system"
+      ],
+      "25": [
+        "FEATURES|snapshot|defaults|validation|constant",
+        "CATALOG|exact|public|rewrite|longest|suffix|base",
+        "RESOLVE|delegate|next|public|uri|fragment",
+        "OFFLINE|LS|StAX|SAX|parsed=amber",
+        "MISSING|strict|ignore|continue|null-system"
+      ]
+    }
+  },
+  "XmlCatalogActions": {
+    "source": "c1d13b10e01d7a98ace60070b0f77192aad98dd61b1d29e3ef877ad78ef8f265",
+    "trees": {
+      "25": "44cfce7714ef294eeef0472aab12a9d842297b82dbb7736f46f9bda6a3a3ddfc"
+    },
+    "output": {
+      "25": [
+        "ACTIONS|explicit|roundtrip|case-sensitive|strict|ignore|continue"
+      ]
+    }
+  },
+  "XmlXPath": {
+    "source": "89634c6d8c951123b717a4dd02b9e83444a7259f1034ed506e4c89c057658e7a",
+    "trees": {
+      "21": "ef08304ed5ec5e492fa4aedf32fadba2a7cf7f3be522118bca97b36d0b40ae68",
+      "25": "85f1cf3273e904b4d0ab43d0009a123d84eed401504eaf9bf4d3461208399d35"
+    },
+    "output": {
+      "21": [
+        "DOM|traversal|sibling|comments|mutation",
+        "NODES|identity|document-order|empty|bounds",
+        "TYPED|integer|long|double|string|boolean|unsupported",
+        "INFER|nodeset|number|string|boolean|variable",
+        "FACTORY|default|discovery|operator-limit|validation"
+      ],
+      "25": [
+        "DOM|traversal|sibling|comments|mutation",
+        "NODES|identity|document-order|empty|bounds",
+        "TYPED|integer|long|double|string|boolean|unsupported",
+        "INFER|nodeset|number|string|boolean|variable",
+        "FACTORY|default|discovery|operator-limit|validation"
+      ]
+    }
+  },
+  "XmlFactories": {
+    "source": "9cb76fc425237eb1c4752b77b91482e1b98cc6059ca2c00d5afaea0e88bcb6e4",
+    "trees": {
+      "21": "89c695925d1fd67159d9b25051d2bc3cc08057349fee2605f04a1dd3970334fc",
+      "25": "db61011640ab177f88c89f04b87cd26f3f9a1383dd0e8fc800a46c6767b188ca"
+    },
+    "output": {
+      "21": [
+        "PARSERS|default|namespace-aware|explicit|declaration",
+        "SOURCES|DOM|SAX|stream|non-consuming",
+        "STAX|input|output|escapes|event",
+        "FACTORIES|calendar|schema|identity-transform"
+      ],
+      "25": [
+        "PARSERS|default|namespace-aware|explicit|declaration",
+        "SOURCES|DOM|SAX|stream|non-consuming",
+        "STAX|input|output|escapes|event",
+        "FACTORIES|calendar|schema|identity-transform"
+      ]
+    }
+  }
+}

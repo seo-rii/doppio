@@ -11,8 +11,11 @@ const supportEntries = [
   'javax/naming/NamingException.class', 'javax/naming/Name.class',
   // Desktop signatures and supertypes are supplied by the unchanged SDK.
   'java/awt/', 'sun/awt/', 'java/beans/', 'javax/accessibility/', 'javax/print/attribute/', 'javax/swing/',
-  'javax/xml/crypto/', 'javax/security/auth/kerberos/KerberosPrincipal.class',
+  'javax/security/auth/kerberos/KerberosPrincipal.class',
   'javax/security/auth/kerberos/KeyImpl.class',
+  // XML shims use the retained JAXP providers, DOM/SAX contracts and
+  // Xalan node-set results. The compiler support tree is never packaged.
+  'javax/xml/', 'org/w3c/dom/', 'org/xml/sax/', 'com/sun/org/apache/xpath/internal/',
   'java/sql/Connection.class', 'java/sql/SQLException.class', 'java/sql/SQLType.class',
   'java/sql/Wrapper.class', 'javax/sql/PooledConnection.class', 'javax/sql/XAConnection.class',
   // Compile the model replacements against unchanged Java 8 language-model
