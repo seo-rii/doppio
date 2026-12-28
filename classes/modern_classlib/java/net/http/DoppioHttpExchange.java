@@ -88,8 +88,17 @@ final class DoppioHttpExchange<T> extends CompletableFuture<HttpResponse<T>>
   }
 
   public void cancel() { cancel(true); }
+  void rejectBody(IOException reason) {
+    if (completeExceptionally(reason)) stop(false);
+  }
+
   public boolean cancel(boolean interrupt) {
     if (!super.cancel(interrupt)) return false;
+    stop(interrupt);
+    return true;
+  }
+
+  private void stop(boolean interrupt) {
     cancelled = true;
     abort();
     Thread running = worker;
@@ -97,7 +106,6 @@ final class DoppioHttpExchange<T> extends CompletableFuture<HttpResponse<T>>
     synchronized (this) { notifyAll(); }
     DoppioHttpUpload pending = upload;
     if (pending != null) pending.stop();
-    return true;
   }
 
   public void run() {

@@ -3,12 +3,16 @@ package java.net.http;
 import java.io.IOException;
 import java.net.Authenticator;
 import java.net.CookieHandler;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ProxySelector;
 import java.net.SocketAddress;
 import java.net.URI;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
@@ -18,7 +22,7 @@ import java.util.concurrent.Executor;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLParameters;
 
-public abstract class HttpClient {
+public abstract class HttpClient implements AutoCloseable {
   protected HttpClient() {}
 
   public static HttpClient newHttpClient() {
@@ -55,6 +59,36 @@ public abstract class HttpClient {
     return new WebSocketBuilder();
   }
 
+  // Subclass defaults follow the Java 21 contract. The built-in client
+  // tracks actual exchanges below and wakes waiters on termination.
+  public void shutdown() {}
+  public void shutdownNow() { shutdown(); }
+  public boolean isTerminated() { return false; }
+  public boolean awaitTermination(Duration duration) throws InterruptedException {
+    Objects.requireNonNull(duration);
+    return true;
+  }
+  public void close() {
+    if (isTerminated()) return;
+    shutdown();
+    boolean interrupted = false;
+    try {
+      for (;;) {
+        try {
+          if (awaitTermination(Duration.ofDays(1))) return;
+        } catch (InterruptedException e) {
+          if (!interrupted) {
+            interrupted = true;
+            shutdownNow();
+            if (isTerminated()) return;
+          }
+        }
+      }
+    } finally {
+      if (interrupted) Thread.currentThread().interrupt();
+    }
+  }
+
   public enum Redirect {
     NEVER,
     ALWAYS,
@@ -79,6 +113,7 @@ public abstract class HttpClient {
     public Builder priority(int priority);
     public Builder proxy(ProxySelector proxySelector);
     public Builder authenticator(Authenticator authenticator);
+    default Builder localAddress(InetAddress address) { throw new UnsupportedOperationException(); }
     public HttpClient build();
   }
 
@@ -93,6 +128,12 @@ public abstract class HttpClient {
     private Version version = Version.HTTP_2;
     private Executor executor;
     private int priority = 1;
+    private InetAddress localAddress;
+
+    public Builder localAddress(InetAddress address) {
+      localAddress = address;
+      return this;
+    }
 
     public Builder cookieHandler(CookieHandler cookieHandler) {
       this.cookieHandler = Objects.requireNonNull(cookieHandler);
@@ -167,6 +208,9 @@ public abstract class HttpClient {
     private final Version version;
     private final Executor executor;
     private final int priority;
+    private final InetAddress localAddress;
+    private final Set<CompletableFuture<?>> pending = new HashSet<>();
+    private boolean stopping;
 
     private BuiltHttpClient(ClientBuilder builder) {
       this.cookieHandler = builder.cookieHandler;
@@ -187,6 +231,7 @@ public abstract class HttpClient {
       this.version = builder.version;
       this.executor = builder.executor;
       this.priority = builder.priority;
+      this.localAddress = builder.localAddress;
     }
 
     public Optional<CookieHandler> cookieHandler() {
@@ -225,6 +270,44 @@ public abstract class HttpClient {
       return Optional.ofNullable(executor);
     }
 
+    private synchronized void finished(CompletableFuture<?> exchange) {
+      pending.remove(exchange);
+      if (isTerminated()) notifyAll();
+    }
+
+    public synchronized void shutdown() {
+      stopping = true;
+      if (pending.isEmpty()) notifyAll();
+    }
+
+    public void shutdownNow() {
+      List<CompletableFuture<?>> active;
+      synchronized (this) {
+        shutdown();
+        active = new ArrayList<>(pending);
+      }
+      for (CompletableFuture<?> task : active) task.cancel(true);
+    }
+
+    public synchronized boolean isTerminated() {
+      return stopping && pending.isEmpty();
+    }
+
+    public synchronized boolean awaitTermination(Duration duration) throws InterruptedException {
+      Objects.requireNonNull(duration);
+      if (duration.isNegative() || duration.isZero()) return isTerminated();
+      long remaining;
+      try { remaining = duration.toNanos(); }
+      catch (ArithmeticException overflow) { remaining = Long.MAX_VALUE; }
+      while (!isTerminated()) {
+        if (remaining <= 0) return false;
+        long before = System.nanoTime();
+        wait(remaining / 1000000, (int)(remaining % 1000000));
+        remaining -= System.nanoTime() - before;
+      }
+      return true;
+    }
+
     public <T> HttpResponse<T> send(HttpRequest request, HttpResponse.BodyHandler<T> responseBodyHandler)
       throws IOException, InterruptedException {
       Objects.requireNonNull(request);
@@ -237,7 +320,17 @@ public abstract class HttpClient {
       HttpResponse.BodyHandler<T> responseBodyHandler) {
       Objects.requireNonNull(request);
       Objects.requireNonNull(responseBodyHandler);
-      return DoppioHttpExchange.start(this, request, responseBodyHandler);
+      synchronized (this) {
+        if (stopping) return failedFuture(new IOException("closed"));
+        // Fetch has no local bind operation. Never send with a different
+        // source address from the one explicitly requested.
+        if (localAddress != null) return failedFuture(
+            new UnsupportedOperationException("HTTP transport cannot bind a local address"));
+        CompletableFuture<HttpResponse<T>> result = DoppioHttpExchange.start(this, request, responseBodyHandler);
+        pending.add(result);
+        result.whenComplete((value, failure) -> finished(result));
+        return result;
+      }
     }
 
     public <T> CompletableFuture<HttpResponse<T>> sendAsync(
@@ -305,6 +398,8 @@ public abstract class HttpClient {
     copy.setServerNames(input.getServerNames());
     copy.setSNIMatchers(input.getSNIMatchers());
     copy.setUseCipherSuitesOrder(input.getUseCipherSuitesOrder());
+    copy.setEnableRetransmissions(input.getEnableRetransmissions());
+    copy.setMaximumPacketSize(input.getMaximumPacketSize());
     if (input.getNeedClientAuth()) {
       copy.setNeedClientAuth(true);
     } else if (input.getWantClientAuth()) {

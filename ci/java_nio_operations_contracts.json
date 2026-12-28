@@ -1,0 +1,53 @@
+{
+  "NioOperations": {
+    "source": "4a71edbb120b252dd0017fd0c703f1bb8dcd64be4f9afbb22ceeae5b7481207e",
+    "trees": {
+      "21": "5bfaa03d5e02c3af2f122a57b12a187cdfacbee8fcf1d08a4672916bf7616293",
+      "25": "7917c35d8428844f99ae4debaece314fce36f51e952f9d40a0e6cf379d27fcca"
+    },
+    "output": {
+      "21": [
+        "family|client|server|provider|null|final-close",
+        "selection|and|or|snapshot|timeout|closed",
+        "charset|fallback|alias|channel-reader|channel-writer"
+      ],
+      "25": [
+        "family|client|server|provider|null|final-close",
+        "selection|and|or|snapshot|timeout|closed",
+        "charset|fallback|alias|channel-reader|channel-writer"
+      ]
+    }
+  },
+  "NioFiles": {
+    "source": "b0d6a4bc05b987cd0613badb08129de22534c4acaab8a4f49cd4058093165d57",
+    "trees": {
+      "21": "39080ad23e6752ce509df5d82c6df2232e405e07e820c6c19741e9cdf382adde",
+      "25": "f6a3ee7b809e1263d198487e2ac82fd7c92c7d41972d4058e18249358aeec344"
+    },
+    "output": {
+      "21": [
+        "provider|missing|exists|attributes|links",
+        "file-system|path|env|loader|null"
+      ],
+      "25": [
+        "provider|missing|exists|attributes|links",
+        "file-system|path|env|loader|null"
+      ]
+    }
+  },
+  "NioMapped": {
+    "source": "a8f027d493f3b036725e84785ff1b0519a19e449bebc5a648d4e786a7a4785ad",
+    "trees": {
+      "25": "e2278070da7bb176fcc95a540eb4118d38172daa4e16b928a594f67fff782f57"
+    },
+    "output": {
+      "25": [
+        "UTF-32|[0, 0, 0, 65, 0, 1, -10, -128]",
+        "UTF-32BE|[0, 0, 0, 65, 0, 1, -10, -128]",
+        "UTF-32LE|[65, 0, 0, 0, -128, -10, 1, 0]",
+        "mapped|offset|slice|force|read-only",
+        "mapped|arena-closed"
+      ]
+    }
+  }
+}

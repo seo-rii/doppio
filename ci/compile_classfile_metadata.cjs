@@ -13,6 +13,9 @@ const supportEntries = [
     ...['B','L','RB','RL'].map(order => 'java/nio/ByteBufferAs'+type+'Buffer'+order+'.class')]),
   'sun/nio/cs/StreamEncoder.class', 'java/time/format/',
   'java/rmi/', 'sun/rmi/', 'javax/management/',
+  // The protected-provider adapters must use the SDK package-private getImpl methods.
+  'java/net/Socket.class', 'java/net/ServerSocket.class', 'java/net/DatagramSocket.class',
+  'sun/nio/ch/DirectBuffer.class',
   'javax/naming/NamingException.class', 'javax/naming/Name.class',
   // Desktop signatures and supertypes are supplied by the unchanged SDK.
   'sun/java2d/pipe/Region.class', 'sun/java2d/pipe/SpanIterator.class',

@@ -55,6 +55,10 @@ final class DoppioArena implements Arena, MemorySegment.Scope {
     check();
     if (this != GLOBAL) allocations.cleanup.add(action);
   }
+  synchronized void register(DoppioRegion mapped) {
+    check();
+    allocations.regions.add(mapped);
+  }
   private int activeCalls;
   synchronized void acquire() {
     check();

@@ -1,4 +1,5 @@
 import {patchPlatform} from './PlatformOverlays';
+import {applyNetworkOverlays} from './NetworkOverlays';
 import {moduleGraph} from './ModuleGraph';
 import {unicodeSubset} from './UnicodeProperties';
 import {ClassData, ReferenceClassData, ArrayClassData, PrimitiveClassData, ClassFileVersionError} from './ClassData';
@@ -5847,6 +5848,9 @@ function becameFinalAfter21(type: string): boolean {
 
 export function applyModernBootstrapOverlays(typeStr: string, data: Buffer, unicodeRelease = 25,
     javaRelease = 25): Buffer {
+  if (/^L(?:java\/(?:net|nio)\/|javax\/net\/ssl\/|sun\/nio\/ch\/FileChannelImpl;)/.test(typeStr)) {
+    data = applyNetworkOverlays(typeStr, data);
+  }
   // The implementations have private constructors on both releases.
   // Their classes became final after 21. Leave the shared input intact.
   if (javaRelease === 21 && becameFinalAfter21(typeStr)) {

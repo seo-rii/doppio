@@ -1,0 +1,76 @@
+{
+  "TlsValues": {
+    "source": "81d227be2995a84e3b75687cdb9944112e90cbb8ce1a06242ae3221d2fb006a8",
+    "trees": {
+      "21": "c2937d12ef807e57a222428ea5089833b0a628bceefe6c5b90425ac08d70382e",
+      "25": "3f069147eaaf4443c75fd1a0c545b0bf433c6a6f28e28e6d64c3c85ac3ee4ae0"
+    },
+    "output": {
+      "21": [
+        "packet=1430/false",
+        "arrays=[one, two]/[one, two]/[one, two]",
+        "http=1430/false/[]/null/null",
+        "handshake=[NOT_HANDSHAKING, FINISHED, NEED_TASK, NEED_WRAP, NEED_UNWRAP, NEED_UNWRAP_AGAIN]",
+        "Status = OK HandshakeStatus = NEED_UNWRAP_AGAIN/bytesConsumed = 4 bytesProduced = 9",
+        "Status = OK HandshakeStatus = NEED_UNWRAP_AGAIN/bytesConsumed = 4 bytesProduced = 9 sequenceNumber = 18446744073709551614",
+        "Status = OK HandshakeStatus = NEED_UNWRAP_AGAIN/bytesConsumed = 4 bytesProduced = 9 sequenceNumber = 0",
+        "Status = OK HandshakeStatus = NEED_UNWRAP_AGAIN/bytesConsumed = 4 bytesProduced = 9 sequenceNumber = 1",
+        "Status = OK HandshakeStatus = NEED_UNWRAP_AGAIN/bytesConsumed = 4 bytesProduced = 9 sequenceNumber = 9223372036854775807",
+        "Status = OK HandshakeStatus = NEED_UNWRAP_AGAIN/bytesConsumed = 4 bytesProduced = 9 sequenceNumber = 9223372036854775808",
+        "SSLHandshakeException=a",
+        "SSLKeyException=b",
+        "SSLPeerUnverifiedException=c",
+        "SSLProtocolException=d"
+      ],
+      "25": [
+        "packet=1430/false",
+        "arrays=[one, two]/[one, two]/[one, two]",
+        "http=1430/false/[]/null/null",
+        "handshake=[NOT_HANDSHAKING, FINISHED, NEED_TASK, NEED_WRAP, NEED_UNWRAP, NEED_UNWRAP_AGAIN]",
+        "Status = OK HandshakeStatus = NEED_UNWRAP_AGAIN/bytesConsumed = 4 bytesProduced = 9",
+        "Status = OK HandshakeStatus = NEED_UNWRAP_AGAIN/bytesConsumed = 4 bytesProduced = 9 sequenceNumber = 18446744073709551614",
+        "Status = OK HandshakeStatus = NEED_UNWRAP_AGAIN/bytesConsumed = 4 bytesProduced = 9 sequenceNumber = 0",
+        "Status = OK HandshakeStatus = NEED_UNWRAP_AGAIN/bytesConsumed = 4 bytesProduced = 9 sequenceNumber = 1",
+        "Status = OK HandshakeStatus = NEED_UNWRAP_AGAIN/bytesConsumed = 4 bytesProduced = 9 sequenceNumber = 9223372036854775807",
+        "Status = OK HandshakeStatus = NEED_UNWRAP_AGAIN/bytesConsumed = 4 bytesProduced = 9 sequenceNumber = 9223372036854775808",
+        "SSLHandshakeException=a",
+        "SSLKeyException=b",
+        "SSLPeerUnverifiedException=c",
+        "SSLProtocolException=d"
+      ]
+    }
+  },
+  "TlsProviders": {
+    "source": "cdf9a7b783ca0d149bbba8de1933b2f79ba7973ce047fd78bb55b5af6edb0328",
+    "trees": {
+      "21": "a66e79ec56aef38bb7527ade197b40f815befec072f0a2d288eaac9f2130c33e",
+      "25": "2e015adf12d471f88a1452e132fffc4633a2d64c5e8d2dd7bb5fedfbe27f3f86"
+    },
+    "output": {
+      "21": [
+        "engine=provider-required",
+        "socket=provider-required",
+        "session=defaults,optional-empty",
+        "override=protocol"
+      ],
+      "25": [
+        "engine=provider-required",
+        "socket=provider-required",
+        "session=defaults,optional-empty",
+        "override=protocol"
+      ]
+    }
+  },
+  "TlsSessionExtensions": {
+    "source": "788ef8a4f4eeeb4b4a266ff12df53e01c1a23b737801b3fbfc6a11b397bdec72",
+    "trees": {
+      "25": "d144ee56daf5c364e80d3ac56914a13836ab60a92bf509fc64c60fa7041c4e8d"
+    },
+    "output": {
+      "25": [
+        "data=Underlying provider does not implement the method",
+        "key=Underlying provider does not implement the method"
+      ]
+    }
+  }
+}

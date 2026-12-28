@@ -84,6 +84,7 @@ public abstract class HttpRequest {
     public Builder timeout(Duration duration);
     public Builder setHeader(String name, String value);
     public Builder GET();
+    default Builder HEAD() { return method("HEAD", BodyPublishers.noBody()); }
     public Builder POST(BodyPublisher bodyPublisher);
     public Builder PUT(BodyPublisher bodyPublisher);
     public Builder DELETE();
@@ -227,6 +228,8 @@ public abstract class HttpRequest {
       HttpHeaders.set(headers, requireHeaderName(name), requireHeaderValue(value));
       return this;
     }
+
+    public Builder HEAD() { return setMethod("HEAD", null); }
 
     public Builder GET() {
       return setMethod("GET", null);
