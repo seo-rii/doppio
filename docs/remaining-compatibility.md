@@ -65,6 +65,13 @@ core library adds 27 cells and 129 outcomes. Module checks now include
 child layer creation and 54 executions. See the [module profile](service-loader-profile.md)
 and [file host limitations](file-coherence.md) for the host boundaries.
 
+The [additional library checks](java-se-linkage.md#additional-library-probes)
+exercise bootstrap methods, numeric conversions, headless desktop and print
+APIs, parameter data, XML catalogs, TIFF metadata, list formatting and locale
+identifiers. These are bounded comparisons. Missing provider integrations,
+image codecs, serialization behavior and untested language and VM contracts
+remain open.
+
 ## Earlier evidence
 
 The follow-up to `2e2b4b529` extends the original profiles. D3 and E1

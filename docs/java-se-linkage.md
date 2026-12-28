@@ -81,3 +81,21 @@ names, text and arithmetic, [file coherence](file-coherence.md), stream
 and path operations, and [module services](service-loader-profile.md).
 The workflow retains independent reports so a browser limitation or
 a failed probe remains visible.
+
+## Additional library probes
+
+The [library workflow](../.github/workflows/java-library-probes.yml)
+preserves the results for each group separately. Each fixture in the
+table runs on the pinned reference JDK and the Node and Chromium builds.
+Java 25-only declarations use Java 25 inputs.
+
+| Area | What the comparison exercises | Scope limits |
+| --- | --- | --- |
+| [Bootstrap APIs](../ci/java_bootstrap_values_test.mjs) | Direct concatenation, record and constant bootstrap calls, exact conversions, checksum vectors and service values | Direct method calls do not exercise all dynamic call sites, lookup privileges or service discovery paths. |
+| [Numeric wrappers](../ci/java_numeric_wrappers_test.mjs) | All 65,536 binary16 encodings with canonical NaNs, selected rounding boundaries, bit masks, subsequence parsing and reflected constants | NaN payload preservation and arbitrary mutations of the input sequence are outside the probe. |
+| [Desktop](headless-desktop.md) | Headless desktop events, resolution variants, Swing and print values | No native desktop, printer or audio device is exercised. |
+| [Parameter data](../ci/java_parameter_data_test.mjs) | Defensive copying, destruction, request validation and interface metadata | No claim of provider availability, wire format compatibility or cryptographic operations follows. |
+| [XML](java-xml.md) | Local catalogs, typed XPath results, DOM traversal and factory selection | Catalog resource access is local. External providers require independent validation. |
+| [TIFF](tiff-metadata.md) | Tag dictionaries, typed fields, directories and selected metadata conversions | Encoding and decoding image pixels are separate work. |
+| [List formatting](list-format.md) | JDK 25 list patterns, formatting, parsing and selected serialization round trips | Generated locale data coverage exceeds the sample of live VM executions. |
+| [Locale](../ci/java_locale_test.mjs) | Factories, language identifiers and ISO country codes | The retained locale providers expose a smaller set of locales than the reference JDKs. |

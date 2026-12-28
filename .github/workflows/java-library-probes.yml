@@ -118,6 +118,63 @@ jobs:
           node ci/java_compiler_files_test.mjs
           test -s build/java-compiler-files-results.json
 
+      - name: Check bootstrap methods, exact conversions, checksum and service values
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node ci/java_bootstrap_values_test.mjs
+          test -s build/java-bootstrap-values-results.json
+
+      - name: Check primitive wrapper operations and binary16 encodings
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node ci/java_numeric_wrappers_test.mjs
+          test -s build/java-numeric-wrappers-results.json
+
+      - name: Check headless desktop and print APIs
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 25
+        run: |
+          node ci/headless_desktop.mjs
+          test -s build/headless-desktop-*/results.json
+
+      - name: Check immutable request data and parameter interfaces
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node ci/java_parameter_data_test.mjs
+          test -s build/java-parameter-data-results.json
+
+      - name: Check XML catalogs, XPath and JAXP factories
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 25
+        run: |
+          node ci/java_xml_test.mjs
+          test -s build/java-xml-results.json
+
+      - name: Check TIFF tags, fields, directory and metadata conversion
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node ci/java_tiff_test.mjs
+          test -s build/java-tiff-results.json
+
+      - name: Check list formatting patterns and parsing
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node ci/list_patterns.mjs
+          node ci/java_list_format_test.mjs
+          test -s build/java-list-format-results.json
+
+      - name: Check locale identifiers, country codes and factories
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node ci/java_locale_test.mjs
+          test -s build/java-locale-results.json
+
       # Reuse one runtime and retain independent failures without hiding them.
       - name: Check weak reference registration and mapping ownership
         if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
@@ -268,6 +325,14 @@ jobs:
             build/jdbc-values-*/results.json
             build/java-annotation-processing-results.json
             build/java-compiler-files-results.json
+            build/java-bootstrap-values-results.json
+            build/java-numeric-wrappers-results.json
+            build/headless-desktop-*/results.json
+            build/java-parameter-data-results.json
+            build/java-xml-results.json
+            build/java-tiff-results.json
+            build/java-list-format-results.json
+            build/java-locale-results.json
             build/java-reference-collection-results.json
             build/java-soft-reference-results.json
             build/java-library-extensions-results.json

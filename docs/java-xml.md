@@ -22,11 +22,11 @@ exercised on 25 only.
   DTD used by an XML parser. [Action tests](../classes/modern_fixture/XmlCatalogActions.java)
   exercise explicit strict, continue and ignore behavior.
 - [XPath tests](../classes/modern_fixture/XmlXPath.java) include typed
-  evaluation of node sets and scalars, compiled expressions and input
+  evaluation of node sets and scalars, DOM traversal, compiled expressions and input
   sources. Automatic type inference reads the retained Xalan result
   before conversion.
 - [Factory tests](../classes/modern_fixture/XmlFactories.java) cover
-  default providers, namespace awareness, DOM traversal, source emptiness
+  default providers, namespace awareness, source emptiness
   and the SAX declaration callback.
 
 ## Limits
