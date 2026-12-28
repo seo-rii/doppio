@@ -5221,6 +5221,8 @@ function modernJava(grunt: IGrunt) {
       'java/util/concurrent/DelayQueue.class',
       'java/util/concurrent/ExecutorService.class',
       'java/util/concurrent/Executors.class',
+      'java/util/concurrent/ForkJoinPool$WorkQueue.class',
+      'java/util/concurrent/ForkJoinPool.class',
       'java/util/concurrent/ForkJoinTask.class',
       'java/util/concurrent/ForkJoinWorkerThread.class',
       'java/util/concurrent/ThreadLocalRandom.class',

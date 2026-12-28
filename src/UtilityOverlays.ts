@@ -97,6 +97,18 @@ class Projection {
     table.push({name, desc, bytes: pack(word(flags), word(this.utf(name)), word(this.utf(desc)), word(attrs.length), ...attrs)});
   }
   field(flags: number, name: string, desc: string) { this.declare(this.fields, flags, name, desc, []); }
+  fieldFlags(name: string, desc: string, flags: number) {
+    const field = this.fields.find(m => m.name === name && m.desc === desc);
+    if (!field) throw new Error('Missing field ' + this.owner + '.' + name);
+    field.bytes.writeUInt16BE(flags, 0);
+  }
+  duplicate(name: string, desc: string, copy: string, flags: number) {
+    const bytes = Buffer.from(this.existing(name, desc).bytes);
+    bytes.writeUInt16BE(flags, 0);
+    bytes.writeUInt16BE(this.utf(copy), 2);
+    this.methods.push({name: copy, desc, bytes});
+    return this.body(copy, desc);
+  }
   existing(name: string, desc: string) {
     const member = this.methods.find(m => m.name === name && m.desc === desc);
     if (!member) throw new Error('Missing method ' + this.owner + '.' + name + desc);
@@ -502,6 +514,85 @@ function joins(c: Projection, name: string) {
   c.method(1, 'getQueuedTaskCount', '()I', 1, pack(0x2a, c.get('workQueue', queue),
     c.virtual(queueName, 'queueSize', '()I'), 0xac));
 }
+function pools(c: Projection) {
+  const push = '(' + taskSig + ')V', submit = '(' + taskSig + ')' + taskSig;
+  // Lazy submission uses the same memory ordering, resize, and locking paths.
+  // Omit only the call that would signal an idle worker at publication time.
+  function lazy(source: string, target: string, offset: number, flags: number) {
+    const code = c.duplicate(source, push, target, flags);
+    if (code[offset] !== 0xb6) throw new Error('Unexpected ' + source + ' signal');
+    pack(0x57, 0x57, 0x57).copy(code, offset);
+    return code;
+  }
+  if (c.owner === queueName) {
+    lazy('push', 'doppio$lazily', 90, 0x10);
+    return;
+  }
+
+  const helper = concurrent + 'DoppioForkPolicy', policy = signature(helper), queue = signature(queueName);
+  const handler = 'Ljava/lang/Thread$UncaughtExceptionHandler;', factory = signature(poolName + '$ForkJoinWorkerThreadFactory');
+  const regular = '(I' + factory + handler + 'Z', predicate = 'Ljava/util/function/Predicate;';
+  const extended = regular + 'III' + predicate + 'J' + unitSig + ')V';
+  const configured = pack(0x2a, c.get('doppioPolicy', policy));
+  c.field(2, 'doppioPolicy', policy);
+  // Both target releases take a core-size hint but create workers on demand.
+  c.method(1, '<init>', extended, 10, pack(0x2a, 0x1b, 0x2c, 0x2d, 0x15, 4,
+    c.special(poolName, '<init>', regular + ')V'), 0x2a, op(0xbb, c.cls(helper)), 0x59,
+    0x1b, 0x15, 6, 0x15, 7, 0x19, 8, 0x16, 9, 0x19, 11,
+    c.special(helper, '<init>', '(III' + predicate + 'J' + unitSig + ')V'), c.put('doppioPolicy', policy), 0xb1),
+    {generic: extended.replace(predicate, 'Ljava/util/function/Predicate<-' + poolSig + '>;')});
+
+  lazy('externalSubmit', 'doppio$lazily', 419, 2);
+  const generic = genericT + '(' + taskT + ')' + taskT;
+  c.method(1, 'externalSubmit', submit, 2, pack(0x2b, c.call(util + 'Objects', 'requireNonNull', '(' + object + ')' + object),
+    0x57, 0x2a, 0x2b, c.virtual(poolName, 'externalPush', push), 0x2b, 0xb0), {generic});
+  const worker = concurrent + 'ForkJoinWorkerThread';
+  const fromWorker = pack(0x2a, 0x2b, c.call(helper, 'fromWorker', '(' + poolSig + taskSig + ')Z'));
+  const local = pack(c.call('java/lang/Thread', 'currentThread', '()Ljava/lang/Thread;'), op(0xc0, c.cls(worker)),
+    c.ref(0xb4, worker, 'workQueue', queue), 0x2b, c.virtual(queueName, 'doppio$lazily', push), 0x2b, 0xb0);
+  c.method(1, 'lazySubmit', submit, 2, pack(fromWorker, 0x99, word(local.length + 3), local,
+    0x2a, 0x2b, c.special(poolName, 'doppio$lazily', push), 0x2b, 0xb0),
+    {generic, frames: pack(word(1), fromWorker.length + 3 + local.length)});
+
+  // Relative active and total counts share ctl with the idle-worker stack.
+  // Retry the change on contention with workers modifying any of those bits.
+  const unsafe = 'sun/misc/Unsafe';
+  const control = pack(c.ref(0xb2, poolName, 'U', signature(unsafe)), 0x2a, c.ref(0xb2, poolName, 'CTL', 'J'));
+  c.fieldFlags('config', 'I', 0x40);
+  const validate = pack(0x2a, 0x2a, c.get('config', 'I'), 0x1b, c.call(helper, 'validate', '(' + poolSig + 'II)I'), 0x3d);
+  const change = pack(0x2a, c.get('ctl', 'J'), 0x42, control, 0x21, 0x21, 0x1c, 0x1b,
+    c.call(helper, 'shifted', '(JII)J'), c.virtual(unsafe, 'compareAndSwapLong', '(' + object + 'JJJ)Z'));
+  const update = pack(0x2a, 0x2a, c.get('config', 'I'), 0x1b, c.call(helper, 'configured', '(II)I'), c.put('config', 'I'));
+  const wake = pack(0x2a, 0x2a, c.get('workQueues', '[' + queue), 1, c.virtual(poolName, 'signalWork', '([' + queue + queue + ')V'));
+  c.method(0x21, 'setParallelism', '(I)I', 10,
+    pack(validate, change, 0x99, word(-change.length), update, 0x2a, c.virtual(poolName, 'hasQueuedSubmissions', '()Z'),
+      0x99, word(3 + wake.length), wake, 0x1c, 0xac),
+    {locals: 5, frames: pack(word(2), 252, word(validate.length), 1, change.length + 3 + update.length + 7 + wake.length - 1)});
+  c.replace('getCommonPoolParallelism', '()I', 1, pack(c.ref(0xb2, poolName, 'common', poolSig),
+    c.virtual(poolName, 'getParallelism', '()I'), 0xac));
+
+  // Preserve the original CAS transitions, idle stack and exception tables.
+  const compensate = c.body('tryCompensate', '(' + queue + ')Z');
+  const wait = c.body('awaitWork', '(' + queue + 'I)Z');
+  if (compensate[179] !== 0x15 || compensate[236] !== 0x15 || compensate[262] !== 0xbb ||
+      wait[260] !== 0x14 || wait[278] !== 0x37) throw new Error('Unexpected worker policy layout');
+  c.method(2, 'doppio$canBlock', '(III)Z', 4, pack(configured, 0x1b, 0x1c, 0x1d,
+    c.call(helper, 'canBlock', '(' + policy + 'III)Z'), 0xac));
+  c.method(2, 'doppio$full', '(II)Z', 5, pack(configured, 0x2a, 0x1b, 0x1c, c.ref(0xb2, poolName, 'commonMaxSpares', 'I'),
+    c.call(helper, 'full', '(' + policy + poolSig + 'III)Z'), 0xac));
+  c.method(2, 'doppio$saturated', '()Z', 2, pack(configured, 0x2a,
+    c.call(helper, 'saturated', '(' + policy + poolSig + ')Z'), 0xac));
+  c.method(2, 'doppio$decrement', '()V', 7, pack(control, 0x0a, 0x10, 48, 0x79, 0x75,
+    c.virtual(unsafe, 'getAndAddLong', '(' + object + 'JJ)J'), 0x58, 0xb1));
+  pack(0x2a, 0x15, 10, 0x15, 7, 0x15, 9, c.special(poolName, 'doppio$canBlock', '(III)Z'),
+    0x99, word(236 - 189)).copy(compensate, 179);
+  pack(0x2a, 0x15, 10, 0x15, 7, c.special(poolName, 'doppio$full', '(II)Z'), 0x99, word(272 - 244),
+    0x2a, c.special(poolName, 'doppio$saturated', '()Z'), 0x99, word(262 - 251),
+    0, 0, 0x2a, c.special(poolName, 'doppio$decrement', '()V'), 4, 0xac).copy(compensate, 236);
+  // Keep both existing frame boundaries (a long at 272 and long/int at 276).
+  pack(configured, 0x15, 15, c.call(helper, 'timeout', '(' + policy + 'I)J'),
+    0, 0, 0, 4, 0, 0, 0).copy(wait, 260);
+}
 const transforms = new Map<string, (c: Projection, name: string) => void>();
 for (const name of [
   'IntSummaryStatistics',
@@ -547,6 +638,10 @@ for (const name of [
   'concurrent/ForkJoinTask',
   'concurrent/ForkJoinWorkerThread'
 ]) transforms.set(name, joins);
+for (const name of [
+  'concurrent/ForkJoinPool',
+  'concurrent/ForkJoinPool$WorkQueue'
+]) transforms.set(name, pools);
 
 export function applyUtilityOverlays(type: string, data: Buffer): Buffer {
   if (!type.startsWith('Ljava/util/')) return data;

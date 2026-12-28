@@ -54,3 +54,9 @@ Updates install merged properties and refresh existing logger levels. Live repla
 ## Fork/join tasks
 
 Run `node ci/java_util_joins_test.mjs`. Timed joins use the retained task's completion protocol, catching cancellation and exceptional completion while preserving the distinction between interruptible and uninterruptible waits. The task adapters implement RunnableFuture and interrupt running computations on cancellation. Custom workers use the supplied thread group and can clear thread locals at creation and after top-level execution. Tests cover running and cancelled work on custom workers, inheritance, timed waits, Java 25 runnable overloads and checked failures. Timing and scheduling can vary across hosts.
+
+## Fork/join pools
+
+Run `node ci/java_util_pools_test.mjs`. The extended constructor applies the maximum, minimum runnable count, saturation policy and idle duration to worker compensation and parking. The retained pool creates workers on demand and does not prestart a core set. Parallelism changes rebase the packed worker counts using a compare-and-set loop. Lazy submissions publish work without signalling a worker, so callers need an active worker or another source of progress.
+
+Comparisons exercise invalid bounds, active and pending work, nested local submission, managed blocking at the replacement limit and shutdown rejection for lazy submissions. Direct external submissions to a closed pool continue to follow the retained pool's rejection policy. Java 25 can accept such a submission on a previously used queue. Exact retirement order, idle timing and concurrent resize races remain unverified.
