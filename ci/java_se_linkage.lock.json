@@ -4,22 +4,21 @@
     "rows": 168181,
     "totals": {
       "types": {
-        "shape-present": 4012,
-        "added-final": 5
+        "shape-present": 4017
       },
       "declared": {
-        "shape-present": 45823,
-        "descriptor-mismatch": 131,
-        "missing-member": 217,
+        "shape-present": 45868,
+        "descriptor-mismatch": 107,
+        "missing-member": 196,
         "removed-final": 4,
         "visibility": 9,
         "added-abstract": 7,
         "added-final": 1
       },
       "inherited": {
-        "shape-present": 117792,
-        "missing-member": 100,
-        "descriptor-mismatch": 50,
+        "shape-present": 117856,
+        "missing-member": 61,
+        "descriptor-mismatch": 25,
         "added-final": 11,
         "visibility": 15,
         "added-abstract": 4
@@ -27,7 +26,7 @@
     },
     "censusSha256": "f2f0912e0cb76f5a365f6f3310d8ecad4143546c82ab735cb5d410b7c11eec17",
     "descriptorsSha256": "f92137eef94217c77d2231be056c46cfccee32020d0f9aae7c20ac885bff3cf5",
-    "gapsSha256": "41223306293703859da77a6f35045f943e1c5ab98a3814995a9c22b96839ab5c"
+    "gapsSha256": "2993992cdbf5689ce4d408618c8aec09f8c48e5803339d71fb6bce626e722dc1"
   },
   {
     "edition": 25,
@@ -37,18 +36,18 @@
         "shape-present": 4284
       },
       "declared": {
-        "shape-present": 47899,
-        "descriptor-mismatch": 132,
-        "missing-member": 273,
+        "shape-present": 47945,
+        "descriptor-mismatch": 108,
+        "missing-member": 251,
         "removed-final": 4,
         "visibility": 9,
         "added-abstract": 10,
         "added-final": 1
       },
       "inherited": {
-        "shape-present": 122088,
-        "missing-member": 111,
-        "descriptor-mismatch": 46,
+        "shape-present": 122149,
+        "missing-member": 71,
+        "descriptor-mismatch": 25,
         "added-final": 11,
         "visibility": 15,
         "added-abstract": 4
@@ -56,6 +55,6 @@
     },
     "censusSha256": "0dda61dc4596c17bdff4ceaa7e7a9d26ba8b162df8776c6b022cf019ea1786c4",
     "descriptorsSha256": "cc046cf88e38055bf358d4907ab2cae2af878749a6db5bbcbcef3e5974019801",
-    "gapsSha256": "f7e613e6e9ebc5fb455ac447e852ee49308f15adeae2bcef239603621bc4d302"
+    "gapsSha256": "1d0a0fb7f5125ec05d7136fc7ed3adbb6c8d271e28ae06a101755cf36ddde83f"
   }
 ]
