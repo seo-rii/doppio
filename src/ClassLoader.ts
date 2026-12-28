@@ -5546,6 +5546,13 @@ function addOutputOverlays(data: Buffer, typeStr: string): Buffer {
  * Every modified call site is checked against the retained SDK before writing.
  * Equal-length substitutions keep all branch, handler and stack map offsets.
  */
+function isCollectionReader(type: string): boolean {
+  return type === 'Ljava/util/ArrayList;' || type === 'Ljava/util/ArrayDeque;' ||
+    type === 'Ljava/util/PriorityQueue;' || type === 'Ljava/util/concurrent/CopyOnWriteArrayList;' ||
+    type === 'Ljava/util/HashMap;' || type === 'Ljava/util/HashSet;' ||
+    type === 'Ljava/util/Hashtable;' || type === 'Ljava/util/IdentityHashMap;';
+}
+
 function addStreamFilters(data: Buffer, type: string): Buffer {
   const names: {[index: number]: string} = {}, pool = constantPoolEnd(data, names);
   const table = methodsInfo(data, pool.offset), original = Buffer.from(data);
@@ -5583,7 +5590,7 @@ function addStreamFilters(data: Buffer, type: string): Buffer {
   }
 
 
-  if (!streamClass && !constantsOnly) {
+  if (!streamClass && !constantsOnly && !isCollectionReader(type)) {
     const root = type === 'Ljava/io/ObjectStreamException;', parent = data.readUInt16BE(pool.offset + 4);
     const str = 'Ljava/lang/String;', cause = 'Ljava/lang/Throwable;', both = '(' + str + cause + ')V';
     const init = (signature: string) => op(0xb7, member(10, parent, '<init>', signature));
@@ -5613,6 +5620,44 @@ function addStreamFilters(data: Buffer, type: string): Buffer {
     }
     original.fill(0, at, at + expected.length);
     code.copy(original, at);
+  }
+
+  if (isCollectionReader(type)) {
+    // The wire format carries the element count rather than the backing
+    // array. Insert checks in each SDK reader before it allocates storage.
+    const reader = 'Ljava/io/ObjectInputStream;', signature = '(' + reader + ')V';
+    const key = 'readObject' + signature, helper = cls('java/io/DoppioCollectionInput');
+    const check = (name: string, desc: string) => op(0xb8, member(10, helper, name, '(' + reader + desc));
+    const bridge = (desc: string, stack: number, locals: number, body: Buffer) =>
+      method('doppioCheckedStorage', '(' + reader + desc, stack, locals, body, 0x1002);
+    if (type === 'Ljava/util/ArrayList;' || type === 'Ljava/util/PriorityQueue;') {
+      const list = type === 'Ljava/util/ArrayList;';
+      const guard = bridge(')V', 2, 2, pack(0x2b, 0x2a, op(0xb4, list ? 2 : 3),
+        check(list ? 'list' : 'queue', 'I)V'), 0xb1));
+      patch(key, list ? 11 : 4, [0x2b, 0xb6, 0, list ? 57 : 55, 0x57], pack(0x2a, 0x2b, guard));
+    } else if (type === 'Ljava/util/ArrayDeque;' || type === 'Ljava/util/concurrent/CopyOnWriteArrayList;') {
+      const deque = type === 'Ljava/util/ArrayDeque;';
+      patch(key, deque ? 5 : 9, [0xb6, 0, deque ? 53 : 56], check(deque ? 'deque' : 'copyOnWrite', ')I'));
+    } else if (type === 'Ljava/util/IdentityHashMap;') {
+      const guard = bridge('I)V', 3, 3, pack(0x2a, 0x2b, 0x1c, op(0xb8, 17),
+        check('identity', 'I)I'), op(0xb7, 8), 0xb1));
+      patch(key, 40, [0x2a, 0x1c, 0xb8, 0, 17, 0xb7, 0, 8], pack(0x2a, 0x2b, 0x1c, guard));
+    } else if (type === 'Ljava/util/HashMap;') {
+      patch(key, 117, [0x1c, 0x86, 0x25, 0x6e, 0x0c, 0x62],
+        pack(0x2b, 0x1c, 0x25, check('map', 'IF)F')));
+    } else if (type === 'Ljava/util/HashSet;') {
+      patch(key, 124, [0x15, 4, 0x86, 0x0c, 0x25, 0x6e, 0x12, 51, 0xb8, 0, 52, 0x6a, 0x12, 53, 0xb8, 0, 52, 0x8b],
+        pack(0x25, op(0xb8, member(10, helper, 'bound', '(F)F')), 0x46,
+          0x2b, 0x15, 4, 0x25, check('set', 'IF)I')));
+    } else if (type === 'Ljava/util/Hashtable;') {
+      const size = member(10, helper, 'table', '(Ljava/util/Hashtable;' + reader + 'IIF)I');
+      const guard = bridge('II)I', 5, 4, pack(0x2a, 0x2b, 0x1c, 0x1d, 0x2a, op(0xb4, 18), op(0xb8, size),
+        0x3d, 0x2a, 0x1c, op(0xbd, 19), op(0xb5, 3), 0x1c, 0xac));
+      patch(key, 60, [0x2a, 0x15, 4, 0xbd, 0, 19, 0xb5, 0, 3],
+        pack(0x2a, 0x2b, 0x1c, 0x1d, guard, 0x36, 4));
+    }
+    original.writeUInt16BE(Math.max(4, original.readUInt16BE(bodies[key] - 8)), bodies[key] - 8);
+    return result();
   }
 
   if (constantsOnly) {
@@ -5901,7 +5946,7 @@ export function applyModernBootstrapOverlays(typeStr: string, data: Buffer, unic
   if (typeStr === 'Ljava/time/chrono/JapaneseEra;') data = addJapaneseEra(data, false);
   if (typeStr === 'Lsun/util/calendar/LocalGregorianCalendar;') data = addJapaneseEra(data, true);
   if (typeStr === 'Ljava/time/LocalDate;') data = addLocalDateEpoch(data);
-  if (typeStr === 'Ljava/io/ObjectInputStream;' || typeStr === 'Ljava/io/ObjectStreamConstants;' ||
+  if (isCollectionReader(typeStr) || typeStr === 'Ljava/io/ObjectInputStream;' || typeStr === 'Ljava/io/ObjectStreamConstants;' ||
       typeStr === 'Ljava/io/InvalidClassException;' || typeStr === 'Ljava/io/InvalidObjectException;' ||
       typeStr === 'Ljava/io/ObjectStreamException;') data = addStreamFilters(data, typeStr);
   if (typeStr === 'Ljava/io/ByteArrayOutputStream;' || typeStr === 'Ljava/io/PrintStream;' ||

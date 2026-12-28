@@ -10,12 +10,17 @@ const {decodeMethodCode} = require('../build/release-cli/src/BytecodeVerifier');
 const {verifyMethodTypes} = require('../build/release-cli/src/BytecodeTypeVerifier');
 
 let checked = 0;
-for (const name of ['InvalidClassException', 'InvalidObjectException', 'ObjectInputStream',
-                    'ObjectStreamConstants', 'ObjectStreamException']) {
-  const file = 'java/io/' + name + '.class';
+const readers = [
+  'java/io/InvalidClassException', 'java/io/InvalidObjectException', 'java/io/ObjectInputStream',
+  'java/io/ObjectStreamConstants', 'java/io/ObjectStreamException', 'java/util/ArrayDeque',
+  'java/util/ArrayList', 'java/util/HashMap', 'java/util/HashSet', 'java/util/Hashtable',
+  'java/util/IdentityHashMap', 'java/util/PriorityQueue', 'java/util/concurrent/CopyOnWriteArrayList'
+];
+for (const name of readers) {
+  const file = name + '.class';
   const read = jar => execFileSync('unzip', ['-p', jar, file]);
   const stock = read('vendor/java_home/lib/rt.jar'), saved = Buffer.from(stock);
-  const transformed = applyModernBootstrapOverlays('Ljava/io/' + name + ';', stock);
+  const transformed = applyModernBootstrapOverlays('L' + name + ';', stock);
   assert.deepEqual(stock, saved);
   assert.deepEqual(transformed, read('build/modern-bootstrap-overlay/modern-bootstrap.jar'));
   const cls = new ReferenceClassData(transformed, null, new ClassLoader(null));

@@ -73,7 +73,7 @@ final class DoppioStreamInput extends FilterInputStream {
     public long streamBytes() { return bytes; }
   }
 
-  private void check(Class<?> type, int size, int depth) throws InvalidClassException {
+  void check(Class<?> type, int size, int depth) throws InvalidClassException {
     if (filter == null) return;
     ObjectInputFilter.Status result;
     RuntimeException cause = null;

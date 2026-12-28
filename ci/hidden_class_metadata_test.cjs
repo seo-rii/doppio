@@ -60,14 +60,17 @@ before(async () => {
   ({decodeCoreCode} = await import('./java_core_bytecode.mjs'));
   const {applyModernBootstrapOverlays} = require(path.join(runtime, 'src/ClassLoader'));
   const entries = execFileSync('unzip', ['-Z1', artifact], {encoding: 'utf8', timeout: 10000}).trim().split('\n');
-  assert.equal(entries.length, 151, 'Exact complete compiler-facing class-only inventory');
+  assert.equal(entries.length, 159, 'Exact complete compiler-facing class-only inventory');
   assert.ok(entries.every(entry => /^[A-Za-z0-9_$/]+\.class$/.test(entry)));
-  assert.equal(new Set(entries).size, 151, 'No duplicate compiler-facing entries');
+  assert.equal(new Set(entries).size, 159, 'No duplicate compiler-facing entries');
   for (const item of ['java/awt/Component$1', 'java/awt/Component', 'javax/swing/Action',
     'javax/swing/JComponent', 'javax/swing/plaf/TextUI', 'javax/swing/plaf/basic/BasicTextUI',
     'javax/swing/plaf/multi/MultiTextUI', 'javax/swing/text/JTextComponent',
     'java/lang/Runtime$Version', 'java/lang/Thread$Builder', 'java/text/NumberFormat$Style',
     'java/lang/System$Logger', 'java/lang/System$Logger$Level', 'java/lang/System$LoggerFinder',
+    'java/util/ArrayDeque', 'java/util/ArrayList', 'java/util/HashMap',
+    'java/util/HashSet', 'java/util/Hashtable', 'java/util/IdentityHashMap',
+    'java/util/PriorityQueue', 'java/util/concurrent/CopyOnWriteArrayList',
     'java/lang/reflect/Member', 'java/lang/reflect/Parameter', 'java/io/Console',
     'java/io/InvalidClassException', 'java/io/InvalidObjectException', 'java/io/ObjectInputStream',
     'java/io/ObjectStreamConstants', 'java/io/ObjectStreamException', 'java/lang/Boolean',

@@ -664,6 +664,20 @@ export default function (): any {
 
   }
 
+  // Only the active stream owns these counters. Keep them out of public
+  // reflection and never infer the current deserializer from thread state.
+  class java_io_DoppioCollectionInput {
+    public static 'state(Ljava/io/ObjectInputStream;)Ljava/io/DoppioStreamInput;'(
+        thread: JVMThread, stream: JVMTypes.java_io_ObjectInputStream): JVMTypes.java_lang_Object {
+      return (<any>stream)['java/io/ObjectInputStream/doppioFilterState'];
+    }
+
+    public static 'depth(Ljava/io/ObjectInputStream;)I'(
+        thread: JVMThread, stream: JVMTypes.java_io_ObjectInputStream): number {
+      return stream['java/io/ObjectInputStream/depth'];
+    }
+  }
+
   class java_io_ObjectInputStream {
 
     public static 'bytesToFloats([BI[FII)V'(thread: JVMThread, bytes: JVMTypes.JVMArray<number>, srcPos: number, floats: JVMTypes.JVMArray<number>, dstPos: number, count: number): void {
@@ -1315,6 +1329,7 @@ export default function (): any {
     'java/io/FileDescriptor': java_io_FileDescriptor,
     'java/io/FileInputStream': java_io_FileInputStream,
     'java/io/FileOutputStream': java_io_FileOutputStream,
+    'java/io/DoppioCollectionInput': java_io_DoppioCollectionInput,
     'java/io/ObjectInputStream': java_io_ObjectInputStream,
     'java/io/ObjectOutputStream': java_io_ObjectOutputStream,
     'java/io/ObjectStreamClass': java_io_ObjectStreamClass,
