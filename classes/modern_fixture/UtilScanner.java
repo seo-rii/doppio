@@ -43,5 +43,33 @@ public class UtilScanner {
     }
     Scanner closed = new Scanner("x"); closed.close();
     System.out.println("closed=" + failure(closed::tokens) + "/" + failure(() -> closed.findAll("x")));
+    try (var s = new Scanner("A\uD83D\uDE00B")) {
+      System.out.println("units=" + Arrays.toString(s.findAll("").limit(8).mapToInt(MatchResult::start).toArray()));
+    }
+    for (boolean tokens : new boolean[]{true, false}) {
+      try (var s = new Scanner("a b c")) {
+        var it = (tokens ? s.tokens() : s.findAll(".")).iterator();
+        it.next();
+        String match = failure(s::match);
+        s.useRadix(s.radix()).useLocale(s.locale());
+        String unchanged = failure(it::next);
+        s.findAll(".").findFirst();
+        String competing = failure(it::next);
+        s.useDelimiter(",");
+        System.out.println("mutation=" + match + "/" + unchanged + "/" + competing + "/" + failure(it::next));
+      }
+      try (var s = new Scanner("a b c")) {
+        var stream = tokens ? s.tokens() : s.findAll(".");
+        System.out.println("callback=" + failure(() -> stream.limit(1).forEach(x -> s.useRadix(8))));
+      }
+    }
+    try (var s = new Scanner("a b c")) {
+      var it = s.tokens().iterator();
+      it.next();
+      s.reset();
+      System.out.println("reset=" + failure(it::next));
+    }
+    System.out.println("null=" + failure(() -> closed.findAll((Pattern) null)) + "/"
+        + failure(() -> closed.findAll((String) null)));
   }
 }

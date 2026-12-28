@@ -1,34 +1,31 @@
 package java.util;
 
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
 final class Scanner$DoppioTokens {
   private Scanner$DoppioTokens() {}
 
-  public static Stream<String> stream(final Scanner scanner) {
-    Iterator<String> iterator = new Iterator<String>() {
-      private final DoppioScanPosition cursor = new DoppioScanPosition();
+  public static Stream<String> stream(Scanner scanner) {
+    return stream(scanner, new DoppioScanPosition());
+  }
 
-      public boolean hasNext() {
-        cursor.verify(scanner);
-        return scanner.hasNext();
-      }
+  static Stream<String> stream(Scanner scanner, DoppioScanPosition state) {
+    Spliterator<String> tokens = new Spliterators.AbstractSpliterator<String>(
+        Long.MAX_VALUE, Spliterator.ORDERED | Spliterator.NONNULL) {
+      private int expected = -1;
 
-      public String next() {
-        cursor.verify(scanner);
-        String value = scanner.next();
-        cursor.remember(scanner);
-        return value;
+      public boolean tryAdvance(Consumer<? super String> action) {
+        state.check(expected);
+        if (!scanner.hasNext()) return false;
+        String token = scanner.next();
+        expected = state.version;
+        action.accept(token);
+        state.check(expected);
+        return true;
       }
     };
-    return StreamSupport.stream(
-      Spliterators.spliteratorUnknownSize(iterator, Spliterator.ORDERED | Spliterator.NONNULL),
-      false
-    ).onClose(new Runnable() {
-      public void run() {
-        scanner.close();
-      }
-    });
+    return StreamSupport.stream(tokens, false).onClose(scanner::close);
   }
 }

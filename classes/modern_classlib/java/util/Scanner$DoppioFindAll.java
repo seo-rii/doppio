@@ -1,5 +1,6 @@
 package java.util;
 
+import java.util.function.Consumer;
 import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -12,60 +13,32 @@ final class Scanner$DoppioFindAll {
     return stream(scanner, Pattern.compile(pattern));
   }
 
-  public static Stream<MatchResult> stream(final Scanner scanner, final Pattern pattern) {
+  public static Stream<MatchResult> stream(Scanner scanner, Pattern pattern) {
+    return stream(scanner, pattern, new DoppioScanPosition());
+  }
+
+  static Stream<MatchResult> stream(Scanner scanner, String pattern, DoppioScanPosition state) {
+    return stream(scanner, Pattern.compile(pattern), state);
+  }
+
+  static Stream<MatchResult> stream(Scanner scanner, Pattern pattern, DoppioScanPosition state) {
     Objects.requireNonNull(pattern);
-    Iterator<MatchResult> iterator = new Iterator<MatchResult>() {
-      private final DoppioScanPosition cursor = new DoppioScanPosition();
-      private boolean empty;
-      private boolean finished;
-      private boolean ready;
-      private MatchResult next;
+    Spliterator<MatchResult> matches = new Spliterators.AbstractSpliterator<MatchResult>(
+        Long.MAX_VALUE, Spliterator.ORDERED | Spliterator.NONNULL) {
+      private int expected = -1;
+      private boolean advance;
 
-      public boolean hasNext() {
-        prepare();
-        return ready;
-      }
-
-      public MatchResult next() {
-        prepare();
-        if (!ready) {
-          throw new NoSuchElementException();
-        }
-        MatchResult result = next;
-        next = null;
-        ready = false;
-        return result;
-      }
-
-      private void prepare() {
-        if (ready || finished) {
-          return;
-        }
-        cursor.verify(scanner);
-        // A zero-width match consumes nothing. Advance before searching
-        // again, and emit the terminal empty match only once.
-        if (empty && scanner.findWithinHorizon("(?s).", 0) == null) {
-          finished = true;
-          return;
-        }
-        String match = scanner.findWithinHorizon(pattern, 0);
-        if (match == null) {
-          finished = true;
-        } else {
-          next = scanner.match();
-          empty = match.isEmpty();
-          cursor.remember(scanner);
-          ready = true;
-        }
+      public boolean tryAdvance(Consumer<? super MatchResult> action) {
+        state.check(expected);
+        MatchResult match = state.find(scanner, pattern, advance);
+        expected = state.version;
+        if (match == null) return false;
+        advance = match.start() == match.end();
+        action.accept(match);
+        state.check(expected);
+        return true;
       }
     };
-    return StreamSupport.stream(
-      Spliterators.spliteratorUnknownSize(iterator, Spliterator.ORDERED | Spliterator.NONNULL),
-      false
-    ).onClose(new Runnable() {
-      public void run() {
-        scanner.close();
-      }
-    });
+    return StreamSupport.stream(matches, false).onClose(scanner::close);
   }
 }

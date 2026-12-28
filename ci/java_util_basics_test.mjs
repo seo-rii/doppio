@@ -5,7 +5,7 @@ await compareLibrary({
   "phase": "java.util",
   "inventory": {
     "UtilBasics": 10,
-    "UtilScanner": 8,
+    "UtilScanner": 15,
     "UtilDiscovery": 1
   },
   "only25": [
@@ -14,6 +14,6 @@ await compareLibrary({
   "javaRelease": true,
   "summary": {
     "cells": 15,
-    "outcomes": 111
+    "outcomes": 153
   }
 });

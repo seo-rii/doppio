@@ -290,12 +290,55 @@ function scanner(c: Projection) {
       pack(0x2a, 0x2b, 0x2c, ...extra, c.special(c.owner, '<init>', '(' + (type === file ? file + decoder : readable) + ')V'),
         0xb1), type === file ? io : {});
   }
-  for (const arg of ['', text, 'Ljava/util/regex/Pattern;']) {
+  const cursor = util + 'DoppioScanPosition', state = signature(cursor);
+  const pattern = 'Ljava/util/regex/Pattern;', locale = 'Ljava/util/Locale;';
+  const current = pack(0x2a, c.get('doppioCursor', state));
+  c.field(2, 'doppioCursor', state);
+  c.method(2, 'doppio$cursor', '()' + state, 3, pack(0x2a, current,
+    c.call(cursor, 'get', '(' + state + ')' + state), 0x5a, c.put('doppioCursor', state), 0xb0));
+
+  // Mirror the scanner operations that invalidate an active traversal.
+  // The retained numeric and string overloads delegate to these entry points.
+  function track(name: string, args: string, result: string) {
+    const desc = '(' + args + ')' + result, original = 'doppio$' + name;
+    c.rename(name, desc, original, 2);
+    const invoke = pack(0x2a, ...typeList(args).map((type, i) => load(type, i + 1)), c.special(c.owner, original, desc));
+    const change = pack(current, c.call(cursor, 'change', '(' + state + ')V'));
+    let code = pack(change, invoke);
+    if (name === 'useLocale' || name === 'useRadix') {
+      const field = name === 'useLocale' ? 'locale' : 'defaultRadix';
+      // Compare only after validation. Reapplying a locale or radix is a no-op.
+      code = pack(current, 0x2a, c.get(field, args), invoke, 0x57, 0x2a, c.get(field, args),
+        c.call(cursor, name === 'useLocale' ? 'locale' : 'radix', '(' + state + args + args + ')V'), 0x2a);
+    } else if (name === 'findWithinHorizon') {
+      code = pack(change, invoke, 0x4e, 0x2a, current, 0x2a, 0x2a, c.get('position', 'I'), 0x2d,
+        c.call(cursor, 'end', '(' + state + c.self + 'I' + text + ')I'), c.put('position', 'I'),
+        0x2a, current, 0x2a, c.get('matchValid', 'Z'), c.call(cursor, 'valid', '(' + state + 'Z)Z'),
+        c.put('matchValid', 'Z'), 0x2d);
+    }
+    c.method(1, name, desc, 5, pack(code, returnOp(result)), {locals: 4});
+  }
+  for (const arg of ['', pattern]) {
+    track('hasNext', arg, 'Z');
+    track('next', arg, text);
+  }
+  for (const arg of [text, pattern]) track('useDelimiter', arg, c.self);
+  track('hasNextLine', '', 'Z');
+  track('nextLine', '', text);
+  track('findInLine', pattern, text);
+  track('findWithinHorizon', pattern + 'I', text);
+  track('skip', pattern, c.self);
+  track('reset', '', c.self);
+  track('useLocale', locale, c.self);
+  track('useRadix', 'I', c.self);
+  for (const arg of ['', text, pattern]) {
     const result = arg ? 'Ljava/util/regex/MatchResult;' : text;
     const helper = c.owner + (arg ? '$DoppioFindAll' : '$DoppioTokens');
-    c.method(1, arg ? 'findAll' : 'tokens', '(' + arg + ')' + stream, 2,
-      pack(0x2a, c.special(c.owner, 'ensureOpen', '()V'), 0x2a, ...(arg ? [0x2b] : []),
-        c.call(helper, 'stream', '(' + c.self + arg + ')' + stream), 0xb0),
+    const check = arg ? pack(0x2b, c.call(util + 'Objects', 'requireNonNull', '(' + object + ')' + object), 0x57) : pack();
+    c.method(1, arg ? 'findAll' : 'tokens', '(' + arg + ')' + stream, 3,
+      pack(check, 0x2a, c.special(c.owner, 'ensureOpen', '()V'), 0x2a, ...(arg ? [0x2b] : []),
+        0x2a, c.special(c.owner, 'doppio$cursor', '()' + state),
+        c.call(helper, 'stream', '(' + c.self + arg + state + ')' + stream), 0xb0),
       {generic: '(' + arg + ')Ljava/util/stream/Stream<' + result + '>;'});
   }
 }

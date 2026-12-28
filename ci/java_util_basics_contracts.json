@@ -33,10 +33,10 @@
     }
   },
   "UtilScanner": {
-    "source": "240889dcaec58acb6bd7786f22140ba5860ce44e484444e09dc08afacd29fc43",
+    "source": "8ec7abf66fa8aabdbeb388f3bc356ce7b9cc08c11f1114b69e35ecfdc99dedef",
     "trees": {
-      "21": "45592a1c5b32d86b590a812c665af64c0f5ecdb193e9c557ad12d952c044a028",
-      "25": "0e86583cbab084c0f89e962d3110f825a4725281e86f257f7fa17fb2ecc63919"
+      "21": "073d7f0e9afc20ad234e1cd8554d2a9c919cd5e833d088c0c8e87fe3432438dd",
+      "25": "b7dee407e814e18fb4e4491097aa776dd2d662004e5e615b177737527b95540c"
     },
     "output": {
       "21": [
@@ -47,7 +47,14 @@
         "capture=[a@2, b@7]",
         "zero=[0, 1, 2, 3]",
         "interleave=first/second/ConcurrentModificationException",
-        "closed=IllegalStateException/IllegalStateException"
+        "closed=IllegalStateException/IllegalStateException",
+        "units=[0, 1, 2, 3, 4]",
+        "mutation=accepted/accepted/accepted/ConcurrentModificationException",
+        "callback=ConcurrentModificationException",
+        "mutation=IllegalStateException/accepted/accepted/ConcurrentModificationException",
+        "callback=ConcurrentModificationException",
+        "reset=ConcurrentModificationException",
+        "null=NullPointerException/NullPointerException"
       ],
       "25": [
         "tokens=[東京, 105, café]",
@@ -57,7 +64,14 @@
         "capture=[a@2, b@7]",
         "zero=[0, 1, 2, 3]",
         "interleave=first/second/ConcurrentModificationException",
-        "closed=IllegalStateException/IllegalStateException"
+        "closed=IllegalStateException/IllegalStateException",
+        "units=[0, 1, 2, 3, 4]",
+        "mutation=accepted/accepted/accepted/ConcurrentModificationException",
+        "callback=ConcurrentModificationException",
+        "mutation=IllegalStateException/accepted/accepted/ConcurrentModificationException",
+        "callback=ConcurrentModificationException",
+        "reset=ConcurrentModificationException",
+        "null=NullPointerException/NullPointerException"
       ]
     }
   },

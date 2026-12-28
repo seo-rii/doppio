@@ -15,8 +15,11 @@ timezone and locale versions can differ across SDKs.
 
 The scanner cases cover file, path, stream and channel charset constructors,
 resource closure, token consumption, regular expression groups, empty matches
-and a conflicting iterator. Modification detection checks match boundaries
-between elements. A change that leaves the same match boundaries may be missed.
+over surrogate pairs and interference from another scan or a stream callback.
+Streams check the scanner's modification count before traversal and after
+each consumer, including short-circuit operations. Setting the current locale
+or radix again leaves an active traversal valid. As with the reference scanner,
+these checks are best effort and do not make concurrent access thread-safe.
 Named module bundle lookup constrains resources and classes to the supplied
 module. It does not yet provide complete service-provider lookup or module
 cache sharing.
