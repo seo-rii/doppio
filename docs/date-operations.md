@@ -16,6 +16,11 @@ the same fixtures on the reference JVM, Node and Chromium and writes
 `build/java-time-values-results.json`. The one-argument Instant interval
 probe uses Java 25 only.
 
+The SDK reads the Japanese calendar rules through a bootstrap helper that
+adds Reiwa only to the retained sequence ending with Heisei. The overlay
+uses the resulting canonical era object for the public REIWA constant.
+The fixture checks the 2019 boundary, lookup identity and epoch conversion.
+
 Time zone data, locale data and non-ISO calendar calculations still depend
 on the retained SDK. The offset cases use fixed offsets. They do not
 establish parity for every historical zone transition, calendar rule

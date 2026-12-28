@@ -42,6 +42,35 @@ for (const [type, added] of Object.entries({
   }
 }
 
+// The SDK still constructs every JapaneseEra and owns the lookup table.
+for (const name of ['java/time/chrono/JapaneseEra', 'sun/util/calendar/LocalGregorianCalendar']) {
+  const read = jar => execFileSync('unzip', ['-p', jar, name + '.class']);
+  const stock = read('vendor/java_home/lib/rt.jar');
+  const overlay = read('build/modern-bootstrap-overlay/modern-bootstrap.jar');
+  assert.deepEqual(overlay, applyModernBootstrapOverlays('L' + name + ';', stock));
+  const before = readStructureLayout(stock), after = readStructureLayout(overlay);
+  const era = name.endsWith('JapaneseEra');
+  assert.equal(before.methods.entries.length, after.methods.entries.length);
+  if (era) {
+    const field = after.fields.entries.find(f => f.name === 'REIWA');
+    assert.equal(field.flags, 0x19);
+    assert.equal(field.descriptor, 'Ljava/time/chrono/JapaneseEra;');
+  }
+  for (const [i, old] of before.methods.entries.entries()) {
+    const entry = after.methods.entries[i];
+    if (entry.name !== (era ? '<clinit>' : 'getLocalGregorianCalendar')) {
+      assert.deepEqual(overlay.subarray(entry.start, entry.end), stock.subarray(old.start, old.end));
+    } else {
+      assert.equal(entry.code.codeLength, old.code.codeLength + (era ? 7 : 0));
+      const prefix = era ? old.code.codeLength - 1 : 42;
+      assert.deepEqual(overlay.subarray(entry.code.instructionsOffset, entry.code.instructionsOffset + prefix),
+        stock.subarray(old.code.instructionsOffset, old.code.instructionsOffset + prefix));
+      if (!era) assert.deepEqual(overlay.subarray(entry.code.instructionsOffset + 45, entry.end),
+        stock.subarray(old.code.instructionsOffset + 45, old.end));
+    }
+  }
+}
+
 await compareLibrary({
   name: 'java-time-values',
   phase: 'java.time',

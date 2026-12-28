@@ -95,6 +95,11 @@ public final class DateOperations {
     ZoneOffset west = ZoneOffset.ofHours(-9);
     require(iso.isIsoBased() && IsoChronology.INSTANCE.isIsoBased());
     require(JapaneseChronology.INSTANCE.isIsoBased());
+    require(JapaneseEra.REIWA == JapaneseEra.of(3));
+    require(JapaneseEra.REIWA == JapaneseEra.valueOf("Reiwa"));
+    require(JapaneseDate.from(LocalDate.of(2019, 4, 30)).getEra() == JapaneseEra.HEISEI);
+    require(JapaneseDate.from(LocalDate.of(2019, 5, 1)).getEra() == JapaneseEra.REIWA);
+    require(JapaneseChronology.INSTANCE.epochSecond(JapaneseEra.REIWA, 1, 5, 1, 0, 0, 0, ZoneOffset.UTC) == 1556668800L);
     require(MinguoChronology.INSTANCE.isIsoBased());
     require(ThaiBuddhistChronology.INSTANCE.isIsoBased());
     require(!HijrahChronology.INSTANCE.isIsoBased());
@@ -111,7 +116,7 @@ public final class DateOperations {
     fails(DateTimeException.class, () -> iso.epochSecond(1970, 1, 1, 24, 0, 0, west));
     fails(NullPointerException.class, () -> iso.epochSecond(1970, 1, 1, 0, 0, 0, null));
     fails(NullPointerException.class, () -> iso.epochSecond(null, 1970, 1, 1, 0, 0, 0, west));
-    System.out.println("chronology=iso|eras|leap|offsets|validation");
+    System.out.println("chronology=iso|eras|reiwa|leap|offsets|validation");
   }
 
   public static void main(String[] args) throws Exception {

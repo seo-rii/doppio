@@ -27,8 +27,8 @@ fi
 
 entries_output="$(jar tf "$artifact")"
 mapfile -t entries <<<"$entries_output"
-if [ "${#entries[@]}" -ne 125 ]; then
-  echo "Expected 125 compiler bootstrap classes, found ${#entries[@]}." >&2
+if [ "${#entries[@]}" -ne 127 ]; then
+  echo "Expected 127 compiler bootstrap classes, found ${#entries[@]}." >&2
   exit 1
 fi
 for entry in "${entries[@]}"; do
@@ -88,6 +88,8 @@ for required_entry in \
     java/time/chrono/Chronology.class \
     java/time/chrono/IsoChronology.class \
     java/time/chrono/JapaneseChronology.class \
+    java/time/chrono/JapaneseEra.class \
+    sun/util/calendar/LocalGregorianCalendar.class \
     java/time/chrono/MinguoChronology.class \
     java/time/chrono/ThaiBuddhistChronology.class \
     java/util/Collections.class \

@@ -4646,6 +4646,51 @@ function addNumberFields(data: Buffer, type: string): Buffer {
     ...fields, data.slice(fieldsAt + 2)]);
 }
 
+/**
+ * Let the SDK construct Reiwa using its existing support for additional
+ * Japanese eras, then bind the public constant to the canonical instance.
+ */
+function addJapaneseEra(data: Buffer, calendar: boolean): Buffer {
+  const names: {[index: number]: string} = {}, pool = constantPoolEnd(data, names);
+  const table = methodsInfo(data, pool.offset), n = pool.count;
+  const body = Buffer.from(data), owner = data.readUInt16BE(pool.offset + 2);
+  const ref = (tag: number, ...indices: number[]) => Buffer.concat([Buffer.from([tag]), ...indices.map(u2)]);
+  for (let at = table.countOffset + 2; at < table.endOffset; at = skipMember(data, at)) {
+    const name = names[data.readUInt16BE(at + 2)];
+    if (name !== (calendar ? 'getLocalGregorianCalendar' : '<clinit>')) continue;
+    const attr = at + 8, code = attr + 14;
+    const length = data.readUInt32BE(code - 4), ret = code + length - 1;
+    if (names[data.readUInt16BE(attr)] !== 'Code') throw new Error('Missing calendar code');
+    if (calendar) {
+      // Replace Properties.getProperty with a static delegate consuming the
+      // same receiver and key. Branches, frames and exception ranges stay put.
+      if (length !== 347 || data[code + 42] !== 0xb6 || data.readUInt16BE(code + 43) !== 12)
+        throw new Error('Unexpected calendar property lookup');
+      const extra = [utf8Constant('sun/util/calendar/DoppioEraProperties'), ref(7, n),
+        utf8Constant('getProperty'), utf8Constant('(Ljava/util/Properties;Ljava/lang/String;)Ljava/lang/String;'),
+        ref(12, n + 2, n + 3), ref(10, n + 1, n + 4)];
+      body[code + 42] = 0xb8;
+      body.writeUInt16BE(n + 5, code + 43);
+      return Buffer.concat([body.slice(0, 8), u2(n + extra.length), body.slice(10, pool.offset),
+        ...extra, body.slice(pool.offset)]);
+    }
+    if (length !== 205 || data[ret] !== 0xb1 || data.readUInt16BE(ret + 1) !== 0)
+      throw new Error('Unexpected JapaneseEra initializer');
+    const fields = pool.offset + 8 + 2 * data.readUInt16BE(pool.offset + 6);
+    const type = 'Ljava/time/chrono/JapaneseEra;';
+    const extra = [utf8Constant('REIWA'), utf8Constant(type), ref(12, n, n + 1), ref(9, owner, n + 2),
+      utf8Constant('of'), utf8Constant('(I)' + type), ref(12, n + 4, n + 5), ref(10, owner, n + 6)];
+    const field = Buffer.concat([u2(0x19), u2(n), u2(n + 1), u2(0)]);
+    const assignment = Buffer.concat([Buffer.from([6, 0xb8]), u2(n + 7), Buffer.from([0xb3]), u2(n + 3)]);
+    body.writeUInt32BE(data.readUInt32BE(attr + 2) + assignment.length, attr + 2);
+    body.writeUInt32BE(length + assignment.length, code - 4);
+    return Buffer.concat([body.slice(0, 8), u2(n + extra.length), body.slice(10, pool.offset), ...extra,
+      body.slice(pool.offset, fields), u2(data.readUInt16BE(fields) + 1), body.slice(fields + 2, table.countOffset),
+      field, body.slice(table.countOffset, ret), assignment, body.slice(ret)]);
+  }
+  throw new Error('Missing calendar method');
+}
+
 /** Append EPOCH to the existing, straight-line LocalDate initializer.
  * Reusing the of(int,int,int) call keeps the retained MIN/MAX initialization. */
 function addLocalDateEpoch(data: Buffer): Buffer {
@@ -5195,6 +5240,8 @@ export function applyModernBootstrapOverlays(typeStr: string, data: Buffer, unic
   if (typeStr === 'Ljava/util/regex/Pattern;' || typeStr === 'Ljava/util/regex/Matcher;') {
     data = prepareRegexOverlay(data, typeStr === 'Ljava/util/regex/Matcher;');
   }
+  if (typeStr === 'Ljava/time/chrono/JapaneseEra;') data = addJapaneseEra(data, false);
+  if (typeStr === 'Lsun/util/calendar/LocalGregorianCalendar;') data = addJapaneseEra(data, true);
   if (typeStr === 'Ljava/time/LocalDate;') data = addLocalDateEpoch(data);
   data = addLibraryDelegates(data, typeStr);
   // Keep this last so pre-existing String overlay CP operands do not change.

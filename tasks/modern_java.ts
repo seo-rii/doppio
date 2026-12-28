@@ -5168,6 +5168,7 @@ function modernJava(grunt: IGrunt) {
       'java/time/chrono/Chronology.class',
       'java/time/chrono/IsoChronology.class',
       'java/time/chrono/JapaneseChronology.class',
+      'java/time/chrono/JapaneseEra.class',
       'java/time/chrono/MinguoChronology.class',
       'java/time/chrono/ThaiBuddhistChronology.class',
       'java/util/Arrays.class',
@@ -5221,6 +5222,7 @@ function modernJava(grunt: IGrunt) {
       'sun/reflect/annotation/AnnotatedTypeFactory.class',
       'sun/reflect/annotation/TypeAnnotation$LocationInfo.class',
       'sun/reflect/generics/reflectiveObjects/ParameterizedTypeImpl.class',
+      'sun/util/calendar/LocalGregorianCalendar.class',
       'sun/util/locale/BaseLocale.class'
     ];
     if (JSON.stringify(transformedClasses) !== JSON.stringify(expectedTransformedClasses)) {
