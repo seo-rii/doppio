@@ -22,8 +22,22 @@ public final class Thread$DoppioBuilders {
     else Thread.sleep(seconds + fraction, duration.getNano() % 1000000);
   }
 
-  static void inherit(Thread thread, boolean inherit) {
-    if (!inherit) thread.inheritableThreadLocals = null;
+  static ThreadGroup checkedGroup(ThreadGroup group, boolean overridesLoader, RuntimePermission permission) {
+    SecurityManager manager = System.getSecurityManager();
+    if (group == null && manager != null) group = manager.getThreadGroup();
+    if (group == null) group = Thread.currentThread().getThreadGroup();
+    group.checkAccess();
+    if (manager != null && overridesLoader) manager.checkPermission(permission);
+    return group;
+  }
+
+  static ThreadLocal.ThreadLocalMap inheritableThreadLocals(Thread parent, boolean inherit) {
+    if (!inherit || parent.inheritableThreadLocals == null) return null;
+    return ThreadLocal.createInheritedMap(parent.inheritableThreadLocals);
+  }
+
+  static ClassLoader contextClassLoader(Thread parent, boolean inherit) {
+    return inherit ? parent.getContextClassLoader() : ClassLoader.getSystemClassLoader();
   }
 
   public static boolean join(Thread thread, Duration duration) throws InterruptedException {

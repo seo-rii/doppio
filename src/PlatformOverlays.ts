@@ -135,12 +135,39 @@ export function patchPlatform(type: string, input: Buffer, release: number, tool
       method('compareTo','('+object+')I',0x1041,cat(bytes(42,43,192),u2(cls(owner)),
         call(182,owner,'compareTo','('+type+')I'),bytes(172)));
       break;
-    case 'java/lang/Thread':
-      delegate('java/lang/Thread$DoppioBuilders','sleep','(Ljava/time/Duration;)V',9,undefined,['java/lang/InterruptedException']);
-      method('<init>','(Ljava/lang/ThreadGroup;Ljava/lang/Runnable;'+string+'JZ)V',1,
-        cat(bytes(42,43,44,45,22,4),call(183,owner,'<init>','(Ljava/lang/ThreadGroup;Ljava/lang/Runnable;'+string+'J)V'),
-          bytes(42,21,6),call(184,'java/lang/Thread$DoppioBuilders','inherit','(Ljava/lang/Thread;Z)V'),bytes(177)));
+    case 'java/lang/Thread': {
+      const helper = 'java/lang/Thread$DoppioBuilders', group = 'Ljava/lang/ThreadGroup;';
+      const runnable = 'Ljava/lang/Runnable;', permission = 'Ljava/lang/RuntimePermission;';
+      const context = 'Ljava/security/AccessControlContext;', loader = 'Ljava/lang/ClassLoader;';
+      const locals = 'Ljava/lang/ThreadLocal$ThreadLocalMap;';
+      delegate(helper,'sleep','(Ljava/time/Duration;)V',9,undefined,['java/lang/InterruptedException']);
+      // The SDK's four-argument constructor unconditionally calls childValue.
+      // Initialize this instance directly, keeping all parent state untouched
+      // even when validation fails or a user callback creates another thread.
+      const parentField = (name: string, desc: string, getter: string) =>
+        cat(bytes(42,45),call(182,owner,getter,'()'+desc),access(181,name,desc));
+      const inherit = (name: string, desc: string) =>
+        cat(bytes(42,45,21,6),call(184,helper,name,'('+type+'Z)'+desc),access(181,name,desc));
+      method('<init>','('+group+runnable+string+'JZ)V',1,cat(
+        bytes(42),call(183,'java/lang/Object','<init>','()V'),
+        bytes(42,187),u2(cls('java/lang/Object')),bytes(89),call(183,'java/lang/Object','<init>','()V'),
+        access(181,'blockerLock',object),
+        bytes(42,45),call(182,'java/lang/String','toCharArray','()[C'),access(181,'name','[C'),
+        bytes(43,42),call(182,'java/lang/Object','getClass','()'+klass),
+        call(184,owner,'isCCLOverridden','('+klass+')Z'),access(178,'SUBCLASS_IMPLEMENTATION_PERMISSION',permission),
+        call(184,helper,'checkedGroup','('+group+'Z'+permission+')'+group),bytes(76),
+        bytes(43),call(182,'java/lang/ThreadGroup','addUnstarted','()V'),bytes(42,43),access(181,'group',group),
+        // Slot 3 is free after storing the checked name. Keep the same parent
+        // throughout initialization, including reentrant inheritance hooks.
+        call(184,owner,'currentThread','()'+type),bytes(78),
+        parentField('daemon','Z','isDaemon'),parentField('priority','I','getPriority'),
+        bytes(42),call(184,'java/security/AccessController','getContext','()'+context),
+        access(181,'inheritedAccessControlContext',context),
+        bytes(42,44),access(181,'target',runnable),bytes(42,42),access(180,'priority','I'),call(182,owner,'setPriority','(I)V'),
+        bytes(42,22,4),access(181,'stackSize','J'),bytes(42),call(184,owner,'nextThreadID','()J'),access(181,'tid','J'),
+        inherit('inheritableThreadLocals',locals),inherit('contextClassLoader',loader),bytes(177)));
       break;
+    }
     case 'java/lang/ProcessBuilder':
       delegate('java/lang/ProcessImpl','startPipeline','('+list+')'+list,9,
         '(Ljava/util/List<Ljava/lang/ProcessBuilder;>;)Ljava/util/List<Ljava/lang/Process;>;',io);
