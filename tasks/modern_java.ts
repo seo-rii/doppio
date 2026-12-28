@@ -5100,6 +5100,7 @@ function modernJava(grunt: IGrunt) {
       'com/sun/org/apache/xerces/internal/dom/ElementImpl.class',
       'java/awt/Component$1.class',
       'java/awt/Component.class',
+      'java/io/Console.class',
       'java/lang/AbstractStringBuilder.class',
       'java/lang/Boolean.class',
       'java/lang/Byte.class',

@@ -119,6 +119,12 @@ function writeBufferFully(
 }
 
 export default function (): any {
+  // BrowserFS keeps isTTY set after the readable side of a synthetic terminal ends.
+  function inputEnded(): boolean {
+    const input = <any> process.stdin;
+    return !!(input.readableEnded || (input._readableState && input._readableState.ended));
+  }
+
   /**
    * Provide buffering for the underlying input function, returning at most
    * n_bytes of data.
@@ -135,8 +141,7 @@ export default function (): any {
       }
       // A finite redirected input stays at EOF on every subsequent read.
       // BrowserFS exposes the same state through its readable stream internals.
-      if (bytes === null && ((<any> process.stdin).readableEnded ||
-          ((<any> process.stdin)._readableState && (<any> process.stdin)._readableState.ended))) {
+      if (bytes === null && inputEnded()) {
         bytes = new Buffer(0);
       }
       // \0 => EOF.
@@ -248,12 +253,18 @@ export default function (): any {
 
     public static 'echo(Z)Z'(thread: JVMThread, echoOn: boolean): boolean {
       var echoOff: boolean = !echoOn;
-      (<any> process.stdin).setRawMode(echoOff);
+      const input = <any> process.stdin;
+      try {
+        input.setRawMode(echoOff);
+      } catch (error) {
+        thread.throwNewException('Ljava/io/IOException;', 'Cannot set terminal echo');
+        return false;
+      }
       return echoOff;
     }
 
     public static 'istty()Z'(thread: JVMThread): boolean {
-      return (<any> process.stdout).isTTY;
+      return !!((<any> process.stdin).isTTY && (<any> process.stdout).isTTY) && !inputEnded();
     }
 
   }

@@ -90,7 +90,7 @@ const additions = [
   'java/util/concurrent/atomic/AtomicReferenceArray'
 ];
 const exactClasses = [
-  ...additions, ...primitiveOwners, 'java/lang/Enum', 'java/lang/Boolean',
+  ...additions, ...primitiveOwners, 'java/io/Console', 'java/lang/Enum', 'java/lang/Boolean',
   'java/lang/Thread', 'java/lang/ref/Reference', 'java/lang/Class', 'java/lang/reflect/Executable',
   'java/lang/reflect/Constructor', 'java/lang/reflect/AccessibleObject', 'java/lang/reflect/Field',
   'sun/reflect/annotation/TypeAnnotation$LocationInfo', 'sun/reflect/annotation/AnnotatedTypeFactory',
@@ -209,6 +209,19 @@ before(async () => {
           const retained = afterLayout.methods.entries.find(m => m.name === old.name && m.descriptor === old.descriptor);
           assert.deepEqual(overlaid.subarray(retained.start, retained.end), original.subarray(old.start, old.end));
         }
+      }
+    }
+    if (className === 'java/io/Console') {
+      assert.equal(afterLayout.methods.entries.length, beforeLayout.methods.entries.length + 6);
+      assert.equal(overlaid.readUInt16BE(afterLayout.flagsOffset), original.readUInt16BE(beforeLayout.flagsOffset) & ~0x10);
+      for (const old of beforeLayout.methods.entries) {
+        const retained = afterLayout.methods.entries.find(m => old.name === m.name && old.descriptor === m.descriptor);
+        const expected = Buffer.from(original.subarray(old.start, old.end));
+        if (old.name === '<init>' && old.descriptor === '()V') {
+          assert.equal(old.flags, 2);
+          expected.writeUInt16BE(0, 0);
+        }
+        assert.deepEqual(overlaid.subarray(retained.start, retained.end), expected);
       }
     }
     if (className === 'java/lang/ref/Reference') {
@@ -398,6 +411,19 @@ test('all ten value descriptions call the correct Optional or descriptor factory
   }
 });
 
+test('console has four localized varargs and two instance queries', () => {
+  const added = inventory.generated.filter(entry => entry.className === 'java/io/Console');
+  const args = '(Ljava/util/Locale;Ljava/lang/String;[Ljava/lang/Object;)';
+  assert.deepEqual(added.map(({member}) => [member.name, member.descriptor, member.flags]), [
+    ['charset', '()Ljava/nio/charset/Charset;', 1],
+    ['isTerminal', '()Z', 1],
+    ['format', args + 'Ljava/io/Console;', 0x81],
+    ['printf', args + 'Ljava/io/Console;', 0x81],
+    ['readLine', args + 'Ljava/lang/String;', 0x81],
+    ['readPassword', args + '[C', 0x81]
+  ]);
+});
+
 function regexMethod(owner, name) {
   return owner === 'java/util/regex/Pattern' && ['namedGroups','asMatchPredicate'].includes(name) ||
     owner === 'java/util/regex/Matcher' && ['hasMatch','namedGroups','appendReplacement','appendTail',
@@ -475,9 +501,9 @@ test('the concrete TimeUnit delegates cover every unit, primitive conversion and
 });
 
 test('E1 and ServiceLoader add 19 delegates while preserving the 152 D4 and earlier overlay bodies', () => {
-  assert.equal(inventory.selected.length, 73);
-  assert.equal(inventory.generated.length, 570);
-  assert.equal(inventory.unchanged, 2628);
+  assert.equal(inventory.selected.length, 74);
+  assert.equal(inventory.generated.length, 576);
+  assert.equal(inventory.unchanged, 2651);
   assert.equal(inventory.generated.filter(entry => isNominalConstantDelegate(entry.className, entry.member.name)).length, 3);
   assert.equal(nominalDescriptorAliases.length, 1, 'Only the held-type descriptor native redirects a stock MethodType method');
   assert.equal(inventory.generated.filter(entry => isHiddenClassDelegate(entry.className, entry.member.name)).length, 15);
@@ -489,7 +515,7 @@ test('E1 and ServiceLoader add 19 delegates while preserving the 152 D4 and earl
   const beforeCore = identity.filter(([owner,name,descriptor]) =>
     !unitMethod(owner,name,descriptor) &&
     !(owner === 'java/time/Duration' && name === 'truncatedTo' && descriptor === '(Ljava/time/temporal/TemporalUnit;)Ljava/time/Duration;') &&
-    !valueDescriptor(owner,name) && !regexMethod(owner,name) && !numericMethod(owner,name,descriptor) && !coreLibraryMethod(owner,name,descriptor));
+    owner !== 'java/io/Console' && !valueDescriptor(owner,name) && !regexMethod(owner,name) && !numericMethod(owner,name,descriptor) && !coreLibraryMethod(owner,name,descriptor));
   assert.equal(beforeCore.length, 483);
   const earlier = beforeCore.filter(([owner,name]) => !additions.includes(owner) &&
     !(owner === 'java/nio/MappedByteBuffer' && name !== 'force'));
@@ -907,12 +933,12 @@ test('every generated overlay body passes pure decoding and type checking withou
   const {failures, obligations} = verifyAll(inventory.generated);
   assert.deepEqual(failures, []);
   assert.ok(obligations > 0, 'symbolic obligations are retained, not bypassed or claimed discharged');
-  t.diagnostic('570 generated methods checked; ' + obligations + ' metadata obligations remain for linking');
+  t.diagnostic('576 generated methods checked; ' + obligations + ' metadata obligations remain for linking');
 });
 
 test('all original and generated Code methods in transformed bootstrap classes pass pure verification', t => {
-  assert.equal(inventory.all.length, 3198);
+  assert.equal(inventory.all.length, 3227);
   const {failures, obligations} = verifyAll(inventory.all);
   assert.deepEqual(failures, []);
-  t.diagnostic('3198 methods checked; ' + obligations + ' metadata obligations remain for linking');
+  t.diagnostic('3227 methods checked; ' + obligations + ' metadata obligations remain for linking');
 });

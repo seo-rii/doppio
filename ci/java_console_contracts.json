@@ -1,0 +1,33 @@
+{
+  "ConsoleContracts": {
+    "source": "49f575155b7f886c089b108578007a65456584d852b86bd7c88bc250e6559d95",
+    "trees": {
+      "21": "5c926b9996c2bafbe091b14911c46e079ac55e3d4ea1855fc45098561e5dcd57",
+      "25": "0395936246e9d526856c22d2612ceac9245042de3a42e8bd92f167e4cc15b482"
+    },
+    "output": {
+      "21": [
+        "console|public|package-constructor|flushable",
+        "legacy|reader|writer|charset|varargs",
+        "redirected|no-console|stdout"
+      ],
+      "25": [
+        "console|public|package-constructor|flushable",
+        "legacy|reader|writer|charset|varargs",
+        "redirected|no-console|stdout"
+      ]
+    }
+  },
+  "ConsoleLocale": {
+    "source": "621de705c6de7462a23581ade2beb789763c849e4addf5b4c247224554340a80",
+    "trees": {
+      "25": "ad6f170e7f7d49126a7ec5b06a4d755192f1c2dc96ef1ddd11688018221741fe"
+    },
+    "output": {
+      "25": [
+        "locale|format|printf|readLine|readPassword",
+        "redirected|terminal-signature|no-console"
+      ]
+    }
+  }
+}

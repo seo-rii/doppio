@@ -5225,6 +5225,65 @@ function addSoftwareCutout(data: Buffer): Buffer {
   return result;
 }
 
+/** Console's stream encoding and formatter belong to the instance. Keep the
+ * retained reader, line discipline, locks and password echo restoration. */
+function addConsoleOverlays(data: Buffer): Buffer {
+  const names: {[index: number]: string} = {}, pool = constantPoolEnd(data, names);
+  const table = methodsInfo(data, pool.offset), original = Buffer.from(data);
+  const constants: Buffer[] = [], methods: Buffer[] = [];
+  const add = (value: Buffer) => pool.count + constants.push(value) - 1;
+  const utf = (value: string) => add(utf8Constant(value));
+  const ref = (tag: number, ...indices: number[]) => add(Buffer.concat([Buffer.from([tag]), ...indices.map(u2)]));
+  const cls = (name: string) => ref(7, utf(name));
+  const member = (tag: number, owner: number, name: string, descriptor: string) =>
+    ref(tag, owner, ref(12, utf(name), utf(descriptor)));
+  const op = (opcode: number, operand: number) => Buffer.concat([Buffer.from([opcode]), u2(operand)]);
+  const owner = data.readUInt16BE(pool.offset + 2), codeName = utf('Code');
+  const formatter = cls('java/util/Formatter'), charset = 'Ljava/nio/charset/Charset;';
+  const args = 'Ljava/lang/String;[Ljava/lang/Object;', localized = '(Ljava/util/Locale;' + args + ')';
+  const self = 'Ljava/io/Console;', text = 'Ljava/lang/String;';
+
+  // The JDK 21 and 25 class is extensible within java.io. Its constructor
+  // remains inaccessible to application subclasses.
+  original.writeUInt16BE(data.readUInt16BE(pool.offset) & ~0x10, pool.offset);
+  for (let n = 0, at = table.countOffset + 2; n < table.count; n++, at = skipMember(data, at)) {
+    if (names[data.readUInt16BE(at + 2)] === '<init>' && names[data.readUInt16BE(at + 4)] === '()V') {
+      original.writeUInt16BE(data.readUInt16BE(at) & ~0x02, at);
+    }
+  }
+
+  function method(name: string, descriptor: string, stack: number, ...instructions: Buffer[]): void {
+    const code = Buffer.concat(instructions), varargs = descriptor.startsWith(localized);
+    methods.push(Buffer.concat([u2(varargs ? 0x81 : 1), u2(utf(name)), u2(utf(descriptor)), u2(1),
+      u2(codeName), u4(12 + code.length), u2(stack), u2(varargs ? 4 : 1), u4(code.length), code, u2(0), u2(0)]));
+  }
+
+  method('charset', '()' + charset, 1, Buffer.from([0x2a]), op(0xb4, member(9, owner, 'cs', charset)), Buffer.from([0xb0]));
+  method('isTerminal', '()Z', 1, op(0xb8, member(10, owner, 'istty', '()Z')), Buffer.from([0xac]));
+  const parameters = Buffer.from([0x2b, 0x2c, 0x2d]); // locale, format, arguments
+  method('format', localized + self, 4, Buffer.from([0x2a]),
+    op(0xb4, member(9, owner, 'formatter', 'Ljava/util/Formatter;')), parameters,
+    op(0xb6, member(10, formatter, 'format', localized + 'Ljava/util/Formatter;')),
+    op(0xb6, member(10, formatter, 'flush', '()V')), Buffer.from([0x2a, 0xb0]));
+  method('printf', localized + self, 4, Buffer.from([0x2a]), parameters,
+    op(0xb6, member(10, owner, 'format', localized + self)), Buffer.from([0xb0]));
+
+  // Pass the expanded prompt as one literal argument, so percent signs in
+  // either the prompt or a user value cannot be interpreted a second time.
+  const prompt = ref(8, utf('%s')), object = cls('java/lang/Object');
+  const format = member(10, cls('java/lang/String'), 'format', localized + text);
+  for (const name of ['readLine', 'readPassword']) {
+    const result = name === 'readLine' ? text : '[C';
+    method(name, localized + result, 8, Buffer.from([0x2a]), op(0x13, prompt),
+      Buffer.from([0x04]), op(0xbd, object), Buffer.from([0x59, 0x03]), parameters,
+      op(0xb8, format), Buffer.from([0x53]), op(0xb6, member(10, owner, name, '(' + args + ')' + result)),
+      Buffer.from([0xb0]));
+  }
+  return Buffer.concat([original.slice(0, 8), u2(pool.count + constants.length), original.slice(10, pool.offset),
+    ...constants, original.slice(pool.offset, table.countOffset), u2(table.count + methods.length),
+    original.slice(table.countOffset + 2, table.endOffset), ...methods, original.slice(table.endOffset)]);
+}
+
 export function applyModernBootstrapOverlays(typeStr: string, data: Buffer, unicodeRelease = 25): Buffer {
   if (typeStr === 'Ljava/lang/Character$UnicodeBlock;' || typeStr === 'Ljava/lang/Character$UnicodeScript;') {
     return addUnicodeSubset(data, typeStr, unicodeRelease);
@@ -5361,6 +5420,7 @@ export function applyModernBootstrapOverlays(typeStr: string, data: Buffer, unic
   if (typeStr === 'Ljava/time/chrono/JapaneseEra;') data = addJapaneseEra(data, false);
   if (typeStr === 'Lsun/util/calendar/LocalGregorianCalendar;') data = addJapaneseEra(data, true);
   if (typeStr === 'Ljava/time/LocalDate;') data = addLocalDateEpoch(data);
+  if (typeStr === 'Ljava/io/Console;') data = addConsoleOverlays(data);
   data = addLibraryDelegates(data, typeStr);
   // Keep this last so pre-existing String overlay CP operands do not change.
   if (typeStr === 'Ljava/lang/Integer;' || typeStr === 'Ljava/lang/Long;' ||

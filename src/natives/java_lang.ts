@@ -412,6 +412,8 @@ export default function (): any {
         if (flags !== null) {
           return flags;
         }
+        // ACC_SUPER controls bytecode invocation, not the Java modifiers of a class.
+        return javaThis.$cls.accessFlags.getRawByte() & ~0x0020;
       }
       return javaThis.$cls.accessFlags.getRawByte();
     }
