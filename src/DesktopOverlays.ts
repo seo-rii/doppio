@@ -1,0 +1,273 @@
+/**
+ * Desktop bootstrap additions run after the shared overlays. Retain existing
+ * constant pool indices, untouched member bytes, and the SDK's class attributes.
+ */
+interface Member {
+  start: number;
+  end: number;
+  name: string;
+  descriptor: string;
+}
+type PoolReader = (data: Buffer, names: {[index: number]: string}) => {count: number; offset: number};
+type Skip = (data: Buffer, offset: number) => number;
+type Code = (number | Buffer)[];
+
+function u2(n: number): Buffer {
+  const b = Buffer.alloc(2);
+  b.writeUInt16BE(n, 0);
+  return b;
+}
+function u4(n: number): Buffer {
+  const b = Buffer.alloc(4);
+  b.writeUInt32BE(n, 0);
+  return b;
+}
+function bytes(code: Code): Buffer {
+  return Buffer.concat(code.map(part => typeof part === 'number' ? Buffer.from([part]) : part));
+}
+
+class Desktop {
+  private names: {[index: number]: string} = {};
+  private constants: Buffer[] = [];
+  private next: number;
+  private poolEnd: number;
+  private owner: number;
+  private interfaces: number[] = [];
+  private fields: Member[];
+  private methods: Member[];
+  private newFields: Buffer[] = [];
+  private newMethods: Buffer[] = [];
+  private changes = new Map<Member, Buffer>();
+  private end: number;
+
+  constructor(public name: string, private data: Buffer, poolReader: PoolReader, skip: Skip) {
+    const pool = poolReader(data, this.names);
+    this.next = pool.count;
+    this.poolEnd = pool.offset;
+    this.owner = data.readUInt16BE(pool.offset + 2);
+    let pos = pool.offset + 8 + 2 * data.readUInt16BE(pool.offset + 6);
+    const members = (): Member[] => {
+      const list: Member[] = [], count = data.readUInt16BE(pos);
+      pos += 2;
+      for (let i = 0; i < count; i++) {
+        const end = skip(data, pos);
+        list.push({start: pos, end, name: this.names[data.readUInt16BE(pos + 2)],
+          descriptor: this.names[data.readUInt16BE(pos + 4)]});
+        pos = end;
+      }
+      return list;
+    };
+    this.fields = members();
+    this.methods = members();
+    this.end = pos;
+  }
+
+  private cp(item: Buffer): Buffer {
+    this.constants.push(item);
+    return u2(this.next++);
+  }
+  private utf(s: string): Buffer {
+    const value = Buffer.from(s, 'utf8');
+    return this.cp(bytes([1, u2(value.length), value]));
+  }
+  cls(name: string): Buffer {
+    return name === this.name ? u2(this.owner) : this.cp(bytes([7, this.utf(name)]));
+  }
+  string(s: string): Buffer { return this.cp(bytes([8, this.utf(s)])); }
+  ref(name: string, descriptor: string, owner = this.name, tag = 10): Buffer {
+    const target = this.cls(owner), pair = this.cp(bytes([12, this.utf(name), this.utf(descriptor)]));
+    return this.cp(bytes([tag, target, pair]));
+  }
+  fieldRef(name: string, descriptor: string, owner = this.name): Buffer {
+    return this.ref(name, descriptor, owner, 9);
+  }
+  implement(name: string): void {
+    this.interfaces.push(this.cls(name).readUInt16BE(0));
+  }
+  private find(name: string, desc?: string): Member {
+    const item = (desc ? this.methods : this.fields).find(m => m.name === name && (!desc || m.descriptor === desc));
+    if (!item) throw new Error('Missing SDK member ' + this.name + '.' + name + (desc || ''));
+    return item;
+  }
+  alias(name: string, desc: string, alias: string, flags: number): void {
+    const m = this.find(name, desc);
+    this.changes.set(m, bytes([u2(flags), this.utf(alias), this.data.slice(m.start + 4, m.end)]));
+  }
+  flags(name: string, flags: number, desc?: string): void {
+    const m = this.find(name, desc);
+    this.changes.set(m, bytes([u2(flags), this.data.slice(m.start + 2, m.end)]));
+  }
+  field(name: string, desc: string, flags: number, value?: string): void {
+    const attributes = value === undefined ? u2(0) : bytes([u2(1), this.utf('ConstantValue'), u4(2), this.string(value)]);
+    this.newFields.push(bytes([u2(flags), this.utf(name), this.utf(desc), attributes]));
+  }
+  private args(desc: string, flags: number): {loads: Code; locals: number} {
+    const loads: Code = [];
+    let locals = 0;
+    if (!(flags & 8)) { loads.push(0x2a); locals++; }
+    for (const arg of desc.slice(1, desc.indexOf(')')).match(/\[*(?:L[^;]+;|[ZBCSIJFD])/g) || []) {
+      loads.push(arg[0] === '[' || arg[0] === 'L' ? 0x19 :
+        arg === 'F' ? 0x17 : arg === 'D' ? 0x18 : arg === 'J' ? 0x16 : 0x15, locals);
+      locals += arg === 'D' || arg === 'J' ? 2 : 1;
+    }
+    return {loads, locals};
+  }
+  method(name: string, desc: string, flags: number, code: Code, signature?: string, errors: string[] = [],
+      replace = false, frames: number[] = []): void {
+    const attrs: Buffer[] = [];
+    if (code) {
+      const body = bytes(code), locals = this.args(desc, flags).locals;
+      // Same-frame branch targets have empty operand stacks and unchanged locals.
+      const map = frames.length ? bytes([this.utf('StackMapTable'), u4(frames.length + 2), u2(frames.length),
+        ...frames.map((pc, i) => i === 0 ? pc : pc - frames[i - 1] - 1)]) : Buffer.alloc(0);
+      attrs.push(bytes([this.utf('Code'), u4(body.length + 12 + map.length), u2(locals + 8), u2(locals), u4(body.length),
+        body, u2(0), u2(frames.length ? 1 : 0), map]));
+    }
+    if (signature) attrs.push(bytes([this.utf('Signature'), u4(2), this.utf(signature)]));
+    if (errors.length) attrs.push(bytes([this.utf('Exceptions'), u4(2 + 2 * errors.length), u2(errors.length),
+      ...errors.map(e => this.cls(e))]));
+    const item = bytes([u2(flags), this.utf(name), this.utf(desc), u2(attrs.length), ...attrs]);
+    if (replace) this.changes.set(this.find(name, desc), item);
+    else this.newMethods.push(item);
+  }
+  delegate(name: string, desc: string, flags: number, helper: string, options: {
+      target?: string; receiver?: string; extra?: string; after?: Code; signature?: string; errors?: string[]; replace?: boolean
+    } = {}): void {
+    const end = desc.indexOf(')'), ret = desc.slice(end + 1);
+    const owner = flags & 8 ? '' : 'L' + (options.receiver || this.name) + ';';
+    const target = '(' + owner + desc.slice(1, end) + (options.extra || '') + ')' + ret;
+    this.method(name, desc, flags, [...this.args(desc, flags).loads, ...(options.after || []),
+      0xb8, this.ref(options.target || name, target, helper),
+      ret === 'V' ? 0xb1 : ret === 'F' ? 0xae : 'L['.indexOf(ret[0]) >= 0 ? 0xb0 : 0xac],
+      options.signature, options.errors, options.replace);
+  }
+  // Extend straight-line initialization at its terminal return. Existing jump
+  // targets and stack map frame offsets remain valid.
+  initialize(code: Code, constructor?: string): void {
+    if (!constructor && !this.methods.some(m => m.name === '<clinit>')) {
+      this.method('<clinit>', '()V', 8, [...code, 0xb1]);
+      return;
+    }
+    const m = this.find(constructor ? '<init>' : '<clinit>', constructor || '()V');
+    let attr = m.start + 8;
+    while (attr < m.end && this.names[this.data.readUInt16BE(attr)] !== 'Code') attr += 6 + this.data.readUInt32BE(attr + 2);
+    if (attr >= m.end) throw new Error('Missing initializer Code in ' + this.name);
+    const body = bytes(code), length = this.data.readUInt32BE(attr + 10), last = attr + 14 + length - 1;
+    if (this.data[last] !== 0xb1) throw new Error('Unexpected initializer exit in ' + this.name);
+    this.changes.set(m, bytes([this.data.slice(m.start, attr + 2), u4(this.data.readUInt32BE(attr + 2) + body.length),
+      u2(Math.max(8, this.data.readUInt16BE(attr + 6))), this.data.slice(attr + 8, attr + 10),
+      u4(length + body.length), this.data.slice(attr + 14, last), body, this.data.slice(last, m.end)]));
+  }
+  finish(): Buffer {
+    const data = this.data, cp = this.poolEnd, count = data.readUInt16BE(cp + 6);
+    const emit = (item: Member) => this.changes.get(item) || data.slice(item.start, item.end);
+    return Buffer.concat([data.slice(0, 8), u2(this.next), data.slice(10, cp), ...this.constants,
+      data.slice(cp, cp + 6), u2(count + this.interfaces.length), data.slice(cp + 8, cp + 8 + 2 * count),
+      ...this.interfaces.map(u2), u2(this.fields.length + this.newFields.length), ...this.fields.map(emit), ...this.newFields,
+      u2(this.methods.length + this.newMethods.length), ...this.methods.map(emit), ...this.newMethods, data.slice(this.end)]);
+  }
+}
+
+const swing = 'javax/swing/DoppioSwing';
+const action = 'Ljavax/accessibility/AccessibleAction;', context = 'Ljavax/accessibility/AccessibleContext;';
+const slider = 'Ljavax/swing/JSlider;';
+
+function addAll(c: Desktop): void {
+  const field = c.name === 'javax/swing/DefaultListModel' ? 'delegate' : 'objects';
+  for (const index of ['', 'I']) {
+    c.delegate('addAll', '(' + index + 'Ljava/util/Collection;)V', 1, swing, {
+      receiver: 'javax/swing/AbstractListModel', extra: 'Ljava/util/Vector;',
+      after: [0x2a, 0xb4, c.fieldRef(field, 'Ljava/util/Vector;')],
+      signature: '(' + index + 'Ljava/util/Collection<+TE;>;)V'
+    });
+  }
+}
+
+function accessible(c: Desktop, isSlider: boolean): void {
+  c.implement('javax/accessibility/AccessibleAction');
+  c.method('getAccessibleActionCount', '()I', 1, [isSlider ? 5 : 4, 0xac]);
+  const description = '(I)Ljava/lang/String;';
+  c.method('getAccessibleActionDescription', description, 1, [0x1b, 0xb8,
+    c.ref(isSlider ? 'describeAdjustment' : 'describeSelection', description, swing), 0xb0]);
+  if (!isSlider) {
+    c.method('getAccessibleAction', '()' + action, 1, [
+      0x2a, 0x2a, 0xb7, c.ref('getCurrentAccessibleContext', '()' + context),
+      0xb8, c.ref('listAction', '(' + action + context + ')' + action, swing), 0xb0
+    ], undefined, [], true);
+    c.method('doAccessibleAction', '(I)Z', 1, [
+      0x2a, 0xb4, c.fieldRef('parent', 'Ljavax/swing/JList;'),
+      0x2a, 0xb4, c.fieldRef('indexInParent', 'I'), 0x1b,
+      0xb8, c.ref('select', '(Ljavax/swing/JList;II)Z', swing), 0xac]);
+    return;
+  }
+  const event = 'Ljavax/swing/event/ChangeEvent;';
+  c.implement('javax/swing/event/ChangeListener');
+  c.field('oldModelValue', 'I', 2);
+  const value = c.fieldRef('oldModelValue', 'I'), outer = c.fieldRef('this$0', slider);
+  c.initialize([0x2a, 0x2b, 0x2a, 0xb8, c.ref('watch', '(' + slider + 'Ljavax/swing/event/ChangeListener;)I', swing),
+    0xb5, value], '(' + slider + ')V');
+  c.method('stateChanged', '(' + event + ')V', 1, [
+    0x2a, 0x2a, 0x2b, 0x2a, 0xb4, outer, 0x2a, 0xb4, value,
+    0xb8, c.ref('changed', '(' + context + event + slider + 'I)I', swing), 0xb5, value, 0xb1]);
+  c.method('getAccessibleAction', '()' + action, 1, [0x2a, 0xb0]);
+  c.method('doAccessibleAction', '(I)Z', 1, [0x2a, 0xb4, outer, 0x2a, 0xb4, value, 0x1b,
+    0xb8, c.ref('adjust', '(' + slider + 'II)Z', swing), 0xac]);
+}
+
+const overlays: {[name: string]: (c: Desktop) => void} = {
+  'java/awt/Toolkit': c => {
+    const graphics = 'java/awt/GraphicsEnvironment';
+    c.method('getMenuShortcutKeyMaskEx', '()I', 1, [
+      0xb8, c.ref('checkHeadless', '()V', graphics), 0x11, u2(128), 0xac
+    ], undefined, ['java/awt/HeadlessException']);
+
+    // The retained Linux toolkit defaults to a display server and an external
+    // ATK bridge. In headless mode use its actual no-display implementation.
+    const toolkit = 'Ljava/awt/Toolkit;', getter = '()' + toolkit;
+    const field = c.fieldRef('toolkit', toolkit), ht = 'sun/awt/HToolkit', headless = 'sun/awt/HeadlessToolkit';
+    c.alias('getDefaultToolkit', getter, 'doppioPlatformToolkit', 0x100a);
+    c.method('getDefaultToolkit', getter, 0x29, [
+      0xb2, field, 0xc7, u2(26), 0xb8, c.ref('isHeadless', '()Z', graphics), 0x99, u2(24),
+      0xbb, c.cls(headless), 0x59, 0xbb, c.cls(ht), 0x59,
+      0xb7, c.ref('<init>', '()V', ht), 0xb7, c.ref('<init>', '(' + toolkit + ')V', headless),
+      0xb3, field, 0xb2, field, 0xb0, 0xb8, c.ref('doppioPlatformToolkit', getter), 0xb0
+    ], undefined, [], false, [29, 33]);
+  },
+  'java/awt/datatransfer/DataFlavor': c => {
+    for (const name of ['selectionHtmlFlavor', 'fragmentHtmlFlavor', 'allHtmlFlavor']) c.flags(name, 0x19);
+  },
+  'javax/swing/event/SwingPropertyChangeSupport': c => c.flags('isNotifyOnEDT', 1, '()Z'),
+  'javax/swing/ButtonModel': c => c.method('getGroup', '()Ljavax/swing/ButtonGroup;', 1, [1, 0xb0]),
+  'javax/swing/DefaultListModel': addAll,
+  'javax/swing/DefaultComboBoxModel': addAll,
+  'javax/swing/InputVerifier': c => {
+    c.method('verifyTarget', '(Ljavax/swing/JComponent;)Z', 1, [4, 0xac]);
+    c.delegate('shouldYieldFocus', '(Ljavax/swing/JComponent;Ljavax/swing/JComponent;)Z', 1, swing);
+  },
+  'javax/swing/JList$AccessibleJList$AccessibleJListChild': c => accessible(c, false),
+  'javax/swing/JSlider$AccessibleJSlider': c => accessible(c, true),
+  // The listener above owns value notifications, including direct model changes.
+  'javax/swing/JSlider': c => c.delegate('setValue', '(I)V', 1, swing, {replace: true}),
+  'javax/swing/plaf/LayerUI': c => {
+    const args = 'Ljava/awt/Image;IIIII';
+    c.method('imageUpdate', '(' + args + 'Ljavax/swing/JLayer;)Z', 1, [
+      0x19, 7, 0x2b, 0x1c, 0x1d, 0x15, 4, 0x15, 5, 0x15, 6,
+      0xb6, c.ref('imageUpdate', '(' + args + ')Z', 'javax/swing/JLayer'), 0xac
+    ], '(' + args + 'Ljavax/swing/JLayer<+TV;>;)Z');
+  },
+  'javax/swing/plaf/basic/BasicSliderUI': c => c.method('<init>', '()V', 1,
+    [0x2a, 0x01, 0xb7, c.ref('<init>', '(' + slider + ')V'), 0xb1]),
+  'javax/swing/text/DefaultEditorKit': c => {
+    c.field('beginLineUpAction', 'Ljava/lang/String;', 0x19, 'caret-begin-line-and-up');
+    c.field('endLineDownAction', 'Ljava/lang/String;', 0x19, 'caret-end-line-and-down');
+  }
+};
+
+export function applyDesktopOverlays(type: string, data: Buffer, release: number, pool: PoolReader, skip: Skip): Buffer {
+  if (!type.startsWith('Ljava/awt/') && !type.startsWith('Ljavax/swing/')) return data;
+  const name = type.slice(1, -1), transform = overlays[name];
+  if (!transform || (name === 'javax/swing/plaf/basic/BasicSliderUI' && release > 21)) return data;
+  const c = new Desktop(name, data, pool, skip);
+  transform(c);
+  return c.finish();
+}
