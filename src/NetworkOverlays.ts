@@ -87,8 +87,9 @@ class Overlay {
     return pack(op, word(ref));
   }
 
-  field(flags: number, name: string, type: string, value?: number): void {
-    const constant = value === undefined ? word(0) : pack(word(1), word(this.utf('ConstantValue')), length(2),
+  field(flags: number, name: string, type: string, value?: number, signature?: string): void {
+    const constant = signature ? pack(word(1), word(this.utf('Signature')), length(2), word(this.utf(signature))) :
+      value === undefined ? word(0) : pack(word(1), word(this.utf('ConstantValue')), length(2),
       word(this.cp('i:' + value, () => pack(3, length(value)))));
     this.newFields.push(pack(word(flags), word(this.utf(name)), word(this.utf(type)), constant));
   }
@@ -305,6 +306,79 @@ function networkApi(p: Overlay): void {
   }
 }
 
+// Append an enum constant without changing any existing ordinal, including the
+// backing array used by values(), valueOf(), and Enum.getEnumConstants().
+function enumValue(p: Overlay, names: string[]): void {
+  const type = 'L' + p.owner + ';', name = names[names.length - 1];
+  p.field(0x4019, name, type);
+  const elements = names.map((value, i) => pack(0x59, 3 + i, p.op(0xb2, p.owner, value, type), 0x53));
+  p.append('<clinit>()V', 4, pack(0xbb, word(p.cls(p.owner)), 0x59, p.text(name), 2 + names.length,
+    p.op(0xb7, p.owner, '<init>', '(' + stringType + 'I)V'), p.op(0xb3, p.owner, name, type),
+    3 + names.length, 0xbd, word(p.cls(p.owner)), ...elements, p.op(0xb3, p.owner, '$VALUES', '[' + type)));
+}
+
+function socketApi(p: Overlay): void {
+  const option = 'Ljava/net/SocketOption;', set = 'Ljava/util/Set;';
+  const options = '()Ljava/util/Set<Ljava/net/SocketOption<*>;>;';
+  const helper = 'java/net/DoppioSockets', type = 'L' + p.owner + ';';
+  const throwable = 'Ljava/lang/Throwable;';
+  switch (p.owner) {
+    case 'java/net/StandardProtocolFamily':
+      enumValue(p, ['INET', 'INET6', 'UNIX']);
+      break;
+    case 'java/net/StandardSocketOptions': {
+      const inner = p.owner + '$StdSocketOption';
+      p.field(0x19, 'SO_REUSEPORT', option, undefined, 'Ljava/net/SocketOption<Ljava/lang/Boolean;>;');
+      p.append('<clinit>()V', 4, pack(0xbb, word(p.cls(inner)), 0x59, p.text('SO_REUSEPORT'),
+        0x13, word(p.cls('java/lang/Boolean')), p.op(0xb7, inner, '<init>', '(' + stringType + 'Ljava/lang/Class;)V'),
+        p.op(0xb3, p.owner, 'SO_REUSEPORT', option)));
+      break;
+    }
+    case 'java/net/SocketOptions':
+      p.field(0x19, 'SO_REUSEPORT', 'I', 14);
+      break;
+    case 'java/net/SocketException': {
+      const both = '(' + stringType + throwable + ')V', cause = '(' + throwable + ')V';
+      p.method(1, '<init>', both, 3, 3, pack(0x2a, 0x2b, 0x2c, p.op(0xb7, io[0], '<init>', both), 0xb1));
+      p.method(1, '<init>', cause, 2, 2, pack(0x2a, 0x2b, p.op(0xb7, io[0], '<init>', cause), 0xb1));
+      break;
+    }
+    case 'java/net/SocketImpl':
+    case 'java/net/DatagramSocketImpl': {
+      // The modern provider base advertises no typed options. Do not route
+      // these through the SDK's legacy integer API: inherited implementations
+      // would otherwise silently accept unsupported options in a browser.
+      for (const key of ['getOption(' + option + ')' + objectType, 'setOption(' + option + objectType + ')V']) {
+        p.access(key, 4);
+        p.change(key, () => pack(0x2b, p.op(0xb8, 'java/util/Objects', 'requireNonNull',
+          '(' + objectType + ')' + objectType), 0x57, unsupported(p, 'unsupported option')), 3, true);
+      }
+      p.method(4, 'supportedOptions', '()' + set, 1, 1,
+        pack(p.op(0xb8, 'java/util/Collections', 'emptySet', '()' + set), 0xb0), [], options);
+      break;
+    }
+    case 'java/net/Socket':
+    case 'java/net/ServerSocket':
+    case 'java/net/DatagramSocket': {
+      if (p.owner === 'java/net/ServerSocket') p.access('<init>(Ljava/net/SocketImpl;)V', 4);
+      const generic = '<T:Ljava/lang/Object;>(Ljava/net/SocketOption<TT;>;';
+      p.delegate(1, 'getOption', '(' + option + ')' + objectType, helper, io, generic + ')TT;');
+      p.delegate(1, 'setOption', '(' + option + objectType + ')' + type, helper, io, generic + 'TT;)' + type);
+      p.field(0x42, 'doppioOptions', set);
+      p.method(1, 'supportedOptions', '()' + set, 3, 1, pack(0x2a, 0x59, 0x59,
+        p.op(0xb4, p.owner, 'doppioOptions', set),
+        p.op(0xb8, helper, 'options', '(' + objectType + set + ')' + set), 0x5a,
+        p.op(0xb5, p.owner, 'doppioOptions', set), 0xb0), [], options);
+      if (p.owner === 'java/net/DatagramSocket') {
+        for (const name of ['joinGroup', 'leaveGroup']) {
+          p.delegate(1, name, '(Ljava/net/SocketAddress;Ljava/net/NetworkInterface;)V', helper, io);
+        }
+      }
+      break;
+    }
+  }
+}
+
 export function applyNetworkOverlays(type: string, data: Buffer): Buffer {
   const owner = type.slice(1, -1);
   const p = new Overlay(data, owner);
@@ -348,6 +422,17 @@ export function applyNetworkOverlays(type: string, data: Buffer): Buffer {
     case 'java/net/URLDecoder':
     case 'java/net/URLEncoder':
       networkApi(p);
+      break;
+    case 'java/net/DatagramSocket':
+    case 'java/net/DatagramSocketImpl':
+    case 'java/net/ServerSocket':
+    case 'java/net/Socket':
+    case 'java/net/SocketException':
+    case 'java/net/SocketImpl':
+    case 'java/net/SocketOptions':
+    case 'java/net/StandardProtocolFamily':
+    case 'java/net/StandardSocketOptions':
+      socketApi(p);
       break;
     default:
       return data;

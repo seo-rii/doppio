@@ -1,0 +1,25 @@
+{
+  "SocketProviders": {
+    "source": "6348298eca13b1ed1c9cfdafd29220ccc369b38fe39e026ea1edafd5ebf8b6aa",
+    "trees": {
+      "21": "acb8c13fe800d68dbf18281e9ae513c19813b388c17c04238012c9530a14ad60",
+      "25": "7805c83dbe0f9b053070945104ce5d87910575d1ea9e5d2c39bb559dd377b68b"
+    },
+    "output": {
+      "21": [
+        "fields=SO_REUSEPORT/[INET, INET6, UNIX]",
+        "exception=java.io.IOException: cause",
+        "streams=3/4,independent,immutable",
+        "providers=created,closed,cached",
+        "datagram=5/1/1"
+      ],
+      "25": [
+        "fields=SO_REUSEPORT/[INET, INET6, UNIX]",
+        "exception=java.io.IOException: cause",
+        "streams=3/4,independent,immutable",
+        "providers=created,closed,cached",
+        "datagram=5/1/1"
+      ]
+    }
+  }
+}
