@@ -5018,8 +5018,9 @@ function modernJava(grunt: IGrunt) {
       providerCompiled = path.join('classes/modern_classlib/out', providerEntry),
       inputs = [runtimeJar, 'src/ClassLoader.ts', 'src/UnicodeProperties.ts', 'src/UnicodeSubsetData.ts',
         'tasks/modern_java.ts', compiledTransformer,
-        ...['PlatformOverlays','NetworkOverlays','UtilityOverlays','DesktopOverlays'].flatMap(name =>
-          ['src/' + name + '.ts', path.resolve('build/dev-cli/src/' + name + '.js')]),
+        ...['PlatformOverlays','NetworkOverlays','UtilityOverlays','DesktopOverlays'].reduce(
+          (paths: string[], name: string) => paths.concat('src/' + name + '.ts',
+            path.resolve('build/dev-cli/src/' + name + '.js')), [] as string[]),
         hiddenOptionSource, hiddenOptionCompiled, providerSource, providerCompiled, countrySource, countryCompiled,
         ...loggerSources, ...loggerClasses.map(name => path.join('classes/modern_classlib/out',name))],
       force = process.env.DOPPIO_FORCE_MODERN_BOOTSTRAP_OVERLAY === '1';
