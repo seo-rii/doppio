@@ -11,15 +11,10 @@ final class DoppioDates {
   private DoppioDates() {}
 
   static DateTimeFormatter localizedBy(DateTimeFormatter formatter, Locale locale) {
-    DateTimeFormatter result = formatter.withLocale(locale).withDecimalStyle(DecimalStyle.of(locale));
-    if (locale.getUnicodeLocaleType("ca") != null) result = result.withChronology(Chronology.ofLocale(locale));
-    String tz = locale.getUnicodeLocaleType("tz");
-    if (tz != null) {
-      String[] aliases = {"usnyc","America/New_York","uslax","America/Los_Angeles","uschi","America/Chicago",
-          "gblon","Europe/London","frpar","Europe/Paris","jptyo","Asia/Tokyo","krsel","Asia/Seoul","utc","UTC"};
-      for (int i = 0; i < aliases.length; i+=2) if (tz.equals(aliases[i])) result = result.withZone(ZoneId.of(aliases[i+1]));
-    }
-    return result;
+    String zone = DoppioFormats.zone(locale.getUnicodeLocaleType("tz"));
+    ZoneId target = zone == null ? formatter.getZone() : ZoneId.of(zone);
+    return formatter.withLocale(locale).withChronology(Chronology.ofLocale(locale))
+        .withDecimalStyle(DecimalStyle.of(locale)).withZone(target);
   }
 
   private static void validate(String template) {

@@ -23,7 +23,7 @@ const file = 'classes/modern_classlib/jdk/internal/doppio/DoppioFormats.java';
     if (!group.has(value)) group.set(value,group.size);
     return group.get(value);
   };
-  let tables = '';
+  let tables = '', database;
   const array = (type,name,values,width=8) => {
     let out = '  private static final '+type+'[] '+name+' = {\n';
     for (let i=0; i<values.length; i+=width) out += '    '+values.slice(i,i+width).join(', ')+',\n';
@@ -31,6 +31,21 @@ const file = 'classes/modern_classlib/jdk/internal/doppio/DoppioFormats.java';
   };
   for (const {home,feature,id} of marker.toolchains) {
     assert.equal(treeDigest(home),JSON.parse(lock).toolchains.find(t=>t.id === id).treeSha256);
+    const tzdb = fs.readFileSync(path.join(home,'lib/tzdb.dat'));
+    if (database) assert.ok(tzdb.equals(database),'Time zone rules differ between editions');
+    database = tzdb;
+    const ids = [], zones = [];
+    const keysOutput = execFileSync(path.join(home,'bin/java'),[
+      '--add-exports=java.base/sun.util.cldr=ALL-UNNAMED','-XX:-UsePerfData','-Dfile.encoding=UTF-8',
+      'ci/library_probes/LocaleZoneSnapshot.java'],{encoding:'utf8'});
+    for (const entry of keysOutput.trimEnd().split('\n')) {
+      const [id,zone] = entry.split('\t');
+      assert.match(id,/^[a-z0-9]{3,8}$/);
+      assert.match(zone,/^[A-Za-z0-9_+./-]+$/);
+      ids.push(JSON.stringify(id));
+      zones.push(JSON.stringify(zone));
+    }
+    assert.equal(ids.length,feature === 21 ? 461 : 468);
     const data = execFileSync(path.join(home,'bin/java'),['-Xmx768m','-XX:-UsePerfData','-Dfile.encoding=UTF-8',
       'ci/library_probes/LocaleFormatSnapshot.java',...templates],{encoding:'utf8',maxBuffer:32*1024*1024});
     const tags = [], keys = [];
@@ -47,8 +62,13 @@ const file = 'classes/modern_classlib/jdk/internal/doppio/DoppioFormats.java';
     console.log(feature,tags.length,'locales');
     // Put each release in its own nested class to keep initializers small.
     tables += '  private static class J'+feature+' {\n'+
-      (array('String','TAGS',tags)+array('short','IDS',keys,18)).trimEnd().replace(/^/gm,'  ')+'\n  }\n';
+      (array('String','TAGS',tags)+array('short','IDS',keys,18)).trimEnd().replace(/^/gm,'  ')+'\n  }\n'+
+      '  private static class Z'+feature+' {\n'+
+      (array('String','SHORT_IDS',ids)+array('String','ZONES',zones)).trimEnd().replace(/^/gm,'  ')+'\n  }\n';
   }
+  const rules = 'classes/modern_classlib/java/time/zone/tzdb.dat';
+  if (write) fs.writeFileSync(rules,database);
+  else assert.ok(database.equals(fs.readFileSync(rules)),'Time zone rules drifted');
   const source = `// Generated from pinned JDK 21/25 by node ci/locale_formats.mjs --write.
 package jdk.internal.doppio;
 
@@ -59,6 +79,12 @@ public final class DoppioFormats {
   private DoppioFormats() {}
 ${tables}${array('String','TEMPLATES',templates.map(x=>JSON.stringify(x)))}
 ${groups.map((group,i)=>array('String','DATA'+i,[...group.keys()].map(x=>JSON.stringify(x)),1)).join('')}
+  public static String zone(String id) {
+    if (id == null) return null;
+    boolean legacy = "21".equals(System.getProperty("doppio.java.release"));
+    int i = Arrays.binarySearch(legacy ? Z21.SHORT_IDS : Z25.SHORT_IDS,id);
+    return i < 0 ? null : (legacy ? Z21.ZONES : Z25.ZONES)[i];
+  }
   public static String[] values(Locale locale, int field) {
     boolean legacy = "21".equals(System.getProperty("doppio.java.release"));
     String[] tags = legacy ? J21.TAGS : J25.TAGS;

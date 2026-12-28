@@ -11,7 +11,7 @@ const supportEntries = [
   'java/nio/Buffer.class', 'java/nio/ByteBuffer.class', 'java/nio/Bits.class',
   ...['Char','Short','Int','Long','Float','Double'].flatMap(type => ['java/nio/'+type+'Buffer.class',
     ...['B','L','RB','RL'].map(order => 'java/nio/ByteBufferAs'+type+'Buffer'+order+'.class')]),
-  'sun/nio/cs/StreamEncoder.class', 'java/time/format/',
+  'sun/nio/cs/StreamEncoder.class', 'java/time/format/', 'java/time/zone/Ser.class',
   'java/rmi/', 'sun/rmi/', 'javax/management/',
   // The protected-provider adapters must use the SDK package-private getImpl methods.
   'java/net/Socket.class', 'java/net/ServerSocket.class', 'java/net/DatagramSocket.class',

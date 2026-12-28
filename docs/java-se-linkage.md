@@ -106,8 +106,20 @@ byte views, coordinate combinators and localized parsing. The
 [format data extractor](../ci/locale_formats.mjs) verifies the generated
 templates, day periods and compact affixes against the two SDKs. The
 data covers a fixed set of templates, hourly samples, noon and midnight.
-Additional skeletons, grammatical forms and regional time-zone preferences
-need separate tests.
+Additional skeletons and grammatical forms need separate tests.
+
+The [zone snapshot](../ci/library_probes/LocaleZoneSnapshot.java) enumerates
+Unicode time-zone keys from the pinned CLDR providers. The public formatter
+resolves the regional IDs separately for each release, including the error
+for `unk`. The generator checks that both JDKs supply byte-identical IANA
+[time-zone data](../classes/modern_classlib/java/time/zone/tzdb.dat)
+(version 2026a). The modern class library packages this data for
+`java.time.zone` and decodes rules with the bootstrap serialization delegate.
+Run `node ci/locale_formats.mjs --write` to refresh the data after reviewing
+a toolchain change. The [zone fixture](../classes/modern_fixture/LocaleZones.java)
+compares a checksum of offsets at six instants for all 604 region IDs as
+well as individual aliases, seasonal changes and calendar resets. The legacy
+`java.util.TimeZone` provider and localized display names have separate data.
 
 The [foreign view probe](../ci/foreign_views.mjs) checks buffer aliasing,
 typed pointer paths, cleanup, scope expiration and linker options.

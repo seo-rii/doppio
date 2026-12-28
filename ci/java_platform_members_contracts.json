@@ -230,6 +230,63 @@
       ]
     }
   },
+  "LocaleZones": {
+    "source": "9a1962d1cd479c4ad7499619558ee2fc8b89d210b76795c25b54a0070e3af9b4",
+    "trees": {
+      "21": "2998c070c78abe7d16dcf53dd6b58947311a21bbbcd522b0c3eda36abdf69050",
+      "25": "eb309f377193ee113871f9670dfb9c44494c9de0be29fb8a370f839d424885d5"
+    },
+    "output": {
+      "21": [
+        "ISO|Asia/Seoul|Japanese",
+        "utc|Etc/UTC|Z|Z",
+        "usnyc|America/New_York|-05:00|-04:00",
+        "inccu|Asia/Calcutta|+05:30|+05:30",
+        "aumel|Australia/Melbourne|+11:00|+10:00",
+        "clpuq|America/Punta_Arenas|-03:00|-03:00",
+        "cyfmg|Asia/Famagusta|+02:00|+03:00",
+        "kzguw|Asia/Atyrau|+05:00|+05:00",
+        "kzksn|Asia/Qostanay|+05:00|+05:00",
+        "mxcjs|America/Ciudad_Juarez|-07:00|-06:00",
+        "ruasf|Europe/Astrakhan|+04:00|+04:00",
+        "rubax|Asia/Barnaul|+07:00|+07:00",
+        "rukvx|Europe/Kirov|+03:00|+03:00",
+        "rurtw|Europe/Saratov|+04:00|+04:00",
+        "rutof|Asia/Tomsk|+07:00|+07:00",
+        "ruuly|Europe/Ulyanovsk|+04:00|+04:00",
+        "aukns|Australia/Currie|+11:00|+10:00",
+        "camtr|Asia/Seoul|+09:00|+09:00",
+        "unknown|Asia/Seoul|+09:00|+09:00",
+        "unknown zone",
+        "regional offsets -2094369781",
+        "2026a|604"
+      ],
+      "25": [
+        "ISO|Asia/Seoul|Japanese",
+        "utc|Etc/UTC|Z|Z",
+        "usnyc|America/New_York|-05:00|-04:00",
+        "inccu|Asia/Calcutta|+05:30|+05:30",
+        "aumel|Australia/Melbourne|+11:00|+10:00",
+        "clpuq|America/Punta_Arenas|-03:00|-03:00",
+        "cyfmg|Asia/Famagusta|+02:00|+03:00",
+        "kzguw|Asia/Atyrau|+05:00|+05:00",
+        "kzksn|Asia/Qostanay|+05:00|+05:00",
+        "mxcjs|America/Ciudad_Juarez|-07:00|-06:00",
+        "ruasf|Europe/Astrakhan|+04:00|+04:00",
+        "rubax|Asia/Barnaul|+07:00|+07:00",
+        "rukvx|Europe/Kirov|+03:00|+03:00",
+        "rurtw|Europe/Saratov|+04:00|+04:00",
+        "rutof|Asia/Tomsk|+07:00|+07:00",
+        "ruuly|Europe/Ulyanovsk|+04:00|+04:00",
+        "aukns|Australia/Hobart|+11:00|+10:00",
+        "camtr|America/Toronto|-05:00|-04:00",
+        "unknown|Asia/Seoul|+09:00|+09:00",
+        "unknown zone",
+        "regional offsets -2094369781",
+        "2026a|604"
+      ]
+    }
+  },
   "StrictFormat": {
     "source": "ecb0d198db85f055cf82c4556aadfdbd20cab8de11b3ac6327ca82dd0aedb5fa",
     "trees": {
