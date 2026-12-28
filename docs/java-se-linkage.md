@@ -99,3 +99,7 @@ Java 25-only declarations use Java 25 inputs.
 | [TIFF](tiff-metadata.md) | Tag dictionaries, typed fields, directories and selected metadata conversions | Encoding and decoding image pixels are separate work. |
 | [List formatting](list-format.md) | JDK 25 list patterns, formatting, parsing and selected serialization round trips | Generated locale data coverage exceeds the sample of live VM executions. |
 | [Locale](../ci/java_locale_test.mjs) | Factories, language identifiers and ISO country codes | The retained locale providers expose a smaller set of locales than the reference JDKs. |
+| [Input filters](input-filter-policies.md) | Explicit filter checks, resource limits, composition and configuration | The retained ObjectInputStream does not invoke these policies during deserialization. |
+| [System logging](system-logger.md) | Caller module identity, localized JUL records and class-path provider discovery | Module-path-only providers and initialization failures require separate checks. |
+| [Regular expressions](regex-profile.md) | Named groups, result snapshots, replacements and streams | A callback that restores the original state can evade modification detection. |
+| [Provider dispatch](../ci/java_provider_dispatch_test.mjs) | KEM and KDF service dispatch to an explicit test provider, value ownership, failures and unsupported sound files | No algorithms or cryptographic providers are installed. The fixture provider rejects operations. Mixer availability, sampled playback and MIDI support remain unverified. |

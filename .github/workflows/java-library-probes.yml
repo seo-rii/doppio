@@ -175,6 +175,34 @@ jobs:
           node ci/java_locale_test.mjs
           test -s build/java-locale-results.json
 
+      - name: Check object input filter policies and configuration
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node ci/java_input_filters_test.mjs
+          test -s build/java-input-filters-results.json
+
+      - name: Check logger discovery and localized records
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node ci/java_logger_test.mjs
+          test -s build/java-logger-results.json
+
+      - name: Check named groups, replacements and regex streams
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node ci/java_regex_test.mjs
+          test -s build/java-regex-results.json
+
+      - name: Check explicit provider dispatch and unavailable sound files
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node ci/java_provider_dispatch_test.mjs
+          test -s build/java-provider-dispatch-results.json
+
       # Reuse one runtime and retain independent failures without hiding them.
       - name: Check weak reference registration and mapping ownership
         if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
@@ -333,6 +361,10 @@ jobs:
             build/java-tiff-results.json
             build/java-list-format-results.json
             build/java-locale-results.json
+            build/java-input-filters-results.json
+            build/java-logger-results.json
+            build/java-regex-results.json
+            build/java-provider-dispatch-results.json
             build/java-reference-collection-results.json
             build/java-soft-reference-results.json
             build/java-library-extensions-results.json
