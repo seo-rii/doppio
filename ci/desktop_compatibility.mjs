@@ -3,7 +3,7 @@ import {runFileMatrix} from './file_runtime_matrix.mjs';
 await runFileMatrix({
   prefix: 'desktop-compatibility',
   headless: true,
-  matched: 18,
+  matched: 24,
   cases: [
     {
       name: 'DesktopModels',
@@ -29,6 +29,16 @@ await runFileMatrix({
       expected: [
         'layout|ranges|bounds',
         'opentype|collection|file|stream|cmap|invalid',
+        ''
+      ].join('\n')
+    },
+    {
+      name: 'DesktopWindows',
+      expected: [
+        'peers|robot|drag|drop',
+        'popup|dispatch|heavy|validation',
+        'controls|laf|palette|dialog',
+        'files|links|icons|folders',
         ''
       ].join('\n')
     }

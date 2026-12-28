@@ -284,6 +284,62 @@ function shapingRanges(c: Desktop): void {
   c.initialize(init);
 }
 
+const trigger = 'Ljava/awt/dnd/DragGestureEvent;', peer = 'Ljava/awt/dnd/peer/DragSourceContextPeer;';
+const drag = trigger + 'Ljava/awt/Cursor;Ljava/awt/Image;Ljava/awt/Point;' +
+  'Ljava/awt/datatransfer/Transferable;Ljava/awt/dnd/DragSourceListener;';
+const dragArgs: Code = [0x2b, 0x2c, 0x2d, 0x19, 4, 0x19, 5, 0x19, 6];
+
+function popup(c: Desktop): void {
+  const args = 'Ljava/awt/Component;Ljava/awt/Component;II', result = ')Ljavax/swing/Popup;';
+  const select = '(' + args + result, forced = '(' + args + 'Z' + result;
+  const errors = ['java/lang/IllegalArgumentException'];
+  c.alias('getPopup', select, 'doppioSelectPopup', 0x1002);
+  c.method('getPopup', select, 1, [0x2a, 0x2b, 0x2c, 0x1d, 0x15, 4, 3, 0xb6, c.ref('getPopup', forced), 0xb0],
+    undefined, errors);
+  c.method('getPopup', forced, 4, [
+    0x15, 5, 0x99, u2(17), 0x2a, 0x2b, 0x2c, 0xb8, c.ref('contents', '(Ljava/awt/Component;)Ljava/awt/Component;', swing),
+    0x1d, 0x15, 4, 5, 0xb7, c.ref('getPopup', '(' + args + 'I' + result), 0xb0,
+    0x2a, 0x2b, 0x2c, 0x1d, 0x15, 4, 0xb7, c.ref('doppioSelectPopup', select), 0xb0
+  ], undefined, errors, false, [19]);
+}
+
+const chooser = 'javax/swing/colorchooser/', panel = 'L' + chooser + 'ColorPanel;';
+const spinner = 'L' + chooser + 'SlidingSpinner;', color = 'Ljava/awt/Color;';
+function colorControls(c: Desktop): void {
+  const alpha = c.ref('doppioAlpha', '()' + spinner);
+  c.method('doppioAlpha', '()' + spinner, 0x1000, [
+    0x2a, 0xb4, c.fieldRef('spinners', '[' + spinner), 0x2a, 0xb4, c.fieldRef('model', 'L' + chooser + 'ColorModel;'),
+    0xb6, c.ref('getCount', '()I', chooser + 'ColorModel'), 4, 0x64, 0x32, 0xb0]);
+  c.method('colorChanged', '()V', 0, [
+    0x2a, 0x2a, 3, 0xb7, c.ref('getColor', '(I)I'), 0x2a, 0xb6, alpha,
+    0xb8, c.ref('color', '(I' + spinner + ')' + color, chooser + 'DoppioColor'),
+    0xb5, c.fieldRef('color', color), 0x2a, 0x2a, 0xb4, c.fieldRef('color', color),
+    0xb8, c.ref('notifyChooser', '(' + panel + color + ')V', chooser + 'DoppioColor'), 0xb1
+  ], undefined, [], true);
+}
+function transparency(c: Desktop): void {
+  const controls = c.fieldRef('panel', panel);
+  const alpha: Code = [0x2a, 0xb4, controls, 0xb6, c.ref('doppioAlpha', '()' + spinner, chooser + 'ColorPanel')];
+  c.method('isColorTransparencySelectionEnabled', '()Z', 1, [
+    ...alpha, 0xb8, c.ref('visible', '(' + spinner + ')Z', chooser + 'DoppioColor'), 0xac]);
+  c.delegate('setColorTransparencySelectionEnabled', '(Z)V', 1, chooser + 'DoppioColor', {
+    extra: panel + spinner, after: [0x2a, 0xb4, controls, ...alpha]
+  });
+}
+
+function fileSystem(c: Desktop): void {
+  for (const pair of [['getChooserComboBoxFiles', 'fileChooserComboBoxFolders'],
+                     ['getChooserShortcutPanelFiles', 'fileChooserShortcutPanelFolders']]) {
+    c.method(pair[0], '()[Ljava/io/File;', pair[0].includes('Shortcut') ? 0x11 : 1, [
+      0x13, c.string(pair[1]), 0xb8, c.ref('get', '(Ljava/lang/String;)Ljava/lang/Object;', 'sun/awt/shell/ShellFolder'),
+      0xc0, c.cls('[Ljava/io/File;'), 0xb0]);
+  }
+  const shell = 'javax/swing/filechooser/DoppioShell';
+  c.delegate('getSystemIcon', '(Ljava/io/File;II)Ljavax/swing/Icon;', 1, shell);
+  c.delegate('getLinkLocation', '(Ljava/io/File;)Ljava/io/File;', 1, shell, {errors: ['java/io/FileNotFoundException']});
+  c.delegate('isLink', '(Ljava/io/File;)Z', 1, shell);
+}
+
 const overlays: {[name: string]: (c: Desktop) => void} = {
   'java/awt/geom/Path2D': c => c.method('trimToSize', '()V', 0x401, null),
   'java/awt/geom/Path2D$Float': path,
@@ -322,6 +378,53 @@ const overlays: {[name: string]: (c: Desktop) => void} = {
     // A manager, when present, can pool this file. Opening a user-supplied
     // face must also work before a platform manager has been selected.
     c.redirect('sun/font/FontManagerFactory', 'getInstance', '()Lsun/font/FontManager;', 'doppioCurrentManager');
+  },
+  'java/awt/dnd/DragSource': c => {
+    const context = 'java/awt/dnd/DragSourceContext';
+    c.method('createDragSourceContext', '(' + drag + ')L' + context + ';', 4, [
+      0xbb, c.cls(context), 0x59, ...dragArgs, 0xb7, c.ref('<init>', '(' + drag + ')V', context), 0xb0]);
+  },
+  'java/awt/dnd/DragSourceContext': c => {
+    c.method('<init>', '(' + drag + ')V', 1, [
+      0x2a, 0xb8, c.ref('getDefaultToolkit', '()Ljava/awt/Toolkit;', 'java/awt/Toolkit'),
+      0x2b, 0xb6, c.ref('createDragSourceContextPeer', '(' + trigger + ')' + peer, 'java/awt/Toolkit'),
+      ...dragArgs, 0xb7, c.ref('<init>', '(' + peer + drag + ')V'), 0xb1]);
+  },
+  'java/awt/dnd/DropTarget': c => {
+    const type = 'Ljava/awt/peer/ComponentPeer;';
+    c.method('addNotify', '()V', 1, [
+      0x2a, 0x2a, 0xb4, c.fieldRef('component', 'Ljava/awt/Component;'), 0xb6, c.ref('getPeer', '()' + type, 'java/awt/Component'),
+      0xb6, c.ref('addNotify', '(' + type + ')V'), 0xb1]);
+    c.method('removeNotify', '()V', 1, [
+      0x2a, 0x2a, 0xb4, c.fieldRef('componentPeer', type), 0xb6, c.ref('removeNotify', '(' + type + ')V'), 0xb1]);
+  },
+  'java/awt/Robot': c => c.delegate('createMultiResolutionScreenCapture',
+    '(Ljava/awt/Rectangle;)Ljava/awt/image/MultiResolutionImage;', 0x21, 'java/awt/DoppioCapture'),
+  'javax/swing/PopupFactory': popup,
+  'javax/swing/UIManager': c => {
+    const info = '[Ljavax/swing/UIManager$LookAndFeelInfo;';
+    c.delegate('createLookAndFeel', '(Ljava/lang/String;)Ljavax/swing/LookAndFeel;', 9, swing, {
+      extra: info, after: [0xb2, c.fieldRef('installedLAFs', info)], errors: ['javax/swing/UnsupportedLookAndFeelException']
+    });
+  },
+  'javax/swing/JColorChooser': c => c.delegate('showDialog', '(Ljava/awt/Component;Ljava/lang/String;' + color + 'Z)' + color,
+    9, swing, {errors: ['java/awt/HeadlessException']}),
+  'javax/swing/colorchooser/AbstractColorChooserPanel': c => {
+    c.field('TRANSPARENCY_ENABLED_PROPERTY', 'Ljava/lang/String;', 0x19, 'TransparencyEnabled');
+    // AbstractColorChooserPanel has no alpha control. Standard panels override both methods below.
+    c.method('isColorTransparencySelectionEnabled', '()Z', 1, [4, 0xac]);
+    c.method('setColorTransparencySelectionEnabled', '(Z)V', 1, [0xb1]);
+  },
+  'javax/swing/colorchooser/ColorChooserPanel': transparency,
+  'javax/swing/colorchooser/ColorPanel': colorControls,
+  'javax/swing/filechooser/FileSystemView': fileSystem,
+  'java/awt/GraphicsEnvironment': c => {
+    const getter = '()Ljava/awt/GraphicsEnvironment;', headless = 'java/awt/DoppioHeadless';
+    c.alias('createGE', getter, 'doppioDisplayEnvironment', 0x100a);
+    c.method('createGE', getter, 0x0a, [
+      0xb8, c.ref('isHeadless', '()Z'), 0x99, u2(11), 0xbb, c.cls(headless), 0x59,
+      0xb7, c.ref('<init>', '()V', headless), 0xb0, 0xb8, c.ref('doppioDisplayEnvironment', getter), 0xb0
+    ], undefined, [], false, [14]);
   },
   'java/awt/Toolkit': c => {
     const graphics = 'java/awt/GraphicsEnvironment';
