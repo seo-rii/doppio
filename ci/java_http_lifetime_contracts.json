@@ -1,0 +1,35 @@
+{
+  "HttpLifetime": {
+    "source": "be959509f2333500064bb6005af41bf57f284dfd78661f70bed9621ef70f1f8d",
+    "trees": {
+      "21": "f5f2490d4239ca0d918be80e12c2a13260e929890382b0941db52858cb83f691",
+      "25": "ca6363dee416922f4ee186a6a6f142dd3c22ad108104659a32b691b47e43594e"
+    },
+    "output": {
+      "21": [
+        "HEAD|clears-body|copy",
+        "address|reset|await|shutdown|close",
+        "closed|async-io|sync-io|now"
+      ],
+      "25": [
+        "HEAD|clears-body|copy",
+        "address|reset|await|shutdown|close",
+        "closed|async-io|sync-io|now"
+      ]
+    }
+  },
+  "HttpLimits": {
+    "source": "555346386312b48c8c479a6b4123126924405cbc9a492cad53f3bea2f65bb0da",
+    "trees": {
+      "25": "5d71517797824fde7dc6c39d7d98b68f49b5d6a2e9b505592739c5007e93497b"
+    },
+    "output": {
+      "25": [
+        "label|empty|null|negative",
+        "limit|per-response|remaining|exact|duplicate",
+        "limit|cancel|body exceeds capacity: 3",
+        "zero|empty"
+      ]
+    }
+  }
+}

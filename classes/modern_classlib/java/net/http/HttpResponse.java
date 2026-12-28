@@ -25,6 +25,7 @@ import java.util.stream.Stream;
 import javax.net.ssl.SSLSession;
 
 public interface HttpResponse<T> {
+  default Optional<String> connectionLabel() { return Optional.empty(); }
   public int statusCode();
   public HttpRequest request();
   public Optional<HttpResponse<T>> previousResponse();
@@ -136,6 +137,12 @@ public interface HttpResponse<T> {
   }
 
   public static class BodyHandlers {
+    public static <T> BodyHandler<T> limiting(BodyHandler<T> downstream, long capacity) {
+      Objects.requireNonNull(downstream, "downstreamHandler");
+      DoppioLimitedBody.check(capacity);
+      return info -> BodySubscribers.limiting(downstream.apply(info), capacity);
+    }
+
     public static BodyHandler<Void> fromSubscriber(Flow.Subscriber<? super List<ByteBuffer>> subscriber) {
       Objects.requireNonNull(subscriber);
       return new BodyHandler<Void>() {
@@ -333,6 +340,10 @@ public interface HttpResponse<T> {
   }
 
   public static class BodySubscribers {
+    public static <T> BodySubscriber<T> limiting(BodySubscriber<T> downstream, long capacity) {
+      return new DoppioLimitedBody<>(downstream, capacity);
+    }
+
     public static BodySubscriber<Void> fromSubscriber(Flow.Subscriber<? super List<ByteBuffer>> subscriber) {
       Objects.requireNonNull(subscriber);
       return new SubscriberAdapter<Void>(subscriber, null);
