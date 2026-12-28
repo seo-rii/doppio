@@ -8,7 +8,7 @@ interface Member {
   name: string;
   descriptor: string;
 }
-type PoolReader = (data: Buffer, names: {[index: number]: string}) => {count: number; offset: number};
+type PoolReader = (data: Buffer, names: {[index: number]: string}, refs?: number[], offsets?: number[]) => {count: number; offset: number};
 type Skip = (data: Buffer, offset: number) => number;
 type Code = (number | Buffer)[];
 
@@ -27,6 +27,7 @@ function bytes(code: Code): Buffer {
 }
 
 class Desktop {
+  private offsets: number[] = [];
   private names: {[index: number]: string} = {};
   private constants: Buffer[] = [];
   private next: number;
@@ -41,7 +42,7 @@ class Desktop {
   private end: number;
 
   constructor(public name: string, private data: Buffer, poolReader: PoolReader, skip: Skip) {
-    const pool = poolReader(data, this.names);
+    const pool = poolReader(data, this.names, undefined, this.offsets);
     this.next = pool.count;
     this.poolEnd = pool.offset;
     this.owner = data.readUInt16BE(pool.offset + 2);
@@ -81,6 +82,22 @@ class Desktop {
   ref(name: string, descriptor: string, owner = this.name, tag = 10): Buffer {
     const target = this.cls(owner), pair = this.cp(bytes([12, this.utf(name), this.utf(descriptor)]));
     return this.cp(bytes([tag, target, pair]));
+  }
+  /** Retarget only the specified symbolic method reference, without rewriting
+   * instruction offsets or sharing an edited buffer with another runtime. */
+  redirect(owner: string, name: string, descriptor: string, to: string): void {
+    const data = this.data;
+    for (const offset of this.offsets) {
+      if (offset === undefined || data[offset] !== 10) continue;
+      const host = this.offsets[data.readUInt16BE(offset + 1)], nt = this.offsets[data.readUInt16BE(offset + 3)];
+      if (this.names[data.readUInt16BE(host + 1)] !== owner ||
+          this.names[data.readUInt16BE(nt + 1)] !== name || this.names[data.readUInt16BE(nt + 3)] !== descriptor) continue;
+      const pair = this.cp(bytes([12, this.utf(to), this.utf(descriptor)]));
+      this.data = Buffer.from(data);
+      pair.copy(this.data, offset + 3);
+      return;
+    }
+    throw new Error('Missing SDK method reference ' + owner + '.' + name);
   }
   fieldRef(name: string, descriptor: string, owner = this.name): Buffer {
     return this.ref(name, descriptor, owner, 9);
@@ -279,6 +296,33 @@ const overlays: {[name: string]: (c: Desktop) => void} = {
   'java/awt/geom/CubicCurve2D$Double': inheritBounds,
   'java/awt/RenderingHints': resolutionHints,
   'java/awt/font/NumericShaper$Range': shapingRanges,
+  'java/awt/Font': c => {
+    const helper = 'java/awt/DoppioFonts';
+    c.delegate('textRequiresLayout', '([CII)Z', 9, helper);
+    for (const source of ['File', 'InputStream']) {
+      c.delegate('createFonts', '(Ljava/io/' + source + ';)[Ljava/awt/Font;', 9, helper,
+        {errors: ['java/awt/FontFormatException', 'java/io/IOException']});
+    }
+    // An explicitly created face already has its true physical handle. Avoid
+    // starting a native desktop font manager just to recover the same face.
+    const handle = c.fieldRef('font2DHandle', 'Lsun/font/Font2DHandle;');
+    const getter = '()Lsun/font/Font2D;';
+    c.alias('getFont2D', getter, 'doppioPlatformFont', 0x1002);
+    c.method('getFont2D', getter, 2, [
+      0x2a, 0xb4, c.fieldRef('createdFont', 'Z'), 0x99, u2(18), 0x2a, 0xb4, handle, 0xc6, u2(11),
+      0x2a, 0xb4, handle, 0xb4, c.fieldRef('font2D', 'Lsun/font/Font2D;', 'sun/font/Font2DHandle'), 0xb0,
+      0x2a, 0xb7, c.ref('doppioPlatformFont', getter), 0xb0
+    ], undefined, [], false, [22]);
+  },
+  'sun/font/FontManagerFactory': c => {
+    c.method('doppioCurrentManager', '()Lsun/font/FontManager;', 0x28,
+      [0xb2, c.fieldRef('instance', 'Lsun/font/FontManager;'), 0xb0]);
+  },
+  'sun/font/TrueTypeFont': c => {
+    // A manager, when present, can pool this file. Opening a user-supplied
+    // face must also work before a platform manager has been selected.
+    c.redirect('sun/font/FontManagerFactory', 'getInstance', '()Lsun/font/FontManager;', 'doppioCurrentManager');
+  },
   'java/awt/Toolkit': c => {
     const graphics = 'java/awt/GraphicsEnvironment';
     c.method('getMenuShortcutKeyMaskEx', '()I', 1, [
@@ -328,7 +372,7 @@ const overlays: {[name: string]: (c: Desktop) => void} = {
 };
 
 export function applyDesktopOverlays(type: string, data: Buffer, release: number, pool: PoolReader, skip: Skip): Buffer {
-  if (!type.startsWith('Ljava/awt/') && !type.startsWith('Ljavax/swing/')) return data;
+  if (!type.startsWith('Ljava/awt/') && !type.startsWith('Ljavax/swing/') && !type.startsWith('Lsun/font/')) return data;
   const name = type.slice(1, -1), transform = overlays[name];
   if (!transform || (name === 'javax/swing/plaf/basic/BasicSliderUI' && release > 21)) return data;
   const c = new Desktop(name, data, pool, skip);
