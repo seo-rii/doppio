@@ -1,3 +1,4 @@
+import {applyUtilityOverlays} from './UtilityOverlays';
 import {moduleGraph} from './ModuleGraph';
 import {unicodeSubset} from './UnicodeProperties';
 import {ClassData, ReferenceClassData, ArrayClassData, PrimitiveClassData, ClassFileVersionError} from './ClassData';
@@ -5999,6 +6000,7 @@ export function applyModernBootstrapOverlays(typeStr: string, data: Buffer, unic
   }
   if (typeStr === 'Ljava/io/Console;') data = addConsoleOverlays(data);
   data = addLibraryDelegates(data, typeStr);
+  data = applyUtilityOverlays(typeStr, data);
   // Keep this last so pre-existing String overlay CP operands do not change.
   if (typeStr === 'Ljava/lang/Integer;' || typeStr === 'Ljava/lang/Long;' ||
       typeStr === 'Ljava/lang/Float;' || typeStr === 'Ljava/lang/Double;' ||

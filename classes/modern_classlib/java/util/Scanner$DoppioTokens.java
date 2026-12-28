@@ -8,12 +8,18 @@ final class Scanner$DoppioTokens {
 
   public static Stream<String> stream(final Scanner scanner) {
     Iterator<String> iterator = new Iterator<String>() {
+      private final DoppioScanPosition cursor = new DoppioScanPosition();
+
       public boolean hasNext() {
+        cursor.verify(scanner);
         return scanner.hasNext();
       }
 
       public String next() {
-        return scanner.next();
+        cursor.verify(scanner);
+        String value = scanner.next();
+        cursor.remember(scanner);
+        return value;
       }
     };
     return StreamSupport.stream(
