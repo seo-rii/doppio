@@ -12,6 +12,39 @@ public class StreamFilters {
     private static final long serialVersionUID = 1;
   }
 
+  private static class Middle extends Parent {
+    private static final long serialVersionUID = 1;
+  }
+
+  private static final class Leaf extends Middle {
+    private static final long serialVersionUID = 1;
+  }
+
+  private static final class Omit extends ObjectInputStream {
+    private final Class<?>[] missing;
+
+    Omit(InputStream input, Class<?>... missing) throws IOException {
+      super(input);
+      this.missing = missing;
+    }
+
+    protected Class<?> resolveClass(ObjectStreamClass descriptor) throws IOException, ClassNotFoundException {
+      for (Class<?> type : missing) {
+        if (type.getName().equals(descriptor.getName())) throw new ClassNotFoundException(type.getName());
+      }
+      return super.resolveClass(descriptor);
+    }
+  }
+
+  static String localTrace(Object item, Class<?>... missing) throws Exception {
+    List<String> trace = new ArrayList<>();
+    try (ObjectInputStream in = new Omit(bytes(item), missing)) {
+      in.setObjectInputFilter(info -> { trace.add(event(info)); return UNDECIDED; });
+      check(in.readObject().getClass() == item.getClass());
+    }
+    return String.join(",", trace);
+  }
+
   private static final class Packet extends Parent {
     private static final long serialVersionUID = 1;
     private final int[] data = {7, 8, 9};
@@ -124,8 +157,11 @@ public class StreamFilters {
     callbacks = 0;
     reject(new ObjectInputStream(bytes(packet)), deny);
     reject(new ObjectInputStream(bytes(packet)), i -> i.serialClass() == Parent.class ? REJECTED : ALLOWED);
+    reject(new Omit(bytes(packet), Parent.class), i -> i.serialClass() == Parent.class ? REJECTED : ALLOWED);
     check(callbacks == 0);
-    System.out.println("class|superclass|before-user-code");
+    System.out.println("class|superclass|before-user-code|" + localTrace(new Middle(), Parent.class)
+        + "|" + localTrace(new Leaf(), Middle.class)
+        + "|" + localTrace(new Leaf(), Middle.class, Parent.class));
 
     for (String constraint : Arrays.asList("maxarray=2", "maxdepth=1", "maxrefs=1", "maxbytes=10"))
       reject(new ObjectInputStream(bytes(packet)), ObjectInputFilter.Config.createFilter(constraint));

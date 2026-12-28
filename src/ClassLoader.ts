@@ -5722,6 +5722,29 @@ function addStreamFilters(data: Buffer, type: string): Buffer {
   patch('readProxyDesc' + desc, 190, [0xb7, 0, 121], parent);
   patch('readNonProxyDesc' + desc, 163, [0xb7, 0, 121], parent);
 
+  // Once initNonProxy has linked the descriptor, find its first resolved
+  // stream ancestor before finishing the handle. The --release 9 compiler
+  // omits package-private ObjectStreamClass.getSuperDesc from its API view.
+  const osc = cls('java/io/ObjectStreamClass');
+  const superDesc = op(0xb6, member(10, osc, 'getSuperDesc', '()' + descriptor));
+  const forClass = op(0xb6, member(10, osc, 'forClass', '()Ljava/lang/Class;'));
+  // Keep the resolved class in local 3. Skip the walk for unresolved
+  // descriptors and unfiltered streams. Advance local 1 until we reach
+  // either a resolved ancestor or the end of the incoming chain.
+  const inspect = pack(get, 0x2d, 0x2b, depth,
+    invoke('localParents', '(Ljava/lang/Class;' + descriptor + 'I)V'));
+  const walk = pack(0x2b, superDesc, 0x4c, 0x2b, 0xc6, u2(10), 0x2b, forClass, 0xc6, u2(0xfff3));
+  const skip = walk.length + inspect.length + 3;
+  const setup = pack(0x2b, forClass, 0x4e, 0x2d, 0xc6, u2(skip + 10),
+    get, invoke('get', '()' + filter), 0xc6, u2(skip));
+  const frames = pack(u2(3), 252, u2(setup.length), stackMapObject(cls('java/lang/Class')),
+    walk.length - 1, inspect.length - 1);
+  const finish = method('doppioFinishDescriptor', '(' + descriptor + 'I)V', 4, 4,
+    pack(setup, walk, inspect, 0x2a, op(0xb4, 7), 0x1c, op(0xb6, 155), 0xb1), 2,
+    pack(u2(0), u2(1), u2(utf('StackMapTable')), u4(frames.length), frames));
+  patch('readNonProxyDesc' + desc, 169, [0x2a, 0xb4, 0, 7, 0x1d, 0xb6, 0, 155],
+    pack(0x2a, 0x2c, 0x1d, finish));
+
   const array = method('doppioArrayLength', '(' + descriptor + ')I', 4, 2,
     pack(get, 0x2b, 0x2a, op(0xb4, 6), op(0xb6, 87), depth, invoke('array', '(' + descriptor + 'II)I'), 0xac));
   patch('readArray' + handle, 26, [0x2a, 0xb4, 0, 6, 0xb6, 0, 87], pack(0x2a, 0x2c, array));

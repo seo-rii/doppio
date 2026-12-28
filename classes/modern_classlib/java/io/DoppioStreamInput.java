@@ -117,6 +117,19 @@ final class DoppioStreamInput extends FilterInputStream {
     return type;
   }
 
+  // The incoming superclass chain may skip local serializable classes.
+  // Account for those at the descriptor's parent depth, without another
+  // read or reference increment. The nearest resolved ancestor was checked
+  // when its own descriptor was read.
+  void localParents(Class<?> type, ObjectStreamClass resolved, int depth)
+      throws InvalidClassException {
+    Class<?> stop = resolved == null ? null : resolved.forClass();
+    for (Class<?> parent = type.getSuperclass(); parent != null && parent != stop
+        && Serializable.class.isAssignableFrom(parent); parent = parent.getSuperclass()) {
+      check(parent, -1, depth + 1);
+    }
+  }
+
   Class<?> proxy(ObjectInputStream stream, String[] names, int depth)
       throws IOException, ClassNotFoundException {
     Class<?> type;
