@@ -1,0 +1,23 @@
+{
+  "ReflectedFlags": {
+    "source": "0b7247e6220d31d7e54009a762625d0fdb53d4d908a5565a37be772c76f78dd1",
+    "trees": {
+      "21": "3e42e5429e07abde35d8e4505006143c43e7638db916488a9b6b05d467fbbe37",
+      "25": "3827f10906269c6bcc591f0f412aba515934e6b18ef392b421342eb80064fc0e"
+    },
+    "output": {
+      "21": [
+        "class|inner|primitive|array|local|anonymous",
+        "volatile|transient|varargs|synchronized|bridge|synthetic",
+        "parameter=[FINAL, SYNTHETIC]",
+        "member-default|generic|immutable"
+      ],
+      "25": [
+        "class|inner|primitive|array|local|anonymous",
+        "volatile|transient|varargs|synchronized|bridge|synthetic",
+        "parameter=[FINAL, SYNTHETIC]",
+        "member-default|generic|immutable"
+      ]
+    }
+  }
+}

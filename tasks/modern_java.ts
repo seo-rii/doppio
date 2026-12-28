@@ -5150,6 +5150,8 @@ function modernJava(grunt: IGrunt) {
       'java/lang/reflect/Constructor.class',
       'java/lang/reflect/Executable.class',
       'java/lang/reflect/Field.class',
+      'java/lang/reflect/Member.class',
+      'java/lang/reflect/Parameter.class',
       'java/nio/Buffer.class',
       'java/nio/ByteBuffer.class',
       'java/nio/CharBuffer.class',

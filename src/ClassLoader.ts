@@ -4338,6 +4338,12 @@ function isTextUI(typeStr: string): boolean {
 /** Expose ordinary Java declarations for lookup, reflection, the interpreter
  * and compiled traces. Only bootstrap definitions receive these additions.
  * The retained guest methods keep their original constant-pool indices. */
+function hasAccessFlags(type: string): boolean {
+  return type === 'Ljava/lang/Class;' || type === 'Ljava/lang/reflect/Member;' ||
+    type === 'Ljava/lang/reflect/Executable;' || type === 'Ljava/lang/reflect/Field;' ||
+    type === 'Ljava/lang/reflect/Parameter;';
+}
+
 function addLibraryOverlays(data: Buffer, typeStr: string): Buffer {
   const names: {[index: number]: string} = {}, pool = constantPoolEnd(data, names);
   const constants: Buffer[] = [], methods: Buffer[] = [];
@@ -4356,7 +4362,8 @@ function addLibraryOverlays(data: Buffer, typeStr: string): Buffer {
   const table = methodsInfo(data, pool.offset), codeName = utf8('Code');
   const owner = data.readUInt16BE(pool.offset + 2), thread = typeStr === 'Ljava/lang/Thread;';
   const jdbc = hasJdbcDefaults(typeStr);
-  const helper = cls(typeStr === 'Ljavax/swing/plaf/multi/MultiTextUI;' ? 'javax/swing/plaf/multi/DoppioMultiText' :
+  const helper = cls(hasAccessFlags(typeStr) ? 'jdk/internal/doppio/DoppioFlags' :
+    typeStr === 'Ljavax/swing/plaf/multi/MultiTextUI;' ? 'javax/swing/plaf/multi/DoppioMultiText' :
     isTextUI(typeStr) ? 'javax/swing/plaf/basic/DoppioText' :
     typeStr === 'Ljava/awt/Component;' ? 'java/awt/DoppioComponent' :
     hasXmlDefaults(typeStr) ? 'jdk/internal/doppio/xml/XmlSupport' : jdbc ? 'java/sql/DoppioJdbc' : thread ? 'java/lang/Thread$DoppioBuilders' :
@@ -4390,7 +4397,9 @@ function addLibraryOverlays(data: Buffer, typeStr: string): Buffer {
     declare(0x1041, 'reversed', '()Ljava/util/' + result + ';', 1, Buffer.concat([
       Buffer.from([0x2a, 0xb6]), u2(ref(owner, 'reversed', '()Ljava/util/' + target + ';')), Buffer.from([0xb0])]));
   }
-  if (typeStr === 'Ljavax/swing/JComponent;') {
+  if (hasAccessFlags(typeStr)) {
+    delegate('accessFlags', '', 'Ljava/util/Set;', [0x2a], false, '()Ljava/util/Set<Ljava/lang/reflect/AccessFlag;>;');
+  } else if (typeStr === 'Ljavax/swing/JComponent;') {
     const result = 'Ljavax/swing/plaf/ComponentUI;';
     const pair = add(Buffer.concat([Buffer.from([12]), u2(utf8('ui')), u2(utf8(result))]));
     const field = add(Buffer.concat([Buffer.from([9]), u2(owner), u2(pair)]));
@@ -5613,6 +5622,7 @@ export function applyModernBootstrapOverlays(typeStr: string, data: Buffer, unic
   if (typeStr === 'Ljava/text/NumberFormat;' || typeStr === 'Ljava/text/NumberFormat$Style;') {
     data = addNestedTypeMetadata(data, 'java/text/NumberFormat', 'Style', 0x4019);
   }
+  if (hasAccessFlags(typeStr)) data = addLibraryOverlays(data, typeStr);
   return data;
 }
 

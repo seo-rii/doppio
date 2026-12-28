@@ -27,8 +27,8 @@ fi
 
 entries_output="$(jar tf "$artifact")"
 mapfile -t entries <<<"$entries_output"
-if [ "${#entries[@]}" -ne 138 ]; then
-  echo "Expected 138 compiler bootstrap classes, found ${#entries[@]}." >&2
+if [ "${#entries[@]}" -ne 140 ]; then
+  echo "Expected 140 compiler bootstrap classes, found ${#entries[@]}." >&2
   exit 1
 fi
 for entry in "${entries[@]}"; do
@@ -38,6 +38,8 @@ for entry in "${entries[@]}"; do
   fi
 done
 for required_entry in \
+    java/lang/reflect/Member.class \
+    java/lang/reflect/Parameter.class \
     java/io/Console.class \
     java/io/InvalidClassException.class \
     java/io/InvalidObjectException.class \

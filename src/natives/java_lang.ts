@@ -415,6 +415,13 @@ export default function (): any {
         // ACC_SUPER controls bytecode invocation, not the Java modifiers of a class.
         return javaThis.$cls.accessFlags.getRawByte() & ~0x0020;
       }
+      if (javaThis.$cls instanceof ArrayClassData) {
+        // An array mirrors the public/protected/private bits of its leaf.
+        let leaf = javaThis.$cls.getComponentClass();
+        while (leaf instanceof ArrayClassData) leaf = leaf.getComponentClass();
+        const nested = leaf instanceof ReferenceClassData ? innerClassAccessFlags(leaf) : null;
+        return 0x410 | ((nested === null ? leaf.accessFlags.getRawByte() : nested) & 7);
+      }
       return javaThis.$cls.accessFlags.getRawByte();
     }
 
@@ -767,6 +774,16 @@ export default function (): any {
       return false;
     }
 
+  }
+
+  class jdk_internal_doppio_DoppioFlags {
+    public static 'rawFlags(Ljava/lang/Class;)I'(thread: JVMThread, type: JVMTypes.java_lang_Class): number {
+      return type.$cls.accessFlags.getRawByte();
+    }
+
+    public static 'major(Ljava/lang/Class;)I'(thread: JVMThread, type: JVMTypes.java_lang_Class): number {
+      return type.$cls instanceof ReferenceClassData ? type.$cls.majorVersion : 0;
+    }
   }
 
   class java_lang_DoppioClass {
@@ -3529,6 +3546,7 @@ export default function (): any {
     'java/util/DoppioLayerServices': providerMethods,
     'java/lang/ClassLoader$NativeLibrary': java_lang_ClassLoader$NativeLibrary,
     'java/lang/ClassLoader': java_lang_ClassLoader,
+    'jdk/internal/doppio/DoppioFlags': jdk_internal_doppio_DoppioFlags,
     'java/lang/DoppioClass': java_lang_DoppioClass,
     'java/lang/DoppioClassLoader': java_lang_DoppioClassLoader,
     'java/lang/DoppioSystem': java_lang_DoppioSystem,

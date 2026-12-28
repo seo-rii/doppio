@@ -60,15 +60,15 @@ before(async () => {
   ({decodeCoreCode} = await import('./java_core_bytecode.mjs'));
   const {applyModernBootstrapOverlays} = require(path.join(runtime, 'src/ClassLoader'));
   const entries = execFileSync('unzip', ['-Z1', artifact], {encoding: 'utf8', timeout: 10000}).trim().split('\n');
-  assert.equal(entries.length, 138, 'Exact complete compiler-facing class-only inventory');
+  assert.equal(entries.length, 140, 'Exact complete compiler-facing class-only inventory');
   assert.ok(entries.every(entry => /^[A-Za-z0-9_$/]+\.class$/.test(entry)));
-  assert.equal(new Set(entries).size, 138, 'No duplicate compiler-facing entries');
+  assert.equal(new Set(entries).size, 140, 'No duplicate compiler-facing entries');
   for (const item of ['java/awt/Component$1', 'java/awt/Component', 'javax/swing/Action',
     'javax/swing/JComponent', 'javax/swing/plaf/TextUI', 'javax/swing/plaf/basic/BasicTextUI',
     'javax/swing/plaf/multi/MultiTextUI', 'javax/swing/text/JTextComponent',
     'java/lang/Runtime$Version', 'java/lang/Thread$Builder', 'java/text/NumberFormat$Style',
     'java/lang/System$Logger', 'java/lang/System$Logger$Level', 'java/lang/System$LoggerFinder',
-    'java/io/Console', 'java/io/InvalidClassException', 'java/io/InvalidObjectException', 'java/io/ObjectInputStream', 'java/io/ObjectStreamConstants', 'java/io/ObjectStreamException', 'java/lang/Boolean', 'java/lang/Enum', 'java/lang/Enum$EnumDesc', 'java/lang/Byte', 'java/lang/Short', 'java/lang/Character$UnicodeBlock', 'java/lang/Character$UnicodeScript',
+    'java/lang/reflect/Member', 'java/lang/reflect/Parameter', 'java/io/Console', 'java/io/InvalidClassException', 'java/io/InvalidObjectException', 'java/io/ObjectInputStream', 'java/io/ObjectStreamConstants', 'java/io/ObjectStreamException', 'java/lang/Boolean', 'java/lang/Enum', 'java/lang/Enum$EnumDesc', 'java/lang/Byte', 'java/lang/Short', 'java/lang/Character$UnicodeBlock', 'java/lang/Character$UnicodeScript',
     'java/util/Collections', 'java/util/ServiceLoader', 'java/util/ServiceLoader$Provider', 'java/util/regex/Matcher', 'java/util/Locale', 'java/util/Locale$IsoCountryCode', 'sun/util/locale/BaseLocale',
     'java/util/LinkedList', 'java/util/LinkedHashMap', 'java/util/LinkedHashSet',
     'java/lang/Thread', 'java/util/concurrent/ExecutorService', 'java/util/concurrent/Executors'])

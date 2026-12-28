@@ -502,7 +502,7 @@ test('the concrete TimeUnit delegates cover every unit, primitive conversion and
 
 test('E1 and ServiceLoader add 19 delegates while preserving the 152 D4 and earlier overlay bodies', () => {
   assert.equal(inventory.selected.length, 74);
-  assert.equal(inventory.generated.length, 576);
+  assert.equal(inventory.generated.length, 579);
   assert.equal(inventory.unchanged, 2651);
   assert.equal(inventory.generated.filter(entry => isNominalConstantDelegate(entry.className, entry.member.name)).length, 3);
   assert.equal(nominalDescriptorAliases.length, 1, 'Only the held-type descriptor native redirects a stock MethodType method');
@@ -512,8 +512,13 @@ test('E1 and ServiceLoader add 19 delegates while preserving the 152 D4 and earl
   const identity = inventory.generated.map(({className, member, bytes}) =>
     [className, member.name, member.descriptor, member.flags, member.code.maxStack, member.code.maxLocals,
       bytes.toString('hex')]);
+  const flags = identity.filter(([,name]) => name === 'accessFlags');
+  assert.deepEqual(flags.map(([owner]) => owner).sort(), [
+    'java/lang/Class', 'java/lang/reflect/Executable', 'java/lang/reflect/Field'
+  ]);
+  assert.ok(flags.every(([, , desc, access]) => desc === '()Ljava/util/Set;' && access === 1));
   const beforeCore = identity.filter(([owner,name,descriptor]) =>
-    !unitMethod(owner,name,descriptor) &&
+    name !== 'accessFlags' && !unitMethod(owner,name,descriptor) &&
     !(owner === 'java/time/Duration' && name === 'truncatedTo' && descriptor === '(Ljava/time/temporal/TemporalUnit;)Ljava/time/Duration;') &&
     owner !== 'java/io/Console' && !valueDescriptor(owner,name) && !regexMethod(owner,name) && !numericMethod(owner,name,descriptor) && !coreLibraryMethod(owner,name,descriptor));
   assert.equal(beforeCore.length, 483);
@@ -933,12 +938,12 @@ test('every generated overlay body passes pure decoding and type checking withou
   const {failures, obligations} = verifyAll(inventory.generated);
   assert.deepEqual(failures, []);
   assert.ok(obligations > 0, 'symbolic obligations are retained, not bypassed or claimed discharged');
-  t.diagnostic('576 generated methods checked; ' + obligations + ' metadata obligations remain for linking');
+  t.diagnostic('579 generated methods checked; ' + obligations + ' metadata obligations remain for linking');
 });
 
 test('all original and generated Code methods in transformed bootstrap classes pass pure verification', t => {
-  assert.equal(inventory.all.length, 3227);
+  assert.equal(inventory.all.length, 3230);
   const {failures, obligations} = verifyAll(inventory.all);
   assert.deepEqual(failures, []);
-  t.diagnostic('3227 methods checked; ' + obligations + ' metadata obligations remain for linking');
+  t.diagnostic('3230 methods checked; ' + obligations + ' metadata obligations remain for linking');
 });
