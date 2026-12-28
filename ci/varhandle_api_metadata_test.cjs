@@ -21,11 +21,9 @@ const text = 'Ljava/lang/String;';
 const field = 'Ljava/lang/reflect/Field;';
 const erased = '([Ljava/lang/Object;)';
 
-// Independent public declaration inventory, not imported runtime mode tables.
-// These units inspect compiled shared-library bytes, not genuine javac 21/25
-// driver execution. Fences, nominal descriptors and complete API conformance
-// remain outside the selected C3 surface. The three C6 readonly description
-// hooks are an explicit private metadata addition, not a larger C3 claim.
+// Independent inventory of the compiled declarations. The fence checks below
+// cover guest monitor dispatch. They cannot establish host memory ordering.
+const fenceNames = ['fullFence', 'acquireFence', 'releaseFence', 'loadLoadFence', 'storeStoreFence'];
 const accessModes = [
   ['GET', 'get', 'Ljava/lang/Object;'],
   ['SET', 'set', 'V'],
@@ -172,6 +170,7 @@ test('compiled VarHandle and immutable behavior-view classes retain their select
   assert.equal(className(variableClass.layout, variableClass.bytes.readUInt16BE(variableClass.layout.interfacesOffset)),
     'java/lang/constant/Constable');
   assert.deepEqual(variableClass.layout.fields.entries.map(entry => [entry.name, entry.descriptor, entry.flags]), [
+    ['FENCE', 'Ljava/lang/Object;', 0x001a],
     ['valueType', cls, 0x0010], ['coordinates', 'Ljava/util/List;', 0x0010],
     ['readOnly', 'Z', 0x0010], ['exactBehavior', 'Z', 0x0010]
   ]);
@@ -199,6 +198,7 @@ test('all31 compiled access-mode placeholders are exactly public-final-native-va
 test('compiled query methods preserve non-final metadata and the exact selected public surface', () => {
   const unit = compiled.get('VarHandle');
   assert.deepEqual(publicMethods(unit), expectedPublicMethods([
+    ...fenceNames.map(name => [name, '()V', 0x0009]),
     ...accessModes.map(([, name, result]) => [name, erased + result, 0x0191]), ...queryMethods
   ]));
   for (const [name, descriptor, flags] of queryMethods) {
@@ -210,6 +210,24 @@ test('compiled query methods preserve non-final metadata and the exact selected 
   assert.equal(signature(unit, method(unit, 'varType', '()' + cls)), '()Ljava/lang/Class<*>;');
   assert.equal(signature(unit, method(unit, 'coordinateTypes', '()Ljava/util/List;')),
     '()Ljava/util/List<Ljava/lang/Class<*>;>;');
+});
+
+test('directional fences use the same full fence and release its guest monitor on both paths', () => {
+  const unit = compiled.get('VarHandle');
+  const body = code(unit, method(unit, 'fullFence', '()V'));
+  const monitor = body.find(ins => ins.name === 'getstatic');
+  assert.equal(monitor.cp.owner, 'java.lang.invoke.VarHandle');
+  assert.equal(monitor.cp.name, 'FENCE');
+  assert.equal(monitor.cp.descriptor, 'Ljava/lang/Object;');
+  assert.deepEqual(body.filter(ins => ['monitorenter', 'monitorexit', 'athrow'].includes(ins.name))
+    .map(ins => ins.name), ['monitorenter', 'monitorexit', 'monitorexit', 'athrow']);
+  for (const name of fenceNames.slice(1)) {
+    const instructions = code(unit, method(unit, name, '()V'));
+    assert.deepEqual(instructions.map(ins => ins.name), ['invokestatic', 'return'], name);
+    assert.equal(instructions[0].cp.owner, 'java.lang.invoke.VarHandle');
+    assert.equal(instructions[0].cp.name, 'fullFence');
+    assert.equal(instructions[0].cp.descriptor, '()V');
+  }
 });
 
 test('compiled exact/invoke views retain public signatures and the same stored capability bridge', () => {

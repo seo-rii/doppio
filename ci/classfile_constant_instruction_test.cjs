@@ -128,8 +128,8 @@ test('reader returns the same real typed constants rather than untyped private c
   }
 });
 
-test('the Class-File API and sealed print attributes use separate Java 17 module patches', () => {
-  const [extract, shims, facade, print] = receipt.operations;
+test('the Class-File API and desktop classes use separate Java 17 module patches', () => {
+  const [extract, shims, facade, desktop] = receipt.operations;
   assert.deepEqual(receipt.operations.map(op => op.command), ['jar', 'javac', 'javac', 'javac']);
   assert.deepEqual(shims.arguments.slice(0, 5), ['-J-Dfile.encoding=UTF8', '--release', '9', '-implicit:none', '--patch-module']);
   assert.deepEqual(facade.arguments.slice(0, 8), ['-J-Dfile.encoding=UTF8', '--release', '17', '-implicit:none',
@@ -137,12 +137,16 @@ test('the Class-File API and sealed print attributes use separate Java 17 module
   assert.equal(shims.arguments[5], 'java.base=' + classlib + path.delimiter + extract.cwd);
   const api = file => ['java/lang/classfile/', 'jdk/internal/doppio/classfile/'].some(prefix =>
     path.relative(classlib, file).split(path.sep).join('/').startsWith(prefix));
-  const printSources = ['javax/print/attribute/standard/OutputBin.java', 'sun/print/CustomOutputBin.java']
-    .map(name => path.join(classlib, name));
-  assert.deepEqual(print.arguments, ['-J-Dfile.encoding=UTF8', '--release', '17', '-implicit:none',
-    '--patch-module', 'java.desktop=' + classlib, '-d', output, ...receipt.inputs.filter(file => printSources.includes(file))]);
-  assert.equal(print.arguments.length, 8 + printSources.length);
-  assert.deepEqual(shims.arguments.slice(8), receipt.inputs.filter(file => !api(file) && !printSources.includes(file)));
+  const desktopSources = [
+    'javax/print/attribute/standard/OutputBin.java',
+    'javax/swing/plaf/basic/DoppioText.java',
+    'javax/swing/plaf/multi/DoppioMultiText.java',
+    'sun/print/CustomOutputBin.java'
+  ].map(name => path.join(classlib, name));
+  assert.deepEqual(desktop.arguments, ['-J-Dfile.encoding=UTF8', '--release', '17', '-implicit:none',
+    '--patch-module', 'java.desktop=' + classlib, '-d', output, ...receipt.inputs.filter(file => desktopSources.includes(file))]);
+  assert.equal(desktop.arguments.length, 8 + desktopSources.length);
+  assert.deepEqual(shims.arguments.slice(8), receipt.inputs.filter(file => !api(file) && !desktopSources.includes(file)));
   assert.deepEqual(facade.arguments.slice(8), receipt.inputs.filter(api));
   assert.equal(receipt.inputs.length, receipt.sourceHashes.length);
 });
