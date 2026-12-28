@@ -366,13 +366,40 @@ function colorControls(c: Desktop): void {
   ], undefined, [], true);
 }
 function transparency(c: Desktop): void {
-  const controls = c.fieldRef('panel', panel);
-  const alpha: Code = [0x2a, 0xb4, controls, 0xb6, c.ref('doppioAlpha', '()' + spinner, chooser + 'ColorPanel')];
-  c.method('isColorTransparencySelectionEnabled', '()Z', 1, [
-    ...alpha, 0xb8, c.ref('visible', '(' + spinner + ')Z', chooser + 'DoppioColor'), 0xac]);
-  c.delegate('setColorTransparencySelectionEnabled', '(Z)V', 1, chooser + 'DoppioColor', {
-    extra: panel + spinner, after: [0x2a, 0xb4, controls, ...alpha]
-  });
+  // Uninstalled panels expose their models without needing font metrics.
+  // Attach their real controls at buildChooser in a headless environment.
+  const helper = chooser + 'DoppioColor', model = 'L' + chooser + 'ColorModel;', init = '(' + model + ')V';
+  c.field('doppioColor', 'L' + helper + ';', 0x1012);
+  const state = c.fieldRef('doppioColor', 'L' + helper + ';'), settings: Code = [0x2a, 0xb4, state];
+  const prepare = c.ref('doppioPrepare', '()V');
+  const assign: Code = [];
+  for (const [name, type] of [['panel', panel], ['slider', 'L' + chooser + 'DiagramComponent;'],
+      ['diagram', 'L' + chooser + 'DiagramComponent;'], ['text', 'Ljavax/swing/JFormattedTextField;'],
+      ['label', 'Ljavax/swing/JLabel;']]) {
+    c.flags(name, 2);
+    assign.push(0x2a, ...settings, 0xb4, c.fieldRef(name, type, helper), 0xb5, c.fieldRef(name, type));
+  }
+  c.method('doppioPrepare', '()V', 0x1002, [
+    ...settings, 0x2a, 0xb4, c.fieldRef('model', model), 0xb6, c.ref('prepare', init, helper),
+    ...assign, ...settings, 0x2a, 0xb4, c.fieldRef('panel', panel), 0xb6,
+    c.ref('doppioAlpha', '()' + spinner, chooser + 'ColorPanel'), 0xb6, c.ref('attach', '(' + spinner + ')V', helper), 0xb1
+  ]);
+  c.method('doppioPrepareDisplay', '()V', 0x1002, [
+    0xb8, c.ref('isHeadless', '()Z', 'java/awt/GraphicsEnvironment'), 0x9a, u2(7), 0x2a, 0xb7, prepare, 0xb1
+  ], undefined, [], false, [10]);
+  c.method('<init>', init, 0, [
+    0x2a, 0xb7, c.ref('<init>', '()V', chooser + 'AbstractColorChooserPanel'),
+    0x2a, 0x2b, 0xb5, c.fieldRef('model', model),
+    0x2a, 0xbb, c.cls(helper), 0x59, 0xb7, c.ref('<init>', '()V', helper), 0xb5, state,
+    0x2a, 0xb7, c.ref('doppioPrepareDisplay', '()V'), 0xb1
+  ], undefined, [], true);
+  c.alias('buildChooser', '()V', 'doppioBuild', 0x1002);
+  c.method('buildChooser', '()V', 4, [
+    0x2a, 0xb7, prepare, 0x2a, 0xb7, c.ref('doppioBuild', '()V'), ...settings, 0xb6, c.ref('update', '()V', helper), 0xb1
+  ]);
+  const options = {extra: 'L' + helper + ';', after: settings};
+  c.delegate('isColorTransparencySelectionEnabled', '()Z', 1, helper, options);
+  c.delegate('setColorTransparencySelectionEnabled', '(Z)V', 1, helper, options);
 }
 
 function fileSystem(c: Desktop): void {

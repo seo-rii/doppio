@@ -6,6 +6,7 @@ import java.io.File;
 import java.lang.reflect.Modifier;
 import javax.swing.*;
 import javax.swing.colorchooser.AbstractColorChooserPanel;
+import javax.swing.colorchooser.ColorChooserComponentFactory;
 import javax.swing.filechooser.FileSystemView;
 
 public class DesktopWindows {
@@ -68,6 +69,29 @@ public class DesktopWindows {
     Palette palette = new Palette();
     palette.setColorTransparencySelectionEnabled(false);
     check(palette.isColorTransparencySelectionEnabled());
+    AbstractColorChooserPanel[] defaults = ColorChooserComponentFactory.getDefaultChooserPanels();
+    check(defaults.length == 5);
+    int adjustable = 0;
+    for (AbstractColorChooserPanel panel : defaults) {
+      check(panel.getDisplayName() != null && panel.getComponentCount() == 0);
+      check(panel.isColorTransparencySelectionEnabled());
+      int[] count = {0};
+      panel.addPropertyChangeListener(AbstractColorChooserPanel.TRANSPARENCY_ENABLED_PROPERTY, e -> {
+        count[0]++;
+        check(e.getSource() == panel && !e.getNewValue().equals(e.getOldValue()));
+        check((Boolean)e.getNewValue() == panel.isColorTransparencySelectionEnabled());
+      });
+      panel.setColorTransparencySelectionEnabled(false);
+      panel.setColorTransparencySelectionEnabled(false);
+      if (!panel.isColorTransparencySelectionEnabled()) {
+        adjustable++;
+        check(count[0] == 1);
+      } else check(count[0] == 0);
+      panel.setColorTransparencySelectionEnabled(true);
+      check(panel.isColorTransparencySelectionEnabled());
+      check(count[0] == 0 || count[0] == 2);
+    }
+    check(adjustable == 4);
     try { JColorChooser.showDialog(null, "title", null, false); throw new AssertionError(); }
     catch (HeadlessException expected) {}
     System.out.println("controls|laf|palette|dialog");
