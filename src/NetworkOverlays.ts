@@ -240,6 +240,71 @@ function fileApi(p: Overlay): void {
   }
 }
 
+function networkApi(p: Overlay): void {
+  const helper = 'java/net/DoppioNetwork', url = 'Ljava/net/URL;', auth = 'Ljava/net/Authenticator;';
+  const inet = 'Ljava/net/InetAddress;', nic = 'Ljava/net/NetworkInterface;';
+  switch (p.owner) {
+    case 'java/net/Authenticator': {
+      const result = 'Ljava/net/PasswordAuthentication;';
+      const fields = ['Host', 'Site', 'Port', 'Protocol', 'Prompt', 'Scheme', 'URL', 'AuthType'];
+      const types = [stringType, inet, 'I', stringType, stringType, stringType, url, 'Ljava/net/Authenticator$RequestorType;'];
+      const input = types.join('') + ')' + result;
+      p.method(9, 'getDefault', '()' + auth, 1, 0, pack(p.op(0xb2, p.owner, 'theAuthenticator', auth), 0xb0));
+      p.delegate(9, 'requestPasswordAuthentication', '(' + auth + input, helper);
+      const assign = fields.map((name, i) => pack(0x2a, types[i] === 'I' ? 0x15 : 0x19, i + 1,
+        p.op(0xb5, p.owner, 'requesting' + name, types[i])));
+      // Use the instance lock so it is held across the virtual callback, including exceptional returns.
+      p.method(0x21, 'requestPasswordAuthenticationInstance', '(' + input, 2, 9,
+        pack(0x2a, p.op(0xb7, p.owner, 'reset', '()V'), ...assign, 0x2a,
+          p.op(0xb6, p.owner, 'getPasswordAuthentication', '()' + result), 0xb0));
+      break;
+    }
+    case 'java/net/NetworkInterface': {
+      // Doppio's host creates a leaf interface via this SDK constructor.
+      p.append('<init>(' + stringType + 'I[' + inet + ')V', 2, pack(0x2a, 0x03, 0xbd, word(p.cls(p.owner)),
+        p.op(0xb5, p.owner, 'childs', '[' + nic)));
+      const stream = '()Ljava/util/stream/Stream';
+      for (const name of ['networkInterfaces', 'subInterfaces', 'inetAddresses']) {
+        const all = name === 'networkInterfaces';
+        p.delegate(all ? 9 : 1, name, stream + ';', helper, all ? ['java/net/SocketException'] : [],
+          stream + '<' + (name === 'inetAddresses' ? inet : nic) + '>;');
+      }
+      break;
+    }
+    case 'java/net/ProxySelector':
+      p.delegate(9, 'of', '(Ljava/net/InetSocketAddress;)Ljava/net/ProxySelector;', helper);
+      break;
+    case 'java/net/URL':
+      p.delegate(9, 'of', '(Ljava/net/URI;Ljava/net/URLStreamHandler;)' + url, helper, ['java/net/MalformedURLException']);
+      break;
+    case 'java/net/URLConnection': {
+      const fallback = p.op(0xb2, p.owner, 'defaultUseCaches', 'Z');
+      p.delegate(9, 'setDefaultUseCaches', '(' + stringType + 'Z)V', helper);
+      p.method(9, 'getDefaultUseCaches', '(' + stringType + ')Z', 2, 1,
+        pack(0x2a, fallback, p.op(0xb8, helper, 'cache', '(' + stringType + 'Z)Z'), 0xac));
+      p.append('<init>(' + url + ')V', 3, pack(0x2a, 0x2b, fallback,
+        p.op(0xb8, helper, 'initialCache', '(' + url + 'Z)Z'), p.op(0xb5, p.owner, 'useCaches', 'Z')));
+      break;
+    }
+    case 'java/net/HttpURLConnection':
+      p.delegate(1, 'setAuthenticator', '(' + auth + ')V', helper);
+      break;
+    case 'java/net/URLEncoder':
+    case 'java/net/URLDecoder':
+      p.delegate(9, p.owner.endsWith('Encoder') ? 'encode' : 'decode', '(' + stringType + charset + ')' + stringType, helper);
+      break;
+    case 'java/net/Inet4Address':
+    case 'java/net/Inet6Address':
+    case 'java/net/InetAddress': {
+      const is4 = p.owner.endsWith('4Address'), literals = 'java/net/DoppioLiterals';
+      const desc = '(' + stringType + ')' + (is4 ? 'Ljava/net/Inet4Address;' : inet);
+      p.delegate(9, 'ofLiteral', desc, literals, [], undefined, is4 ? 'ipv4' : p.owner.endsWith('6Address') ? 'ipv6' : 'ofLiteral');
+      if (is4) p.delegate(9, 'ofPosixLiteral', desc, literals);
+      break;
+    }
+  }
+}
+
 export function applyNetworkOverlays(type: string, data: Buffer): Buffer {
   const owner = type.slice(1, -1);
   const p = new Overlay(data, owner);
@@ -270,6 +335,19 @@ export function applyNetworkOverlays(type: string, data: Buffer): Buffer {
     case 'java/nio/file/FileSystems':
     case 'java/nio/file/spi/FileSystemProvider':
       fileApi(p);
+      break;
+    case 'java/net/Authenticator':
+    case 'java/net/HttpURLConnection':
+    case 'java/net/Inet4Address':
+    case 'java/net/Inet6Address':
+    case 'java/net/InetAddress':
+    case 'java/net/NetworkInterface':
+    case 'java/net/ProxySelector':
+    case 'java/net/URL':
+    case 'java/net/URLConnection':
+    case 'java/net/URLDecoder':
+    case 'java/net/URLEncoder':
+      networkApi(p);
       break;
     default:
       return data;
