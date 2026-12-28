@@ -97,7 +97,7 @@ const exactClasses = [
   'sun/reflect/generics/reflectiveObjects/ParameterizedTypeImpl', 'java/lang/ClassLoader',
   'java/lang/System', 'java/lang/Runtime', 'java/lang/Character', 'java/lang/Math', 'java/lang/StrictMath',
   'java/lang/AbstractStringBuilder', 'java/lang/StringBuilder', 'java/lang/StringBuffer', 'java/lang/String',
-  'java/util/regex/Pattern', 'java/util/concurrent/TimeUnit', 'java/time/Duration',
+  'java/util/regex/Matcher', 'java/util/regex/Pattern', 'java/util/concurrent/TimeUnit', 'java/time/Duration',
   'java/util/concurrent/ExecutorService', 'java/util/concurrent/Executors',
   'java/util/ServiceLoader', 'java/util/Collections', 'java/util/LinkedHashMap', 'java/util/LinkedHashSet', 'java/util/LinkedList',
   'java/lang/invoke/MethodHandles', 'java/lang/invoke/MethodHandle', 'java/lang/invoke/MethodHandleImpl', 'java/lang/invoke/MethodType',
@@ -280,7 +280,10 @@ before(async () => {
       const code = member.code;
       const bytes = overlaid.subarray(code.instructionsOffset, code.instructionsOffset + code.codeLength);
       const old = beforeLayout.methods.entries.find(other => other.descriptor === member.descriptor &&
-        (other.name === member.name || className === 'java/time/Duration' &&
+        (other.name === member.name ||
+          className === 'java/util/regex/Pattern' && member.name === 'doppioMutableGroups' && other.name === 'namedGroups' ||
+          className === 'java/util/regex/Matcher' && member.name === 'doppioCopyMatch' && other.name === 'toMatchResult' ||
+          className === 'java/time/Duration' &&
           member.name === 'toBigDecimalSeconds' && other.name === 'toSeconds' ||
           className === 'java/lang/Thread' && member.name === 'doppioSetDaemonBase' && other.name === 'setDaemon' ||
           className === 'java/lang/invoke/MethodHandles$Lookup' &&
@@ -377,6 +380,25 @@ const textDescriptors = {
 const arithmeticDescriptors = ['multiplyExact(JI)J','fma(DDD)D','fma(FFF)F','powExact(II)I','powExact(JI)J',
   'unsignedPowExact(II)I','unsignedPowExact(JI)J','unsignedMultiplyExact(II)I','unsignedMultiplyExact(JI)J',
   'unsignedMultiplyExact(JJ)J'];
+function regexMethod(owner, name) {
+  return owner === 'java/util/regex/Pattern' && ['namedGroups','asMatchPredicate'].includes(name) ||
+    owner === 'java/util/regex/Matcher' && ['hasMatch','namedGroups','appendReplacement','appendTail',
+      'replaceAll','replaceFirst','results','toMatchResult'].includes(name);
+}
+
+test('regex API links to the retained matcher and the public read-only adapters', () => {
+  const delegates = inventory.generated.filter(({className,member}) => regexMethod(className, member.name));
+  assert.equal(delegates.length, 10);
+  for (const {member,input} of delegates) {
+    assert.equal(member.flags, 1);
+    const invoke = decodeMethodCode(input).instructions.at(-2);
+    assert.equal(invoke.opcode, 0xb8);
+    const target = input.constantPool.get(invoke.cpIndex);
+    assert.equal(target.classInfo.name, 'Ljava/util/regex/DoppioRegex;');
+    assert.equal(target.nameAndTypeInfo.name, member.name === 'toMatchResult' ? 'snapshot' : member.name);
+  }
+});
+
 function coreLibraryMethod(owner, name, descriptor) {
   return textDescriptors[owner]?.[name] === descriptor ||
     (['java/lang/Math','java/lang/StrictMath'].includes(owner) && arithmeticDescriptors.includes(name+descriptor));
@@ -400,9 +422,9 @@ test('core text and arithmetic methods retain their API flags and exact helper b
 });
 
 test('E1 and ServiceLoader add 19 delegates while preserving the 152 D4 and earlier overlay bodies', () => {
-  assert.equal(inventory.selected.length, 70);
-  assert.equal(inventory.generated.length, 539);
-  assert.equal(inventory.unchanged, 2563);
+  assert.equal(inventory.selected.length, 71);
+  assert.equal(inventory.generated.length, 549);
+  assert.equal(inventory.unchanged, 2605);
   assert.equal(inventory.generated.filter(entry => isNominalConstantDelegate(entry.className, entry.member.name)).length, 3);
   assert.equal(nominalDescriptorAliases.length, 1, 'Only the held-type descriptor native redirects a stock MethodType method');
   assert.equal(inventory.generated.filter(entry => isHiddenClassDelegate(entry.className, entry.member.name)).length, 15);
@@ -412,7 +434,7 @@ test('E1 and ServiceLoader add 19 delegates while preserving the 152 D4 and earl
     [className, member.name, member.descriptor, member.flags, member.code.maxStack, member.code.maxLocals,
       bytes.toString('hex')]);
   const beforeCore = identity.filter(([owner,name,descriptor]) =>
-    !numericMethod(owner,name,descriptor) && !coreLibraryMethod(owner,name,descriptor));
+    !regexMethod(owner,name) && !numericMethod(owner,name,descriptor) && !coreLibraryMethod(owner,name,descriptor));
   assert.equal(beforeCore.length, 483);
   const earlier = beforeCore.filter(([owner,name]) => !additions.includes(owner) &&
     !(owner === 'java/nio/MappedByteBuffer' && name !== 'force'));
@@ -830,12 +852,12 @@ test('every generated overlay body passes pure decoding and type checking withou
   const {failures, obligations} = verifyAll(inventory.generated);
   assert.deepEqual(failures, []);
   assert.ok(obligations > 0, 'symbolic obligations are retained, not bypassed or claimed discharged');
-  t.diagnostic('539 generated methods checked; ' + obligations + ' metadata obligations remain for linking');
+  t.diagnostic('549 generated methods checked; ' + obligations + ' metadata obligations remain for linking');
 });
 
 test('all original and generated Code methods in transformed bootstrap classes pass pure verification', t => {
-  assert.equal(inventory.all.length, 3102);
+  assert.equal(inventory.all.length, 3154);
   const {failures, obligations} = verifyAll(inventory.all);
   assert.deepEqual(failures, []);
-  t.diagnostic('3102 methods checked; ' + obligations + ' metadata obligations remain for linking');
+  t.diagnostic('3154 methods checked; ' + obligations + ' metadata obligations remain for linking');
 });

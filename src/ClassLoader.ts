@@ -37,11 +37,12 @@ function utf8Constant(value: string): Buffer {
   return rv;
 }
 
-function constantPoolEnd(data: Buffer, utf8Constants?: {[index: number]: string}): { count: number; offset: number } {
+function constantPoolEnd(data: Buffer, utf8Constants?: {[index: number]: string}, nameAndTypeOffsets?: number[]): { count: number; offset: number } {
   var count = data.readUInt16BE(8),
     offset = 10;
   for (var i = 1; i < count; i++) {
     var tag = data.readUInt8(offset++);
+    if (tag === 12 && nameAndTypeOffsets) nameAndTypeOffsets.push(offset);
     switch (tag) {
       case 1:
         if (utf8Constants !== undefined) {
@@ -4505,6 +4506,47 @@ function addReferenceIdentityOverlay(data: Buffer): Buffer {
     Buffer.concat([clear.slice(0, 5), enqueue]));
 }
 
+/**
+ * Pattern's parser calls the stock namedGroups method to populate the map.
+ * Give that method and its internal call sites a separate name so the public
+ * view can be read-only. Matcher snapshots keep the original copying code
+ * behind a private method and expose only MatchResult on the resulting copy.
+ */
+function prepareRegexOverlay(data: Buffer, matcher: boolean): Buffer {
+  const names: {[index: number]: string} = {}, pairs: number[] = [];
+  const pool = constantPoolEnd(data, names, pairs), table = methodsInfo(data, pool.offset);
+  const original = matcher ? 'toMatchResult' : 'namedGroups';
+  const descriptor = matcher ? '()Ljava/util/regex/MatchResult;' : '()Ljava/util/Map;';
+  const alias = matcher ? 'doppioCopyMatch' : 'doppioMutableGroups';
+  const updated = Buffer.from(data);
+  for (let i = 0, at = table.countOffset + 2; i < table.count; i++, at = skipMember(data, at)) {
+    if (names[data.readUInt16BE(at + 2)] !== original || names[data.readUInt16BE(at + 4)] !== descriptor) continue;
+    const cp: Buffer[] = [utf8Constant(alias)], wrappers: Buffer[] = [];
+    const index = (value: Buffer) => pool.count + cp.push(value) - 1;
+    const ref = (tag: number, ...indices: number[]) => index(Buffer.concat([Buffer.from([tag]), ...indices.map(u2)]));
+    updated.writeUInt16BE(pool.count, at + 2);
+    if (matcher) {
+      updated.writeUInt16BE(0x1002, at); // private synthetic
+      const copy = ref(10, data.readUInt16BE(pool.offset + 2), ref(12, pool.count, data.readUInt16BE(at + 4)));
+      const snapshot = ref(10, ref(7, index(utf8Constant('java/util/regex/DoppioRegex'))),
+        ref(12, index(utf8Constant('snapshot')),
+          index(utf8Constant('(Ljava/util/regex/MatchResult;)Ljava/util/regex/MatchResult;'))));
+      const code = Buffer.concat([Buffer.from([0x2a, 0xb7]), u2(copy), Buffer.from([0xb8]), u2(snapshot), Buffer.from([0xb0])]);
+      wrappers.push(Buffer.concat([data.slice(at, at + 6), u2(1), u2(index(utf8Constant('Code'))),
+        u4(12 + code.length), u2(1), u2(1), u4(code.length), code, u2(0), u2(0)]));
+    } else {
+      const parserCalls = pairs.filter(p => names[data.readUInt16BE(p)] === original &&
+        names[data.readUInt16BE(p + 2)] === descriptor);
+      if (parserCalls.length !== 1) throw new Error('Unexpected Pattern named group references');
+      updated.writeUInt16BE(pool.count, parserCalls[0]);
+    }
+    return Buffer.concat([updated.slice(0, 8), u2(pool.count + cp.length), updated.slice(10, pool.offset), ...cp,
+      updated.slice(pool.offset, table.countOffset), u2(table.count + wrappers.length),
+      updated.slice(table.countOffset + 2, table.endOffset), ...wrappers, updated.slice(table.endOffset)]);
+  }
+  throw new Error('Missing regex method ' + original);
+}
+
 /** Retain every stock field, appending new compile-time constants only. */
 function addNumberFields(data: Buffer, type: string): Buffer {
   const pool = constantPoolEnd(data), fieldsAt = pool.offset + 8 + 2 * data.readUInt16BE(pool.offset + 6);
@@ -4544,7 +4586,8 @@ function addLibraryDelegates(data: Buffer, typeStr: string): Buffer {
   const buffer = /^Ljava\/nio\/(Byte|Char|Double|Float|Int|Long|Short|MappedByte)?Buffer;$/.exec(typeStr);
   const future = 'Ljava/util/concurrent/CompletableFuture;', stage = 'Ljava/util/concurrent/CompletionStage;';
   const numeric = /^Ljava\/lang\/(Byte|Short|Integer|Long|Float|StrictMath);$/.exec(typeStr);
-  if (!numeric && !atomic && !buffer && typeStr !== future && typeStr !== stage && typeStr !== 'Ljava/util/Arrays;') return data;
+  const regex = typeStr === 'Ljava/util/regex/Matcher;' || typeStr === 'Ljava/util/regex/Pattern;';
+  if (!regex && !numeric && !atomic && !buffer && typeStr !== future && typeStr !== stage && typeStr !== 'Ljava/util/Arrays;') return data;
 
   const names: {[index: number]: string} = {}, pool = constantPoolEnd(data, names);
   const table = methodsInfo(data, pool.offset), constants: Buffer[] = [], methods: Buffer[] = [];
@@ -4603,7 +4646,25 @@ function addLibraryDelegates(data: Buffer, typeStr: string): Buffer {
   }
 
   const object = 'Ljava/lang/Object;';
-  if (numeric) {
+  if (regex) {
+    const helper = 'Ljava/util/regex/DoppioRegex;';
+    const invoke = (name: string, args: string, result: string, signature?: string) =>
+      method(1, name, args, result, helper, name, '(' + typeStr + args + ')' + result, false, signature);
+    invoke('namedGroups', '', 'Ljava/util/Map;', '()Ljava/util/Map<Ljava/lang/String;Ljava/lang/Integer;>;');
+    if (typeStr === 'Ljava/util/regex/Pattern;') {
+      invoke('asMatchPredicate', '', 'Ljava/util/function/Predicate;', '()Ljava/util/function/Predicate<Ljava/lang/String;>;');
+    } else {
+      const builder = 'Ljava/lang/StringBuilder;', string = 'Ljava/lang/String;';
+      invoke('hasMatch', '', 'Z');
+      invoke('results', '', 'Ljava/util/stream/Stream;', '()Ljava/util/stream/Stream<Ljava/util/regex/MatchResult;>;');
+      invoke('appendReplacement', builder + string, typeStr);
+      invoke('appendTail', builder, builder);
+      for (const name of ['replaceFirst', 'replaceAll']) {
+        invoke(name, 'Ljava/util/function/Function;', string,
+          '(Ljava/util/function/Function<Ljava/util/regex/MatchResult;Ljava/lang/String;>;)Ljava/lang/String;');
+      }
+    }
+  } else if (numeric) {
     const type = numeric[1];
     const forward = (name: string, args: string, result: string, target = 'Ljava/lang/DoppioNumbers;') =>
       method(9, name, args, result, target, name, '(' + args + ')' + result);
@@ -4971,6 +5032,9 @@ export function applyModernBootstrapOverlays(typeStr: string, data: Buffer, unic
   }
   const numeric = /^Ljava\/lang\/(Math|StrictMath|Character|Float|Double);$/.exec(typeStr);
   if (numeric) data = addNumberFields(data, numeric[1]);
+  if (typeStr === 'Ljava/util/regex/Pattern;' || typeStr === 'Ljava/util/regex/Matcher;') {
+    data = prepareRegexOverlay(data, typeStr === 'Ljava/util/regex/Matcher;');
+  }
   data = addLibraryDelegates(data, typeStr);
   // Keep this last so pre-existing String overlay CP operands do not change.
   if (typeStr === 'Ljava/lang/Integer;' || typeStr === 'Ljava/lang/Long;' ||

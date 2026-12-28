@@ -5171,6 +5171,7 @@ function modernJava(grunt: IGrunt) {
       'java/util/concurrent/atomic/AtomicLongArray.class',
       'java/util/concurrent/atomic/AtomicReference.class',
       'java/util/concurrent/atomic/AtomicReferenceArray.class',
+      'java/util/regex/Matcher.class',
       'java/util/regex/Pattern.class',
       'javax/sql/CommonDataSource.class',
       'javax/sql/ConnectionPoolDataSource.class',

@@ -1,0 +1,29 @@
+{
+  "RegexContracts": {
+    "source": "58e7ac4af773edb959ffe24530ed552c4560325925e500f5bd8e024cd146323d",
+    "trees": {
+      "21": "200d3767c5a81f2f9146751f59556cdb87e20de965885c9a2491991033a6ca73",
+      "25": "d35a8a7ab96bfbee03a357d411b2fa98c59d71052be82ba83292079bfc437237"
+    },
+    "output": {
+      "21": [
+        "defaults|group|start|end|unsupported",
+        "groups|backreference|readonly|predicate",
+        "snapshot|independent|optional|unmatched",
+        "builder|identity|groups|escaping|tail",
+        "replace|first|all|nomatch|null",
+        "stream|lazy|snapshots|shortcircuit|zero-width",
+        "mutation|reject-replacer|reject-consumer"
+      ],
+      "25": [
+        "defaults|group|start|end|unsupported",
+        "groups|backreference|readonly|predicate",
+        "snapshot|independent|optional|unmatched",
+        "builder|identity|groups|escaping|tail",
+        "replace|first|all|nomatch|null",
+        "stream|lazy|snapshots|shortcircuit|zero-width",
+        "mutation|reject-replacer|reject-consumer"
+      ]
+    }
+  }
+}

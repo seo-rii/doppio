@@ -27,8 +27,8 @@ fi
 
 entries_output="$(jar tf "$artifact")"
 mapfile -t entries <<<"$entries_output"
-if [ "${#entries[@]}" -ne 104 ]; then
-  echo "Expected 104 compiler bootstrap classes, found ${#entries[@]}." >&2
+if [ "${#entries[@]}" -ne 105 ]; then
+  echo "Expected 105 compiler bootstrap classes, found ${#entries[@]}." >&2
   exit 1
 fi
 for entry in "${entries[@]}"; do
@@ -89,6 +89,7 @@ for required_entry in \
     java/util/concurrent/ExecutorService.class \
     java/util/concurrent/Executors.class \
     java/util/concurrent/TimeUnit.class \
+    java/util/regex/Matcher.class \
     java/util/regex/Pattern.class; do
   required_found=false
   for entry in "${entries[@]}"; do
