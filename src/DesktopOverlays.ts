@@ -340,6 +340,27 @@ function fileSystem(c: Desktop): void {
   c.delegate('isLink', '(Ljava/io/File;)Z', 1, shell);
 }
 
+const viewHelper = 'javax/swing/text/DoppioViews', wrappedView = 'javax/swing/text/WrappedPlainView';
+const integerWrappedLine = '(IILjava/awt/Graphics;II)V';
+
+function textView(c: Desktop): void {
+  const password = c.name === 'javax/swing/text/PasswordView', wrapped = c.name === wrappedView;
+  for (const selected of [false, true]) {
+    c.delegate(selected ? 'drawSelectedText' : 'drawUnselectedText', '(Ljava/awt/Graphics2D;FFII)F', 4, viewHelper, {
+      receiver: password ? c.name : 'javax/swing/text/View', target: password ? 'password' : 'text',
+      extra: 'Z', after: [selected ? 4 : 3], errors: ['javax/swing/text/BadLocationException']
+    });
+  }
+  if (password) {
+    c.delegate('drawEchoCharacter', '(Ljava/awt/Graphics2D;FFC)F', 4, viewHelper);
+  } else {
+    const paint = wrapped ? integerWrappedLine : '(ILjava/awt/Graphics;II)V';
+    if (!wrapped) c.redirect(c.name, 'drawLine', paint, 'doppioPaintLine');
+    c.delegate('doppioPaintLine', paint, 0x1000, viewHelper, {target: 'paintLine'});
+    c.delegate('drawLine', (wrapped ? '(II' : '(I') + 'Ljava/awt/Graphics2D;FF)V', 4, viewHelper);
+  }
+}
+
 const overlays: {[name: string]: (c: Desktop) => void} = {
   'java/awt/geom/Path2D': c => c.method('trimToSize', '()V', 0x401, null),
   'java/awt/geom/Path2D$Float': path,
@@ -425,6 +446,39 @@ const overlays: {[name: string]: (c: Desktop) => void} = {
       0xb8, c.ref('isHeadless', '()Z'), 0x99, u2(11), 0xbb, c.cls(headless), 0x59,
       0xb7, c.ref('<init>', '()V', headless), 0xb0, 0xb8, c.ref('doppioDisplayEnvironment', getter), 0xb0
     ], undefined, [], false, [14]);
+  },
+  'javax/swing/plaf/basic/BasicGraphicsUtils': c => {
+    const component = '(Ljavax/swing/JComponent;', text = 'Ljava/lang/String;';
+    const drawing = component + 'Ljava/awt/Graphics2D;' + text, measure = component + 'Ljava/awt/FontMetrics;' + text;
+    c.delegate('drawString', drawing + 'FF)V', 9, swing);
+    c.delegate('drawStringUnderlineCharAt', drawing + 'IFF)V', 9, swing);
+    c.delegate('getStringWidth', measure + ')F', 9, swing);
+    c.delegate('getClippedString', measure + 'I)' + text, 9, 'sun/swing/SwingUtilities2', {target: 'clipStringIfNecessary'});
+  },
+  'javax/swing/plaf/synth/SynthGraphicsUtils': c => {
+    const icon = '(Ljavax/swing/Icon;Ljavax/swing/plaf/synth/SynthContext;';
+    c.delegate('getIconHeight', icon + ')I', 9, swing);
+    c.delegate('getIconWidth', icon + ')I', 9, swing);
+    c.delegate('paintIcon', icon + 'Ljava/awt/Graphics;IIII)V', 9, swing);
+  },
+  'javax/swing/text/PlainView': textView,
+  'javax/swing/text/PasswordView': textView,
+  'javax/swing/text/WrappedPlainView': textView,
+  'javax/swing/text/WrappedPlainView$WrappedLine': c =>
+    c.redirect(wrappedView, 'drawLine', integerWrappedLine, 'doppioPaintLine'),
+  'javax/swing/text/Utilities': c => {
+    const layout = 'javax/swing/text/DoppioLayout', segment = '(Ljavax/swing/text/Segment;';
+    const width = segment + 'Ljava/awt/FontMetrics;F', tabs = 'Ljavax/swing/text/TabExpander;I';
+    c.delegate('drawTabbedText', segment + 'FFLjava/awt/Graphics2D;' + tabs + ')F', 0x19, layout);
+    c.delegate('getTabbedTextWidth', width + tabs + ')F', 0x19, layout);
+    c.delegate('getTabbedTextOffset', width + 'F' + tabs + 'Z)I', 0x19, layout);
+    c.delegate('getBreakLocation', width + 'F' + tabs + ')I', 0x19, layout);
+    c.delegate('getRowEnd', '(Ljavax/swing/text/JTextComponent;I)I', 0x19, layout,
+      {replace: true, errors: ['javax/swing/text/BadLocationException']});
+    for (const name of ['getPositionAbove', 'getPositionBelow']) {
+      c.delegate(name, '(Ljavax/swing/text/JTextComponent;IF)I', 0x19, layout,
+        {errors: ['javax/swing/text/BadLocationException']});
+    }
   },
   'java/awt/Toolkit': c => {
     const graphics = 'java/awt/GraphicsEnvironment';

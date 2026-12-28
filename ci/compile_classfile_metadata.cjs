@@ -63,6 +63,7 @@ function sourceFiles(directory) {
 // The print pair needs sealing. Swing text helpers need the modern TextUI
 // API and package access to the desktop view tree.
 const isDesktop17 = relative =>
+  /^javax\/swing\/text\/Doppio(Layout|Views)\.(java|class)$/.test(relative) ||
   /^javax\/swing\/DoppioSwing\.(java|class)$/.test(relative) ||
   /^(javax\/print\/attribute\/standard\/OutputBin|sun\/print\/CustomOutputBin)\.(java|class)$/.test(relative) ||
   /^javax\/swing\/plaf\/(basic\/DoppioText|multi\/DoppioMultiText)\.(java|class)$/.test(relative);
