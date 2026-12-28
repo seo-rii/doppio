@@ -134,15 +134,25 @@ class Desktop {
     return {loads, locals};
   }
   method(name: string, desc: string, flags: number, code: Code, signature?: string, errors: string[] = [],
-      replace = false, frames: number[] = []): void {
+      replace = false, frames: number[] = [], handler?: {start: number; end: number; pc: number}): void {
     const attrs: Buffer[] = [];
     if (code) {
       const body = bytes(code), locals = this.args(desc, flags).locals;
-      // Same-frame branch targets have empty operand stacks and unchanged locals.
-      const map = frames.length ? bytes([this.utf('StackMapTable'), u4(frames.length + 2), u2(frames.length),
-        ...frames.map((pc, i) => i === 0 ? pc : pc - frames[i - 1] - 1)]) : Buffer.alloc(0);
-      attrs.push(bytes([this.utf('Code'), u4(body.length + 12 + map.length), u2(locals + 8), u2(locals), u4(body.length),
-        body, u2(0), u2(frames.length ? 1 : 0), map]));
+      // Branch targets have unchanged locals. A runtime exception handler
+      // has the same locals and the exception as its only stack element.
+      const delta = frames.map((pc, i) => i === 0 ? pc : pc - frames[i - 1] - 1);
+      let handlers = Buffer.alloc(0);
+      const entries: Code = [...delta];
+      if (handler) {
+        const type = this.cls('java/lang/RuntimeException');
+        handlers = bytes([u2(handler.start), u2(handler.end), u2(handler.pc), type]);
+        const previous = frames.length ? frames[frames.length - 1] : -1;
+        entries.push(64 + handler.pc - previous - 1, 7, type);
+      }
+      const count = frames.length + (handler ? 1 : 0), stackMap = bytes(entries);
+      const map = count ? bytes([this.utf('StackMapTable'), u4(stackMap.length + 2), u2(count), stackMap]) : Buffer.alloc(0);
+      attrs.push(bytes([this.utf('Code'), u4(body.length + 12 + map.length + handlers.length),
+        u2(locals + 8), u2(locals), u4(body.length), body, u2(handler ? 1 : 0), handlers, u2(count ? 1 : 0), map]));
     }
     if (signature) attrs.push(bytes([this.utf('Signature'), u4(2), this.utf(signature)]));
     if (errors.length) attrs.push(bytes([this.utf('Exceptions'), u4(2 + 2 * errors.length), u2(errors.length),
@@ -289,6 +299,44 @@ const drag = trigger + 'Ljava/awt/Cursor;Ljava/awt/Image;Ljava/awt/Point;' +
   'Ljava/awt/datatransfer/Transferable;Ljava/awt/dnd/DragSourceListener;';
 const dragArgs: Code = [0x2b, 0x2c, 0x2d, 0x19, 4, 0x19, 5, 0x19, 6];
 
+const dragContext = 'java/awt/dnd/DragSourceContext', contextType = 'L' + dragContext + ';';
+const dragFactory = '(' + drag + ')' + contextType;
+const launchArgs = '(' + contextType + 'Ljava/awt/Image;Ljava/awt/Point;)V';
+const invalidDrag = 'java/awt/dnd/InvalidDnDOperationException';
+
+function dragSource(c: Desktop): void {
+  c.method('createDragSourceContext', dragFactory, 4, [
+    0xbb, c.cls(dragContext), 0x59, ...dragArgs, 0xb7, c.ref('<init>', '(' + drag + ')V', dragContext), 0xb0]);
+
+  // The modern factory is virtual. Its returned context owns the drag peer,
+  // including when a subclass supplies a specialized context.
+  const active = c.ref('setDragDropInProgress', '(Z)V', 'sun/awt/dnd/SunDragSourceContextPeer');
+  const flavor = 'Ljava/awt/datatransfer/FlavorMap;';
+  const start: Code = [
+    4, 0xb8, active,
+    0x19, 7, 0xc6, u2(9), 0x2a, 0x19, 7, 0xb5, c.fieldRef('flavorMap', flavor),
+    0x2a, ...dragArgs, 0xb6, c.ref('createDragSourceContext', dragFactory),
+    0x2d, 0x19, 4, 0xb8, c.ref('doppioLaunch', launchArgs, dragContext)
+  ];
+  const end = bytes(start).length;
+  c.method('startDrag', '(' + drag + flavor + ')V', 1,
+    [...start, 0xb1, 3, 0xb8, active, 0xbf], undefined, [invalidDrag], true, [15],
+    {start: 4, end, pc: end + 1});
+}
+
+function sourceContext(c: Desktop): void {
+  c.method('<init>', '(' + drag + ')V', 1, [
+    0x2a, 0xb8, c.ref('getDefaultToolkit', '()Ljava/awt/Toolkit;', 'java/awt/Toolkit'),
+    0x2b, 0xb6, c.ref('createDragSourceContextPeer', '(' + trigger + ')' + peer, 'java/awt/Toolkit'),
+    ...dragArgs, 0xb7, c.ref('<init>', '(' + peer + drag + ')V'), 0xb1]);
+  c.method('doppioLaunch', launchArgs, 0x1008, [
+    0x2a, 0xc7, u2(11), 0xbb, c.cls(invalidDrag), 0x59, 0xb7, c.ref('<init>', '()V', invalidDrag), 0xbf,
+    0x2a, 0xb4, c.fieldRef('peer', peer), 0x2a, 0x59, 0xb6, c.ref('getCursor', '()Ljava/awt/Cursor;'),
+    0x2b, 0x2c, 0xb9, c.ref('startDrag', '(' + contextType + 'Ljava/awt/Cursor;Ljava/awt/Image;Ljava/awt/Point;)V',
+      'java/awt/dnd/peer/DragSourceContextPeer', 11), 5, 0, 0xb1
+  ], undefined, [], false, [12]);
+}
+
 function popup(c: Desktop): void {
   const args = 'Ljava/awt/Component;Ljava/awt/Component;II', result = ')Ljavax/swing/Popup;';
   const select = '(' + args + result, forced = '(' + args + 'Z' + result;
@@ -400,22 +448,16 @@ const overlays: {[name: string]: (c: Desktop) => void} = {
     // face must also work before a platform manager has been selected.
     c.redirect('sun/font/FontManagerFactory', 'getInstance', '()Lsun/font/FontManager;', 'doppioCurrentManager');
   },
-  'java/awt/dnd/DragSource': c => {
-    const context = 'java/awt/dnd/DragSourceContext';
-    c.method('createDragSourceContext', '(' + drag + ')L' + context + ';', 4, [
-      0xbb, c.cls(context), 0x59, ...dragArgs, 0xb7, c.ref('<init>', '(' + drag + ')V', context), 0xb0]);
-  },
-  'java/awt/dnd/DragSourceContext': c => {
-    c.method('<init>', '(' + drag + ')V', 1, [
-      0x2a, 0xb8, c.ref('getDefaultToolkit', '()Ljava/awt/Toolkit;', 'java/awt/Toolkit'),
-      0x2b, 0xb6, c.ref('createDragSourceContextPeer', '(' + trigger + ')' + peer, 'java/awt/Toolkit'),
-      ...dragArgs, 0xb7, c.ref('<init>', '(' + peer + drag + ')V'), 0xb1]);
-  },
+  'java/awt/dnd/DragSource': dragSource,
+  'java/awt/dnd/DragSourceContext': sourceContext,
   'java/awt/dnd/DropTarget': c => {
     const type = 'Ljava/awt/peer/ComponentPeer;';
+    c.method('doppioAttach', '(' + type + ')V', 0x1002, [
+      0x2b, 0xc6, u2(8), 0x2a, 0x2b, 0xb6, c.ref('addNotify', '(' + type + ')V'), 0xb1
+    ], undefined, [], false, [9]);
     c.method('addNotify', '()V', 1, [
       0x2a, 0x2a, 0xb4, c.fieldRef('component', 'Ljava/awt/Component;'), 0xb6, c.ref('getPeer', '()' + type, 'java/awt/Component'),
-      0xb6, c.ref('addNotify', '(' + type + ')V'), 0xb1]);
+      0xb7, c.ref('doppioAttach', '(' + type + ')V'), 0xb1]);
     c.method('removeNotify', '()V', 1, [
       0x2a, 0x2a, 0xb4, c.fieldRef('componentPeer', type), 0xb6, c.ref('removeNotify', '(' + type + ')V'), 0xb1]);
   },

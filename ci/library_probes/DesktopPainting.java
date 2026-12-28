@@ -207,6 +207,20 @@ public class DesktopPainting {
     }
   }
 
+  static class Legacy extends PlainView {
+    boolean called;
+    Legacy(Element root) { super(root); }
+    protected int drawUnselectedText(Graphics g, int x, int y, int from, int to) {
+      check(x == 1 && y == 7 && from == 0 && to == 3);
+      called = true;
+      return x + 12;
+    }
+    void exercise(Surface g) {
+      drawLine(0, g, 1.5f, 7.25f);
+      check(called);
+    }
+  }
+
   static class Wrapped extends WrappedPlainView {
     Wrapped(Element root) { super(root); }
     void exercise(Surface g) throws Exception {
@@ -239,6 +253,7 @@ public class DesktopPainting {
     PlainDocument doc = new PlainDocument();
     doc.insertString(0, "abc", null);
     Element root = doc.getDefaultRootElement();
+    new Legacy(root).exercise(g);
     new Plain(root).exercise(g);
     check(g.log.equals("abc@1.5,7.0/bc@0.5,2.0/"));
     g.log = "";
