@@ -103,6 +103,22 @@ class Projection {
     return member;
   }
   access(name: string, desc: string, flags: number) { this.existing(name, desc).bytes.writeUInt16BE(flags, 0); }
+  rename(name: string, desc: string, replacement: string, flags: number) {
+    const m = this.existing(name, desc);
+    m.name = replacement;
+    m.bytes.writeUInt16BE(flags, 0);
+    m.bytes.writeUInt16BE(this.utf(replacement), 2);
+  }
+  replace(name: string, desc: string, stack: number, body: Buffer, details: Details = {}) {
+    const m = this.existing(name, desc), b = m.bytes;
+    for (let i = b.readUInt16BE(6), p = 8; i > 0; i--, p += 6 + b.readUInt32BE(p + 2)) {
+      if (this.utf8[b.readUInt16BE(p)] !== 'Code') continue;
+      m.bytes = pack(b.slice(0, p), this.code(b.readUInt16BE(0), desc, stack, body, details),
+        b.slice(p + 6 + b.readUInt32BE(p + 2)));
+      return;
+    }
+    throw new Error('Missing Code in ' + this.owner + '.' + name);
+  }
   private code(flags: number, desc: string, stack: number, body: Buffer, details: Details) {
     const slots = typeList(desc.slice(1, desc.indexOf(')'))).reduce((n, t) => n + width(t), flags & 8 ? 0 : 1);
     const frames = details.frames ? pack(word(1), this.attr('StackMapTable', details.frames)) : word(0);
@@ -263,6 +279,57 @@ function scanner(c: Projection) {
       {generic: '(' + arg + ')Ljava/util/stream/Stream<' + result + '>;'});
   }
 }
+function zips(c: Projection, name: string) {
+  const helper = zip + 'DoppioZipBuffers', buffer = 'Ljava/nio/ByteBuffer;';
+  if (name === 'zip/ZipEntry') {
+    const time = 'Ljava/time/LocalDateTime;', fileTime = 'Ljava/nio/file/attribute/FileTime;';
+    c.method(1, 'getTimeLocal', '()' + time, 3, pack(0x2a, c.get('xdostime', 'J'), 0x2a, c.get('mtime', fileTime),
+      c.call(helper, 'localTime', '(J' + fileTime + ')' + time), 0xb0));
+    c.method(1, 'setTimeLocal', '(' + time + ')V', 3, pack(0x2a, 0x2b, c.call(helper, 'dosTime', '(' + time + ')J'),
+      c.put('xdostime', 'J'), 0x2a, 0x2b, c.call(helper, 'extendedTime', '(' + time + ')' + fileTime),
+      c.put('mtime', fileTime), 0xb1));
+    return;
+  }
+
+  const inflating = name === 'zip/Inflater';
+  const operation = inflating ? 'inflate' : 'deflate', format = 'java/util/zip/DataFormatException';
+  c.implement('java/lang/AutoCloseable');
+  c.replace('ensureOpen', '()V', 3, pack(0x2a, c.get('zsRef', 'Ljava/util/zip/ZStreamRef;'),
+    c.virtual(zip + 'ZStreamRef', 'address', '()J'), c.literal(name.slice(4)),
+    c.call(helper, 'ensureOpen', '(JLjava/lang/String;)V'), 0xb1));
+  c.method(1, 'close', '()V', 1, pack(0x2a, c.virtual(c.owner, 'end', '()V'), 0xb1));
+  c.field(2, 'doppioInput', buffer);
+  c.method(1, 'setInput', '(' + buffer + ')V', 2,
+    pack(0x2a, 0x2b, c.call(helper, 'copy', '(' + buffer + ')[B'), c.virtual(c.owner, 'setInput', '([B)V'),
+      0x2a, 0x2b, c.put('doppioInput', buffer), 0xb1));
+  for (const original of ['setInput', 'reset', 'end']) {
+    const input = original === 'setInput', desc = input ? '([BII)V' : '()V';
+    c.rename(original, desc, 'doppio$' + original, 2);
+    c.method(1, original, desc, 4, pack(0x2a, ...(input ? [0x2b, 0x1c, 0x1d] : []),
+      c.special(c.owner, 'doppio$' + original, desc), 0x2a, 0x01, c.put('doppioInput', buffer), 0xb1));
+  }
+
+  // Route the deepest byte[] overload as well, since input and output
+  // buffers can be combined freely with the existing array methods.
+  const desc = inflating ? '([BII)I' : '([BIII)I';
+  c.rename(operation, desc, 'doppio$' + operation, 2);
+  const work = pack(0x2a, 0x2b, 0x1c, 0x1d, ...(inflating ? [] : [0x15, 4]),
+    c.special(c.owner, 'doppio$' + operation, desc));
+  const update = pack(0x2a, c.get('doppioInput', buffer), 0x2a, c.get('len', 'I'),
+    c.call(helper, 'consumed', '(' + buffer + 'I)V'));
+  const returned = pack(work, update, 0xac);
+  const details: Details = {};
+  if (inflating) {
+    const error = c.cls(format);
+    details.exceptions = [format];
+    details.frames = pack(word(1), 64 + returned.length, op(7, error));
+    details.handlers = pack(word(1), word(0), word(work.length), word(returned.length), word(error));
+  }
+  c.method(1, operation, desc, 5, inflating ? pack(returned, update, 0xbf) : returned, details);
+  c.delegate(1, 'setDictionary', '(' + buffer + ')V', helper);
+  c.delegate(1, operation, '(' + buffer + ')I', helper, inflating ? {exceptions: [format]} : {});
+  if (!inflating) c.delegate(1, 'deflate', '(' + buffer + 'I)I', helper);
+}
 const transforms = new Map<string, (c: Projection, name: string) => void>();
 for (const name of [
   'IntSummaryStatistics',
@@ -287,6 +354,11 @@ for (const name of [
 for (const name of [
   'Scanner'
 ]) transforms.set(name, scanner);
+for (const name of [
+  'zip/Deflater',
+  'zip/Inflater',
+  'zip/ZipEntry'
+]) transforms.set(name, zips);
 
 export function applyUtilityOverlays(type: string, data: Buffer): Buffer {
   if (!type.startsWith('Ljava/util/')) return data;

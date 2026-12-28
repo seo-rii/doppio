@@ -310,12 +310,12 @@ export default function (): any {
       }
     }
 
-    /**
-     * Apparently this is explicitly not supported by pako.
-     * @see Notes at http://nodeca.github.io/pako/
-     */
-    public static 'setDictionary(J[BII)V'(thread: JVMThread, arg0: Long, arg1: JVMTypes.JVMArray<number>, arg2: number, arg3: number): void {
-      thread.throwNewException('Ljava/lang/UnsatisfiedLinkError;', 'Native method not implemented.');
+    public static 'setDictionary(J[BII)V'(thread: JVMThread, addr: Long, bytes: JVMTypes.JVMArray<number>,
+        offset: number, length: number): void {
+      const stream = GetZStream(thread, addr.toNumber());
+      if (!stream) return;
+      const status = deflate.deflateSetDictionary(stream, i82u8(bytes.array, offset, length));
+      if (status !== ZlibReturnCode.Z_OK) thread.throwNewException('Ljava/lang/IllegalArgumentException;', stream.msg || 'Invalid dictionary');
     }
 
     public static 'deflateBytes(J[BIII)I'(thread: JVMThread, javaThis: JVMTypes.java_util_zip_Deflater, addr: Long, b: JVMTypes.JVMArray<number>, off: number, len: number, flush: number): number {
@@ -434,13 +434,12 @@ export default function (): any {
       }
     }
 
-    /**
-     * Note: This function is explicitly not supported by pako, the library we use
-     * for inflation.
-     * @see Notes at http://nodeca.github.io/pako/
-     */
-    public static 'setDictionary(J[BII)V'(thread: JVMThread, arg0: Long, arg1: JVMTypes.JVMArray<number>, arg2: number, arg3: number): void {
-      thread.throwNewException('Ljava/lang/UnsatisfiedLinkError;', 'Native method not implemented.');
+    public static 'setDictionary(J[BII)V'(thread: JVMThread, addr: Long, bytes: JVMTypes.JVMArray<number>,
+        offset: number, length: number): void {
+      const stream = GetZStream(thread, addr.toNumber());
+      if (!stream) return;
+      const status = inflate.inflateSetDictionary(stream, i82u8(bytes.array, offset, length));
+      if (status !== ZlibReturnCode.Z_OK) thread.throwNewException('Ljava/lang/IllegalArgumentException;', stream.msg || 'Invalid dictionary');
     }
 
     /**
@@ -515,6 +514,10 @@ export default function (): any {
         case ZlibReturnCode.Z_BUF_ERROR:
           return 0;
         case ZlibReturnCode.Z_DATA_ERROR:
+          javaThis['java/util/zip/Inflater/off'] = thisOff + thisLen - strm.avail_in;
+          javaThis['java/util/zip/Inflater/len'] = strm.avail_in;
+          javaThis['java/util/zip/Inflater/bytesRead'] = javaThis['java/util/zip/Inflater/bytesRead'].add(Long.fromNumber(thisLen - strm.avail_in));
+          javaThis['java/util/zip/Inflater/bytesWritten'] = javaThis['java/util/zip/Inflater/bytesWritten'].add(Long.fromNumber(lenRead));
           thread.throwNewException('Ljava/util/zip/DataFormatException;', strm.msg);
           return;
         default:

@@ -25,3 +25,13 @@ The concurrent map view retains the final methods that the JDK itself inherits
 from its internal collection view. The public `Set` declarations of the same
 methods do not carry the final modifier. Only `removeAll` lost finality in the
 underlying collection view.
+
+## ZIP codecs
+
+`node ci/java_util_zip_test.mjs` verifies direct and heap buffer transfers,
+dictionary negotiation, mixed array and buffer APIs, reset, malformed input,
+read-only destinations and local ZIP timestamps. Java 25 also exercises
+automatic closure. The adapters stage bytes for the retained pako streams,
+so large direct buffers require extra heap space and input must remain
+unchanged until consumption. Compression ratios and exact compressed bytes
+can vary between implementations.
