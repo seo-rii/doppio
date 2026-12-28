@@ -259,6 +259,41 @@ jobs:
           node ci/java_time_unit_test.mjs
           test -s build/java-time-unit-results.json
 
+      - name: Check stream rejection, substitutions and filter factories
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node ci/java_stream_filters_test.mjs
+          test -s build/java-stream-filters-results.json
+
+      - name: Check reflection flag interpretation and member defaults
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node ci/java_reflected_flags_test.mjs
+          test -s build/java-reflected-flags-results.json
+
+      - name: Check output charsets, byte writes and file constructors
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node ci/java_output_charsets_test.mjs
+          test -s build/java-output-charsets-results.json
+
+      - name: Check class loader names, resources and unnamed module identity
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node ci/loader_ownership.mjs
+          test -s build/loader-ownership-*/results.json
+
+      - name: Check random generator interoperability and deterministic sequences
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node ci/java_random_adoption_test.mjs
+          test -s build/java-random-adoption-results.json
+
       # Reuse one runtime and retain independent failures without hiding them.
       - name: Check weak reference registration and mapping ownership
         if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
@@ -429,6 +464,11 @@ jobs:
             build/swing-coordinates-*/results.json
             build/java-console-results.json
             build/java-time-unit-results.json
+            build/java-stream-filters-results.json
+            build/java-reflected-flags-results.json
+            build/java-output-charsets-results.json
+            build/loader-ownership-*/results.json
+            build/java-random-adoption-results.json
             build/java-reference-collection-results.json
             build/java-soft-reference-results.json
             build/java-library-extensions-results.json

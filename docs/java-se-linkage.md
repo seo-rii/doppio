@@ -22,7 +22,7 @@ compiler pass resolves binary names, the erased descriptor on the original
 declaration and the enclosing instance on non-static member constructors.
 Each identity must match exactly once. For each release, the checker opens
 the configured bootstrap archives in loader order, applies the corresponding
-Unicode and class transformations, reads class metadata and walks parent
+Unicode and Java release-specific class transformations, reads class metadata and walks parent
 and interface declarations. The probe uses the CLI image directly. It
 does not instantiate a test double for the library.
 
@@ -111,3 +111,7 @@ Java 25-only declarations use Java 25 inputs.
 | [Swing coordinates](../ci/swing_coordinates.mjs) | Fractional text coordinates, bias, legacy and multi-UI dispatch and tooltips | The probes use headless delegates. Live window system integration is unverified. |
 | [Console](console-profile.md) | Locale overloads, character set, terminal detection and Linux pseudo-terminal password echo | Browser runs are non-interactive. Concurrent reads, signals and other encodings remain untested. |
 | [Time units](../ci/java_time_unit_test.mjs) | Concrete enum shape, saturating conversions, timeout decomposition and timed operations | Scheduler precision and contention are host-dependent. |
+| [Reflection flags](../ci/java_reflected_flags_test.mjs) | Version-specific class finality, member, array and parameter flags, generics and default methods | The two release profiles do not exercise every historical class-file format. |
+| [Output charsets](output-charsets.md) | File and stream constructors, byte writes, encoder inheritance and write and close failures | Device files, concurrent writes and additional providers are untested. |
+| [Class loaders](../ci/loader_ownership.mjs) | Named constructors, module identity, package ownership, lazy resources and parallel registration | Protocol handlers, JAR sealing, security manager behavior and a complete platform module image require further work. |
+| [Random generators](../ci/java_random_adoption_test.mjs) | Factory identity, bounded generation, adapter dispatch, splitting and streams | Exact distribution sequences across JDK releases, parallel encounter order and wrapper serialization are unverified. |
