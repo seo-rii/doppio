@@ -60,9 +60,9 @@ before(async () => {
   ({decodeCoreCode} = await import('./java_core_bytecode.mjs'));
   const {applyModernBootstrapOverlays} = require(path.join(runtime, 'src/ClassLoader'));
   const entries = execFileSync('unzip', ['-Z1', artifact], {encoding: 'utf8', timeout: 10000}).trim().split('\n');
-  assert.equal(entries.length, 108, 'Exact complete compiler-facing class-only inventory');
+  assert.equal(entries.length, 118, 'Exact complete compiler-facing class-only inventory');
   assert.ok(entries.every(entry => /^[A-Za-z0-9_$/]+\.class$/.test(entry)));
-  assert.equal(new Set(entries).size, 108, 'No duplicate compiler-facing entries');
+  assert.equal(new Set(entries).size, 118, 'No duplicate compiler-facing entries');
   for (const item of ['java/lang/System$Logger', 'java/lang/System$Logger$Level', 'java/lang/System$LoggerFinder',
     'java/lang/Boolean', 'java/lang/Enum', 'java/lang/Enum$EnumDesc', 'java/lang/Byte', 'java/lang/Short', 'java/lang/Character$UnicodeBlock', 'java/lang/Character$UnicodeScript',
     'java/util/Collections', 'java/util/ServiceLoader', 'java/util/ServiceLoader$Provider', 'java/util/regex/Matcher', 'java/util/Locale', 'java/util/Locale$IsoCountryCode', 'sun/util/locale/BaseLocale',

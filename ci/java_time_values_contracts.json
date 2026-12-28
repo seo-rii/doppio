@@ -1,0 +1,44 @@
+{
+  "DateOperations": {
+    "source": "9a60ff9d51183f6b6f57cbc6f2bc53ad6c66d80f501a63338b3d87d8c7530a8e",
+    "trees": {
+      "21": "1c6f7791612635231bc4b9eb2d7238a438506b7d7bfacd298f7fad5e3e433273",
+      "25": "d24a7f328d618e262c14ba46564c14abbd979f9dd6031d180e9d65e674e68413"
+    },
+    "output": {
+      "21": [
+        "date=epoch|min|max|era|covariance",
+        "offsets=8227349834119425553",
+        "leap=[2024-02-28, 2024-02-29, 2024-03-01]",
+        "month=[2023-01-31, 2023-02-28, 2023-03-31, 2023-04-30, 2023-05-31]",
+        "backward=[2023-06-01, 2023-04-29, 2023-03-28, 2023-02-23]",
+        "mixed=[2023-01-31, 2023-03-02, 2023-04-04, 2023-05-06]",
+        "steps=days|boundary|lazy|invalid",
+        "truncate=-2300581384135827704",
+        "chronology=iso|eras|leap|offsets|validation"
+      ],
+      "25": [
+        "date=epoch|min|max|era|covariance",
+        "offsets=8227349834119425553",
+        "leap=[2024-02-28, 2024-02-29, 2024-03-01]",
+        "month=[2023-01-31, 2023-02-28, 2023-03-31, 2023-04-30, 2023-05-31]",
+        "backward=[2023-06-01, 2023-04-29, 2023-03-28, 2023-02-23]",
+        "mixed=[2023-01-31, 2023-03-02, 2023-04-04, 2023-05-06]",
+        "steps=days|boundary|lazy|invalid",
+        "truncate=-2300581384135827704",
+        "chronology=iso|eras|leap|offsets|validation"
+      ]
+    }
+  },
+  "InstantInterval": {
+    "source": "629edf20ae22dea2e7fb32b3f8a88efcca3c6057c1243d26d6d6194d434bdc6c",
+    "trees": {
+      "25": "fb2d27066ba3c2243560931cb206e2a236b1d672758241494e6737d5b82c37a1"
+    },
+    "output": {
+      "25": [
+        "instant=borrow|carry|zero|bounds|null"
+      ]
+    }
+  }
+}

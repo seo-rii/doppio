@@ -4622,6 +4622,42 @@ function addNumberFields(data: Buffer, type: string): Buffer {
     ...fields, data.slice(fieldsAt + 2)]);
 }
 
+/** Append EPOCH to the existing, straight-line LocalDate initializer.
+ * Reusing the of(int,int,int) call keeps the retained MIN/MAX initialization. */
+function addLocalDateEpoch(data: Buffer): Buffer {
+  const names: {[index: number]: string} = {}, pool = constantPoolEnd(data, names);
+  const table = methodsInfo(data, pool.offset);
+  const fields = pool.offset + 8 + 2 * data.readUInt16BE(pool.offset + 6);
+  const n = pool.count;
+  const constants = [
+    utf8Constant('EPOCH'), utf8Constant('Ljava/time/LocalDate;'),
+    Buffer.concat([Buffer.from([12]), u2(n), u2(n + 1)]),
+    Buffer.concat([Buffer.from([9]), data.slice(pool.offset + 2, pool.offset + 4), u2(n + 2)])
+  ];
+  const field = Buffer.concat([u2(0x19), u2(n), u2(n + 1), u2(0)]);
+  const body = Buffer.from(data);
+  for (let at = table.countOffset + 2; at < table.endOffset; at = skipMember(data, at)) {
+    const name = names[data.readUInt16BE(at + 2)], desc = names[data.readUInt16BE(at + 4)];
+    if (name === 'getEra' && desc === '()Ljava/time/chrono/Era;') {
+      body.writeUInt16BE(0x1041, at); // Retain the erased ChronoLocalDate bridge.
+    }
+    if (name !== '<clinit>') continue;
+    const attr = at + 8, code = attr + 14;
+    const length = data.readUInt32BE(code - 4), ret = code + length - 1;
+    if (names[data.readUInt16BE(attr)] !== 'Code' || length !== 23 || data[ret] !== 0xb1 ||
+        data[code + 4] !== 0xb8 || data.readUInt16BE(attr + 6) < 3 || data.readUInt16BE(ret + 1) !== 0)
+      throw new Error('Unexpected LocalDate initializer');
+    const epoch = Buffer.concat([Buffer.from([0x11]), u2(1970), Buffer.from([4, 4]),
+      data.slice(code + 4, code + 7), Buffer.from([0xb3]), u2(n + 3)]);
+    body.writeUInt32BE(data.readUInt32BE(attr + 2) + epoch.length, attr + 2);
+    body.writeUInt32BE(length + epoch.length, code - 4);
+    return Buffer.concat([body.slice(0, 8), u2(n + 4), body.slice(10, pool.offset), ...constants,
+      body.slice(pool.offset, fields), u2(data.readUInt16BE(fields) + 1),
+      body.slice(fields + 2, table.countOffset), field, body.slice(table.countOffset, ret), epoch, body.slice(ret)]);
+  }
+  throw new Error('Missing LocalDate initializer');
+}
+
 /**
  * Publish complete method_info entries for the compiler, reflection and
  * ordinary JVM linkage. Delegates use erased helper descriptors internally.
@@ -4632,7 +4668,8 @@ function addLibraryDelegates(data: Buffer, typeStr: string): Buffer {
   const future = 'Ljava/util/concurrent/CompletableFuture;', stage = 'Ljava/util/concurrent/CompletionStage;';
   const numeric = /^Ljava\/lang\/(Byte|Short|Integer|Long|Float|StrictMath);$/.exec(typeStr);
   const regex = typeStr === 'Ljava/util/regex/Matcher;' || typeStr === 'Ljava/util/regex/Pattern;';
-  if (!regex && !numeric && !atomic && !buffer && typeStr !== future && typeStr !== stage && typeStr !== 'Ljava/util/Arrays;') return data;
+  const temporal = /^Ljava\/time\/(Clock|Duration|Instant|LocalDate|LocalTime|OffsetTime|chrono\/(Iso|Japanese|Minguo|ThaiBuddhist)?Chronology);$/.test(typeStr);
+  if (!temporal && !regex && !numeric && !atomic && !buffer && typeStr !== future && typeStr !== stage && typeStr !== 'Ljava/util/Arrays;') return data;
 
   const names: {[index: number]: string} = {}, pool = constantPoolEnd(data, names);
   const table = methodsInfo(data, pool.offset), constants: Buffer[] = [], methods: Buffer[] = [];
@@ -4691,7 +4728,40 @@ function addLibraryDelegates(data: Buffer, typeStr: string): Buffer {
   }
 
   const object = 'Ljava/lang/Object;';
-  if (regex) {
+  if (temporal) {
+    const date = 'Ljava/time/LocalDate;', time = 'Ljava/time/LocalTime;', offset = 'Ljava/time/ZoneOffset;';
+    const instant = 'Ljava/time/Instant;', zone = 'Ljava/time/ZoneId;', duration = 'Ljava/time/Duration;';
+    const chronology = 'Ljava/time/chrono/Chronology;';
+    const chrono = typeStr.startsWith('Ljava/time/chrono/');
+    const helper = chrono ? 'Ljava/time/chrono/DoppioChronologies;' : 'Ljava/time/DoppioDates;';
+    const invoke = (name: string, args: string, result: string, signature?: string) =>
+      method(1, name, args, result, helper, name, '(' + (chrono ? chronology : typeStr) + args + ')' + result, false, signature);
+    if (chrono) {
+      invoke('isIsoBased', '', 'Z');
+      if (typeStr === chronology || typeStr === 'Ljava/time/chrono/IsoChronology;')
+        invoke('epochSecond', 'IIIIII' + offset, 'J');
+      if (typeStr === chronology) invoke('epochSecond', 'Ljava/time/chrono/Era;IIIIII' + offset, 'J');
+    } else if (typeStr === date || typeStr === time) {
+      method(9, 'ofInstant', instant + zone, typeStr, helper, typeStr === date ? 'dateOfInstant' : 'timeOfInstant',
+        '(' + instant + zone + ')' + typeStr);
+      invoke('toEpochSecond', (typeStr === date ? time : date) + offset, 'J');
+      if (typeStr === date) {
+        invoke('getEra', '', 'Ljava/time/chrono/IsoEra;');
+        for (const extra of ['', 'Ljava/time/Period;']) {
+          invoke('datesUntil', date + extra, 'Ljava/util/stream/Stream;',
+            '(' + date + extra + ')Ljava/util/stream/Stream<' + date + '>;');
+        }
+      }
+    } else if (typeStr === instant) {
+      invoke('until', instant, duration);
+    } else if (typeStr === duration) {
+      invoke('truncatedTo', 'Ljava/time/temporal/TemporalUnit;', duration);
+    } else if (typeStr === 'Ljava/time/Clock;') {
+      method(9, 'tickMillis', zone, typeStr, helper, 'tickMillis', '(' + zone + ')' + typeStr);
+    } else {
+      invoke('toEpochSecond', date, 'J');
+    }
+  } else if (regex) {
     const helper = 'Ljava/util/regex/DoppioRegex;';
     const invoke = (name: string, args: string, result: string, signature?: string) =>
       method(1, name, args, result, helper, name, '(' + typeStr + args + ')' + result, false, signature);
@@ -5080,6 +5150,7 @@ export function applyModernBootstrapOverlays(typeStr: string, data: Buffer, unic
   if (typeStr === 'Ljava/util/regex/Pattern;' || typeStr === 'Ljava/util/regex/Matcher;') {
     data = prepareRegexOverlay(data, typeStr === 'Ljava/util/regex/Matcher;');
   }
+  if (typeStr === 'Ljava/time/LocalDate;') data = addLocalDateEpoch(data);
   data = addLibraryDelegates(data, typeStr);
   // Keep this last so pre-existing String overlay CP operands do not change.
   if (typeStr === 'Ljava/lang/Integer;' || typeStr === 'Ljava/lang/Long;' ||

@@ -27,8 +27,8 @@ fi
 
 entries_output="$(jar tf "$artifact")"
 mapfile -t entries <<<"$entries_output"
-if [ "${#entries[@]}" -ne 108 ]; then
-  echo "Expected 108 compiler bootstrap classes, found ${#entries[@]}." >&2
+if [ "${#entries[@]}" -ne 118 ]; then
+  echo "Expected 118 compiler bootstrap classes, found ${#entries[@]}." >&2
   exit 1
 fi
 for entry in "${entries[@]}"; do
@@ -79,7 +79,17 @@ for required_entry in \
     javax/xml/validation/SchemaFactory.class \
     org/xml/sax/ContentHandler.class \
     org/xml/sax/InputSource.class \
+    java/time/Clock.class \
     java/time/Duration.class \
+    java/time/Instant.class \
+    java/time/LocalDate.class \
+    java/time/LocalTime.class \
+    java/time/OffsetTime.class \
+    java/time/chrono/Chronology.class \
+    java/time/chrono/IsoChronology.class \
+    java/time/chrono/JapaneseChronology.class \
+    java/time/chrono/MinguoChronology.class \
+    java/time/chrono/ThaiBuddhistChronology.class \
     java/util/Collections.class \
     java/util/LinkedHashMap.class \
     java/util/LinkedHashSet.class \
