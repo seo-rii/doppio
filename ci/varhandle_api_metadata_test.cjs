@@ -374,8 +374,20 @@ test('compiled field identity validation retains checked errors before construct
 });
 
 test('actual compiler bootstrap artifact has exactly the C3 public factories and typed helper delegates', () => {
+  const mh = 'Ljava/lang/invoke/MethodHandle;';
+  const viewFactories = [
+    ['byteArrayViewVarHandle', '(' + cls + 'Ljava/nio/ByteOrder;)' + variable, 9],
+    ['byteBufferViewVarHandle', '(' + cls + 'Ljava/nio/ByteOrder;)' + variable, 9],
+    ['filterValue', '(' + variable + mh + mh + ')' + variable, 9],
+    ['filterCoordinates', '(' + variable + 'I[' + mh + ')' + variable, 137],
+    ['collectCoordinates', '(' + variable + 'I' + mh + ')' + variable, 9],
+    ['dropCoordinates', '(' + variable + 'I[' + cls + ')' + variable, 137],
+    ['insertCoordinates', '(' + variable + 'I[Ljava/lang/Object;)' + variable, 137],
+    ['permuteCoordinates', '(' + variable + 'Ljava/util/List;[I)' + variable, 137]
+  ];
   const factoryGroups = [
     ['MethodHandles', [
+      ...viewFactories,
       ['arrayElementVarHandle', '(' + cls + ')' + variable, 0x0009],
       ['varHandleInvoker', invokerType, 0x0009], ['varHandleExactInvoker', invokerType, 0x0009]
     ]],
@@ -396,6 +408,14 @@ test('actual compiler bootstrap artifact has exactly the C3 public factories and
       assert.equal(body.filter(instruction => instruction.name === 'invokestatic').length, 1);
       const target = body.find(instruction => instruction.name === 'invokestatic').cp;
       assert.equal(target.tag, 10);
+      if (viewFactories.some(([factory]) => memberName === factory)) {
+        assert.equal(target.owner,'java.lang.invoke.DoppioViews');
+        assert.equal(target.name,memberName);
+        const typed = memberName.startsWith('byte') ? descriptor.replace(')','Z)') : descriptor;
+        assert.equal(target.descriptor,typed);
+        assert.equal(member.code.handlerCount,0);
+        continue;
+      }
       assert.equal(target.owner, 'java.lang.invoke.DoppioVarHandles');
       assert.equal(target.name, memberName);
       assert.equal(target.descriptor, name === 'MethodHandles$Lookup' ? '(' + lookup + descriptor.slice(1) : descriptor);

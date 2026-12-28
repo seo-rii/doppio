@@ -636,7 +636,7 @@ test('Class loader constructors, metadata and resource methods have exact declar
 
 test('E1 and ServiceLoader add 19 delegates while preserving the 152 D4 and earlier overlay bodies', () => {
   assert.equal(inventory.selected.length, 82);
-  assert.equal(inventory.generated.length, 627);
+  assert.equal(inventory.generated.length, 628);
   assert.equal(inventory.unchanged, 2869);
   assert.equal(inventory.generated.filter(entry => isNominalConstantDelegate(entry.className, entry.member.name)).length, 3);
   assert.equal(nominalDescriptorAliases.length, 1, 'Only the held-type descriptor native redirects a stock MethodType method');
@@ -658,7 +658,11 @@ test('E1 and ServiceLoader add 19 delegates while preserving the 152 D4 and earl
     (owner === 'java/lang/invoke/MethodHandles' && ['byteArrayViewVarHandle','byteBufferViewVarHandle',
       'filterValue','filterCoordinates','insertCoordinates','dropCoordinates','permuteCoordinates','collectCoordinates'].includes(name)));
   assert.equal(platform.length,14);
-  const beforeCore = identity.filter(row => !platform.includes(row)).filter(([owner,name,descriptor]) =>
+  const shuffle = identity.filter(([owner,name,descriptor]) =>
+    owner === 'java/util/Collections' && name === 'shuffle' &&
+    descriptor === '(Ljava/util/List;Ljava/util/random/RandomGenerator;)V');
+  assert.equal(shuffle.length,1);
+  const beforeCore = identity.filter(row => !platform.includes(row) && !shuffle.includes(row)).filter(([owner,name,descriptor]) =>
     !mirrorApi(owner, name, descriptor) &&
     !isLoaderApi(owner, name, descriptor) &&
     name !== 'accessFlags' && !unitMethod(owner,name,descriptor) &&
@@ -766,7 +770,7 @@ for (const [operation, result] of [['findFirst', 'Optional'], ['stream', 'stream
 }
 
 test('E1 dispatches each bridge virtually and gives instance delegates their original receivers', () => {
-  for (const [owner, total] of sequences.map((name, i) => [name, [4, 4, 5, 4][i]])) {
+  for (const [owner, total] of sequences.map((name, i) => [name, [5, 4, 5, 4][i]])) {
     const methods = inventory.generated.filter(entry => entry.className === owner);
     assert.equal(methods.length, total);
     if (owner === 'java/util/Collections') {
@@ -792,7 +796,7 @@ test('E1 dispatches each bridge virtually and gives instance delegates their ori
         assert.equal(member.flags, stat ? 9 : 1);
         assert.equal(invoke.opcode, 0xb8);
         assert.equal(target.classInfo.name, 'Ljava/util/Doppio' + (owner.endsWith('Collections') ?
-          'SequencedCollections' : owner.endsWith('LinkedList') ? 'LinkedList' : 'LinkedHash') + ';');
+          (member.name === 'shuffle' ? 'Utilities' : 'SequencedCollections') : owner.endsWith('LinkedList') ? 'LinkedList' : 'LinkedHash') + ';');
         assert.equal(target.nameAndTypeInfo.descriptor, stat ? member.descriptor :
           '(L' + owner + ';' + member.descriptor.slice(1));
       }
@@ -1082,12 +1086,12 @@ test('every generated overlay body passes pure decoding and type checking withou
   const {failures, obligations} = verifyAll(inventory.generated);
   assert.deepEqual(failures, []);
   assert.ok(obligations > 0, 'symbolic obligations are retained, not bypassed or claimed discharged');
-  t.diagnostic('627 generated methods checked; ' + obligations + ' metadata obligations remain for linking');
+  t.diagnostic('628 generated methods checked; ' + obligations + ' metadata obligations remain for linking');
 });
 
 test('all original and generated Code methods in transformed bootstrap classes pass pure verification', t => {
-  assert.equal(inventory.all.length, 3498);
+  assert.equal(inventory.all.length, 3499);
   const {failures, obligations} = verifyAll(inventory.all);
   assert.deepEqual(failures, []);
-  t.diagnostic('3498 methods checked; ' + obligations + ' metadata obligations remain for linking');
+  t.diagnostic('3499 methods checked; ' + obligations + ' metadata obligations remain for linking');
 });
