@@ -59,6 +59,28 @@ The normal CI run only reads this lock.
   reject every extra declaration. A green job can still have outstanding
   gaps. No product certification or complete Java SE verdict follows.
 
+## Current declaration differences
+
+In the [locked comparison](../ci/java_se_linkage.lock.json), every
+required type has the expected binary name, kind and checked flags. The
+remaining differences are member views. An inherited view counts once per
+exposing type and may repeat the same underlying declaration.
+
+| Reference | Type matches | Views checked | Declared gaps | Inherited gaps | Total gaps |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Java 21 | 4,017 | 168,181 | 324 | 116 | 440 |
+| Java 25 | 4,284 | 174,887 | 383 | 126 | 509 |
+
+For example, the outstanding declarations include socket options,
+scheduled fork/join operations in Java 25 and Swing text rendering. The
+ledger also records visibility and modifier differences. Inspect the
+specific entries before choosing a compatibility fix.
+
+```sh
+gzip -dc build/java-se-linkage/jdk25.jsonl.gz |
+  jq -r 'select(.group == "declared" and .state != "shape-present") | [.owner, .id, .descriptor, .state] | @tsv'
+```
+
 ## Behavioral coverage
 
 The [extension probes](../ci/java_library_extensions_test.mjs) run the

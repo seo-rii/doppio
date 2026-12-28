@@ -2,9 +2,11 @@
 
 ## Status
 
-Implemented for 43 transformed Java 8 bootstrap classes and one genuinely
-compiled hidden-class ClassOption enum: 44 exact class-only entries at the
-selected C6 exit. Difficulty: medium-high.
+The selected C6 exit covered 44 entries. The current compiler projection
+contains 159 classes. The [build task](../../tasks/modern_java.ts) lists the
+exact entries and the [smoke test](../../ci/modern_bootstrap_overlay_smoke.sh)
+checks the inventory and byte-for-byte reproducibility. The counts below
+describe the earlier C6 projection.
 
 ## Problem
 

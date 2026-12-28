@@ -18,6 +18,11 @@ count at every callback, including the second top-level read. A second JVM
 process tests the one-time process factory and its two invocations for a
 new stream with a user-supplied filter.
 
+The superclass tests include a class that the resolver cannot find. A
+resolved child can still have a serializable local parent without a
+matching resolved descriptor. The filter sees that parent before custom
+deserialization and skips ancestors already checked.
+
 The suite checks that a rejected class or superclass prevents the fixture's
 custom `readObject` from running. It tests null results, thrown exceptions,
 process defaults and replacements from both `readResolve` and `resolveObject`.
