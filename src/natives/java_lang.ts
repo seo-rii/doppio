@@ -946,6 +946,35 @@ export default function (): any {
 
   class java_lang_DoppioClassLoader {
 
+    public static 'getName(Ljava/lang/ClassLoader;)Ljava/lang/String;'(thread: JVMThread, loader: JVMTypes.java_lang_ClassLoader): JVMTypes.java_lang_String {
+      const name = (<any> loader)['java/net/URLClassLoader/doppioLoaderName'] ||
+        (<any> loader)['java/security/SecureClassLoader/doppioLoaderName'] ||
+        (<any> loader)['java/lang/ClassLoader/doppioLoaderName'];
+      if (name) return name;
+      const system = thread.getJVM().getSystemClassLoader();
+      const app = system === null ? null : system.getLoaderObject();
+      if ((<any> loader)['java/lang/ClassLoader/doppioPlatform'] === true ||
+          (app !== null && loader === (<any> app)['java/lang/ClassLoader/parent'])) {
+        return thread.getJVM().internString('platform');
+      }
+      return loader === app ? thread.getJVM().internString('app') : null;
+    }
+
+    public static 'packageNames(Ljava/lang/ClassLoader;Z)[Ljava/lang/String;'(thread: JVMThread, loader: JVMTypes.java_lang_ClassLoader, unnamedOnly: number): JVMTypes.JVMArray<JVMTypes.java_lang_String> {
+      const names = util.getDefinedPackageNames(loader);
+      const graph = moduleGraph(thread.getBsCl());
+      if (unnamedOnly && graph && loader.$loader) {
+        for (const mod of graph.forLoader(loader.$loader)) mod.packages.forEach(name => names.delete(name));
+      }
+      return util.newArrayFromData<JVMTypes.java_lang_String>(thread, thread.getBsCl(), '[Ljava/lang/String;',
+        Array.from(names, name => util.initString(thread.getBsCl(), name)));
+    }
+
+    public static 'getUnnamedModule(Ljava/lang/ClassLoader;)Ljava/lang/Module;'(thread: JVMThread, loader: JVMTypes.java_lang_ClassLoader): void {
+      thread.setStatus(ThreadStatus.ASYNC_WAITING);
+      util.getClassLoaderUnnamedModule(thread, loader, (module: JVMTypes.java_lang_Object) => thread.asyncReturn(module));
+    }
+
     public static 'getPlatformClassLoader()Ljava/lang/ClassLoader;'(thread: JVMThread): JVMTypes.java_lang_ClassLoader {
       var systemLoader = thread.getJVM().getSystemClassLoader(),
         systemObj = systemLoader === null ? null : systemLoader.getLoaderObject(),
@@ -969,30 +998,12 @@ export default function (): any {
       return platformObj;
     }
 
-    public static 'getDefinedPackage(Ljava/lang/ClassLoader;Ljava/lang/String;)Ljava/lang/Package;'(thread: JVMThread, loader: JVMTypes.java_lang_ClassLoader, name: JVMTypes.java_lang_String): JVMTypes.java_lang_Package {
-      if (name === null) {
-        thread.throwNewException('Ljava/lang/NullPointerException;', '');
-        return null;
-      }
-      var entries = util.getClassLoaderDefinedPackageEntries(loader),
-        packageName = name.toString(),
-        i: number;
-      for (i = 0; i < entries.length; i++) {
-        if (entries[i].name === packageName) {
-          return entries[i].pkg;
-        }
-      }
-      return null;
+    public static 'packageTable(Ljava/lang/ClassLoader;)Ljava/util/Map;'(thread: JVMThread, loader: JVMTypes.java_lang_ClassLoader): JVMTypes.java_util_Map {
+      return (<any> loader)['java/lang/ClassLoader/packages'];
     }
 
-    public static 'getDefinedPackages(Ljava/lang/ClassLoader;)[Ljava/lang/Package;'(thread: JVMThread, loader: JVMTypes.java_lang_ClassLoader): JVMTypes.JVMArray<JVMTypes.java_lang_Package> {
-      var entries = util.getClassLoaderDefinedPackageEntries(loader),
-        values: JVMTypes.java_lang_Package[] = [],
-        i: number;
-      for (i = 0; i < entries.length; i++) {
-        values.push(entries[i].pkg);
-      }
-      return util.newArrayFromData<JVMTypes.java_lang_Package>(thread, thread.getBsCl(), '[Ljava/lang/Package;', values);
+    public static 'packageOwner(Ljava/lang/Package;)Ljava/lang/ClassLoader;'(thread: JVMThread, pkg: JVMTypes.java_lang_Package): JVMTypes.java_lang_ClassLoader {
+      return (<any> pkg)['java/lang/Package/loader'];
     }
 
   }

@@ -4330,6 +4330,22 @@ function hasJdbcDefaults(type: string): boolean {
     type === 'Ljava/sql/DatabaseMetaData;' || type === 'Ljava/sql/DriverManager;' || !!jdbcFactories[type];
 }
 
+function isLoaderApi(typeStr: string): boolean {
+  return typeStr === 'Ljava/lang/ClassLoader;' || typeStr === 'Ljava/security/SecureClassLoader;' ||
+    typeStr === 'Ljava/net/URLClassLoader;';
+}
+
+// Each declaring class owns its named constructor's final field. Keeping the name on
+// the loader preserves identity even when two loaders override equals/hashCode.
+function addLoaderNameField(data: Buffer): Buffer {
+  const pool = constantPoolEnd(data), fields = pool.offset + 8 + 2 * data.readUInt16BE(pool.offset + 6);
+  const end = methodsInfo(data, pool.offset).countOffset;
+  return Buffer.concat([data.slice(0, 8), u2(pool.count + 2), data.slice(10, pool.offset),
+    utf8Constant('doppioLoaderName'), utf8Constant('Ljava/lang/String;'), data.slice(pool.offset, fields),
+    u2(data.readUInt16BE(fields) + 1), data.slice(fields + 2, end),
+    u2(0x1012), u2(pool.count), u2(pool.count + 1), u2(0), data.slice(end)]);
+}
+
 function isTextUI(typeStr: string): boolean {
   return typeStr === 'Ljavax/swing/plaf/TextUI;' || typeStr === 'Ljavax/swing/text/JTextComponent;' ||
     typeStr === 'Ljavax/swing/plaf/basic/BasicTextUI;' || typeStr === 'Ljavax/swing/plaf/multi/MultiTextUI;';
@@ -4363,6 +4379,7 @@ function addLibraryOverlays(data: Buffer, typeStr: string): Buffer {
   const owner = data.readUInt16BE(pool.offset + 2), thread = typeStr === 'Ljava/lang/Thread;';
   const jdbc = hasJdbcDefaults(typeStr);
   const helper = cls(hasAccessFlags(typeStr) ? 'jdk/internal/doppio/DoppioFlags' :
+    isLoaderApi(typeStr) ? 'java/lang/DoppioClassLoader' :
     typeStr === 'Ljavax/swing/plaf/multi/MultiTextUI;' ? 'javax/swing/plaf/multi/DoppioMultiText' :
     isTextUI(typeStr) ? 'javax/swing/plaf/basic/DoppioText' :
     typeStr === 'Ljava/awt/Component;' ? 'java/awt/DoppioComponent' :
@@ -4399,6 +4416,53 @@ function addLibraryOverlays(data: Buffer, typeStr: string): Buffer {
   }
   if (hasAccessFlags(typeStr)) {
     delegate('accessFlags', '', 'Ljava/util/Set;', [0x2a], false, '()Ljava/util/Set<Ljava/lang/reflect/AccessFlag;>;');
+  } else if (isLoaderApi(typeStr)) {
+    const loader = 'Ljava/lang/ClassLoader;', string = 'Ljava/lang/String;', url = 'Ljava/net/URL;';
+    const urls = typeStr === 'Ljava/net/URLClassLoader;';
+    const resources = cls('java/lang/ClassLoader$DoppioResources');
+    const checkName = ref(resources, 'checkName', '(' + string + ')V');
+    const pair = add(Buffer.concat([Buffer.from([12]), u2(utf8('doppioLoaderName')), u2(utf8(string))]));
+    const field = add(Buffer.concat([Buffer.from([9]), u2(owner), u2(pair)]));
+
+    // Invoke the existing constructor to preserve the retained library's security context,
+    // parallel lock registration, URL path and URLStreamHandlerFactory handling.
+    for (const factory of (urls ? [false, true] : [false])) {
+      const args = (urls ? '[' + url : '') + loader + (factory ? 'Ljava/net/URLStreamHandlerFactory;' : '');
+      const loads = factory ? [0x2a, 0x2c, 0x2d, 0x19, 4] : urls ? [0x2a, 0x2c, 0x2d] : [0x2a, 0x2c];
+      const validate = urls ? [Buffer.from([0x2c, 0xb8]), u2(ref(resources, 'checkURLs', '([' + url + ')V'))] : [];
+      declare(urls ? 1 : 4, '<init>', '(' + string + args + ')V', factory ? 5 : urls ? 4 : 3, Buffer.concat([
+        Buffer.from([0x2b, 0xb8]), u2(checkName), ...validate,
+        Buffer.from(loads.concat([0xb7])), u2(ref(owner, '<init>', '(' + args + ')V')),
+        Buffer.from([0x2a, 0x2b, 0xb5]), u2(field), Buffer.from([0xb1])
+      ]));
+    }
+    if (typeStr === loader) {
+      const signature = (value: string) => Buffer.concat([u2(utf8('Signature')), u4(2), u2(utf8(value))]);
+      delegate('getName', '', string, [0x2a]);
+      declare(0x11, 'getUnnamedModule', '()Ljava/lang/Module;', 1, Buffer.concat([
+        Buffer.from([0x2a, 0xb8]), u2(ref(helper, 'getUnnamedModule', '(' + loader + ')Ljava/lang/Module;')),
+        Buffer.from([0xb0])
+      ]));
+      declare(0x11, 'isRegisteredAsParallelCapable', '()Z', 1, Buffer.concat([
+        Buffer.from([0x2a, 0xb6]), u2(ref(cls('java/lang/Object'), 'getClass', '()Ljava/lang/Class;')),
+        Buffer.from([0xb8]), u2(ref(cls('java/lang/ClassLoader$ParallelLoaders'), 'isRegistered', '(Ljava/lang/Class;)Z')),
+        Buffer.from([0xac])
+      ]));
+      const stream = 'Ljava/util/stream/Stream;';
+      declare(1, 'resources', '(' + string + ')' + stream, 2, Buffer.concat([
+        Buffer.from([0x2a, 0x2b, 0xb8]), u2(ref(resources, 'stream', '(' + loader + string + ')' + stream)),
+        Buffer.from([0xb0])
+      ]), [signature('(' + string + ')Ljava/util/stream/Stream<Ljava/net/URL;>;')]);
+      const args = string + string;
+      declare(4, 'findClass', '(' + args + ')Ljava/lang/Class;', 3, Buffer.concat([
+        Buffer.from([0x2a, 0x2b, 0x2c, 0xb8]), u2(ref(helper, 'findClass', '(' + loader + args + ')Ljava/lang/Class;')),
+        Buffer.from([0xb0])
+      ]), [signature('(' + args + ')Ljava/lang/Class<*>;')]);
+      declare(4, 'findResource', '(' + args + ')' + url, 3, Buffer.concat([
+        Buffer.from([0x2a, 0x2b, 0x2c, 0xb8]), u2(ref(helper, 'findResource', '(' + loader + args + ')' + url)),
+        Buffer.from([0xb0])
+      ]), [Buffer.concat([u2(utf8('Exceptions')), u4(4), u2(1), u2(cls('java/io/IOException'))])]);
+    }
   } else if (typeStr === 'Ljavax/swing/JComponent;') {
     const result = 'Ljavax/swing/plaf/ComponentUI;';
     const pair = add(Buffer.concat([Buffer.from([12]), u2(utf8('ui')), u2(utf8(result))]));
@@ -5606,6 +5670,7 @@ export function applyModernBootstrapOverlays(typeStr: string, data: Buffer, unic
     data = addJavaLangClassLoaderModernOverlays(data);
     data = addJavaLangClassLoaderPackageModernOverlays(data);
   }
+  if (isLoaderApi(typeStr)) data = addLibraryOverlays(addLoaderNameField(data), typeStr);
   if (typeStr === 'Ljava/lang/System;') {
     data = addJavaLangSystemModernOverlays(data);
   }

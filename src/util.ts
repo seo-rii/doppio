@@ -950,15 +950,28 @@ export function getClassLoaderDefinedPackageEntries(loaderObj: JVMTypes.java_lan
       node = table.array[i];
       while (node !== null) {
         key = (<JVMTypes.java_lang_String> (<any> node)['java/util/HashMap$Node/key']);
-        entries.push({
-          name: key.toString(),
-          pkg: (<any> node)['java/util/HashMap$Node/value']
-        });
+        const pkg = (<any> node)['java/util/HashMap$Node/value'];
+        if (pkg && pkg['java/lang/Package/loader'] === loaderObj) entries.push({ name: key.toString(), pkg });
         node = (<any> node)['java/util/HashMap$Node/next'];
       }
     }
   }
   return entries;
+}
+
+// The retained ClassLoader also caches parent lookups in its package table.
+// Raw defineClass calls can publish classes without an explicit definePackage.
+export function getDefinedPackageNames(loaderObj: JVMTypes.java_lang_ClassLoader): Set<string> {
+  const names = new Set(getClassLoaderDefinedPackageEntries(loaderObj).map(entry => entry.name));
+  const loader = loaderObj.$loader;
+  if (loader) {
+    for (const type of loader.getLoadedClassNames()) {
+      if (type[0] !== 'L') continue;
+      const cls = loader.getLoadedClass(type);
+      if (cls && cls.getLoader() === loader) names.add(cls.getPackageName());
+    }
+  }
+  return names;
 }
 
 export function getClassLoaderUnnamedModule(thread: JVMThread, loaderObj: JVMTypes.java_lang_ClassLoader, cb: (module: JVMTypes.java_lang_Object) => void): void {
@@ -977,11 +990,10 @@ export function getClassLoaderUnnamedModule(thread: JVMThread, loaderObj: JVMTyp
       return;
     }
     var moduleCons = moduleClass.getConstructor(thread),
-      module = new moduleCons(thread),
-      packages = getClassLoaderDefinedPackageEntries(loaderObj).map((entry) => initString(thread.getBsCl(), entry.name));
+      module = new moduleCons(thread);
     (<any> module)['java/lang/Module/name'] = null;
     (<any> module)['java/lang/Module/loader'] = loaderObj;
-    (<any> module)['java/lang/Module/packages'] = newArrayFromData<JVMTypes.java_lang_String>(thread, thread.getBsCl(), '[Ljava/lang/String;', packages);
+    (<any> module)['java/lang/Module/packages'] = newArrayFromData<JVMTypes.java_lang_String>(thread, thread.getBsCl(), '[Ljava/lang/String;', []);
     (<any> loaderObj)['java/lang/ClassLoader/doppioUnnamedModule'] = module;
     cb(module);
   });

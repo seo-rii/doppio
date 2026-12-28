@@ -56,12 +56,8 @@ the minimal Scala compile-and-run smoke in 58 seconds. All were below their
 
 ## Implementation Shape
 
-The existing `ClassLoader.resources(String)` synthetic method is inserted into
-the `ClassData` method table and has a custom reflection object. That pattern is
-acceptable for stable, isolated methods, but it does not provide ordinary
-parsed-method metadata.
-
-`Runtime.version()` instead uses this specialized first implementation:
+The bootstrap overlays supply parsed methods with ordinary reflection slots.
+The initial `Runtime.version()` implementation works as follows.
 
 - `ClassLoader.ts` adds the method name, descriptor, helper method reference,
   and a four-byte `invokestatic`/`areturn` `Code` attribute to the loaded
@@ -191,7 +187,7 @@ methods:
 
 - `ClassLoader.ts` injects ordinary public final `getDefinedPackage(String)`
   and `getDefinedPackages()` methods. Their bytecode passes the receiver to
-  package-private native `DoppioClassLoader` helpers, preserving exact-loader
+  package-private `DoppioClassLoader` helpers, preserving exact-loader
   package ownership while sharing the existing package-table implementation.
 - The previous slot-less constant-pool fallbacks were removed, so direct
   calls, reflection slots, `Method.invoke`, and `Lookup.unreflect` all resolve
@@ -204,6 +200,45 @@ methods:
   package fixture remains a separate regression.
 - The compiler-discovery gates passed locally on 2026-07-13 in 146 seconds for
   Kotlin 2.4.0 and 135 seconds for Scala 2.13.18.
+
+### Loader names, resources and unnamed modules
+
+The Java 9 named constructors of `ClassLoader`, `SecureClassLoader` and
+`URLClassLoader` call the corresponding retained constructors after validating
+their arguments. Each new constructor stores its name in a private final
+synthetic field of its declaring class. This keeps names distinct even when
+two loaders compare equal. The application and platform names refer to the
+VM's system loader and its parent. Parallel status comes from the retained
+registration table for the exact runtime class.
+
+`ClassLoader.getUnnamedModule()` and `Class.getModule()` share the loader's
+cached module object. Unnamed package snapshots include new local definitions
+and explicit packages. They exclude parent cache entries, initiated classes
+defined elsewhere, and packages owned by named modules. For a raw class
+definition, a defined-package lookup materializes a missing local `Package`
+under the retained package table's lock. The compiler uses the retained
+`Package` constructor only as a compilation dependency.
+
+The protected two-argument lookup methods implement the base behavior.
+A null module name delegates to the one-argument virtual method, with a
+missing class translated to null. Non-null module names yield null. Subclasses
+can override either overload. The resource stream validates its argument
+immediately and defers enumeration and I/O exceptions until consumption.
+
+Run `node ci/loader_ownership.mjs` after building both release runners with the
+pinned JDKs configured. The matrix compares the same class files on JDK 21
+and 25, Node and Chromium, including child definitions, package snapshots,
+reflection, a method handle, URL paths, a stream handler factory, and lazy
+resource failures. Results go to `build/loader-ownership-*/results.json`.
+
+The retained URL search implementation and the VM's existing module graph
+still determine actual class and resource visibility. The probe uses local
+URLs and a custom resource enumeration. It does not certify network protocols,
+manifest sealing, security-manager permissions or a complete platform module
+image. The platform-loader caller-sensitive annotation follows JDK 21.
+JDK 25 no longer exposes this annotation.
+
+### Package names and reflection metadata
 
 The Java 9 `Class.getPackageName()` overlay is a parsed ordinary method:
 

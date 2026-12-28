@@ -134,7 +134,8 @@ public final class Module implements AnnotatedElement {
   public Set<String> getPackages() {
     // An unnamed module reports a detached, mutable snapshot of its
     // loader's packages. A named module exposes the fixed descriptor set.
-    Set<String> snapshot = new HashSet<>(Arrays.asList(packages));
+    String[] current = !isNamed() && loader != null ? DoppioClassLoader.packageNames(loader, true) : packages;
+    Set<String> snapshot = new HashSet<>(Arrays.asList(current));
     return isNamed() ? java.util.Collections.unmodifiableSet(snapshot) : snapshot;
   }
 

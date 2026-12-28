@@ -95,6 +95,7 @@ const exactClasses = [
   'java/lang/reflect/Constructor', 'java/lang/reflect/AccessibleObject', 'java/lang/reflect/Field',
   'sun/reflect/annotation/TypeAnnotation$LocationInfo', 'sun/reflect/annotation/AnnotatedTypeFactory',
   'sun/reflect/generics/reflectiveObjects/ParameterizedTypeImpl', 'java/lang/ClassLoader',
+  'java/security/SecureClassLoader', 'java/net/URLClassLoader',
   'java/lang/System', 'java/lang/Runtime', 'java/lang/Character', 'java/lang/Math', 'java/lang/StrictMath',
   'java/lang/AbstractStringBuilder', 'java/lang/StringBuilder', 'java/lang/StringBuffer', 'java/lang/String',
   'java/util/regex/Matcher', 'java/util/regex/Pattern', 'java/util/concurrent/TimeUnit', 'java/time/Duration',
@@ -500,10 +501,34 @@ test('the concrete TimeUnit delegates cover every unit, primitive conversion and
   assert.deepEqual(actual, unitBodies);
 });
 
+const loaderApi = [
+  ['java/lang/ClassLoader', '<init>', '(Ljava/lang/String;Ljava/lang/ClassLoader;)V', 4],
+  ['java/lang/ClassLoader', 'getName', '()Ljava/lang/String;', 1],
+  ['java/lang/ClassLoader', 'getUnnamedModule', '()Ljava/lang/Module;', 17],
+  ['java/lang/ClassLoader', 'isRegisteredAsParallelCapable', '()Z', 17],
+  ['java/lang/ClassLoader', 'findClass', '(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/Class;', 4],
+  ['java/lang/ClassLoader', 'findResource', '(Ljava/lang/String;Ljava/lang/String;)Ljava/net/URL;', 4],
+  ['java/lang/ClassLoader', 'resources', '(Ljava/lang/String;)Ljava/util/stream/Stream;', 1],
+  ['java/security/SecureClassLoader', '<init>', '(Ljava/lang/String;Ljava/lang/ClassLoader;)V', 4],
+  ['java/net/URLClassLoader', '<init>', '(Ljava/lang/String;[Ljava/net/URL;Ljava/lang/ClassLoader;)V', 1],
+  ['java/net/URLClassLoader', '<init>', '(Ljava/lang/String;[Ljava/net/URL;Ljava/lang/ClassLoader;Ljava/net/URLStreamHandlerFactory;)V', 1]
+];
+
+function isLoaderApi(owner, name, descriptor) {
+  return loaderApi.some(([o, n, d]) => o === owner && n === name && d === descriptor);
+}
+
+test('Class loader constructors, metadata and resource methods have exact declarations with Code', () => {
+  const rows = inventory.generated
+    .filter(({className, member}) => isLoaderApi(className, member.name, member.descriptor))
+    .map(({className, member}) => [className, member.name, member.descriptor, member.flags]);
+  assert.deepEqual(rows.sort(), loaderApi.slice().sort());
+});
+
 test('E1 and ServiceLoader add 19 delegates while preserving the 152 D4 and earlier overlay bodies', () => {
-  assert.equal(inventory.selected.length, 74);
-  assert.equal(inventory.generated.length, 579);
-  assert.equal(inventory.unchanged, 2651);
+  assert.equal(inventory.selected.length, 76);
+  assert.equal(inventory.generated.length, 589);
+  assert.equal(inventory.unchanged, 2683);
   assert.equal(inventory.generated.filter(entry => isNominalConstantDelegate(entry.className, entry.member.name)).length, 3);
   assert.equal(nominalDescriptorAliases.length, 1, 'Only the held-type descriptor native redirects a stock MethodType method');
   assert.equal(inventory.generated.filter(entry => isHiddenClassDelegate(entry.className, entry.member.name)).length, 15);
@@ -518,6 +543,7 @@ test('E1 and ServiceLoader add 19 delegates while preserving the 152 D4 and earl
   ]);
   assert.ok(flags.every(([, , desc, access]) => desc === '()Ljava/util/Set;' && access === 1));
   const beforeCore = identity.filter(([owner,name,descriptor]) =>
+    !isLoaderApi(owner, name, descriptor) &&
     name !== 'accessFlags' && !unitMethod(owner,name,descriptor) &&
     !(owner === 'java/time/Duration' && name === 'truncatedTo' && descriptor === '(Ljava/time/temporal/TemporalUnit;)Ljava/time/Duration;') &&
     owner !== 'java/io/Console' && !valueDescriptor(owner,name) && !regexMethod(owner,name) && !numericMethod(owner,name,descriptor) && !coreLibraryMethod(owner,name,descriptor));
@@ -938,12 +964,12 @@ test('every generated overlay body passes pure decoding and type checking withou
   const {failures, obligations} = verifyAll(inventory.generated);
   assert.deepEqual(failures, []);
   assert.ok(obligations > 0, 'symbolic obligations are retained, not bypassed or claimed discharged');
-  t.diagnostic('579 generated methods checked; ' + obligations + ' metadata obligations remain for linking');
+  t.diagnostic('589 generated methods checked; ' + obligations + ' metadata obligations remain for linking');
 });
 
 test('all original and generated Code methods in transformed bootstrap classes pass pure verification', t => {
-  assert.equal(inventory.all.length, 3230);
+  assert.equal(inventory.all.length, 3272);
   const {failures, obligations} = verifyAll(inventory.all);
   assert.deepEqual(failures, []);
-  t.diagnostic('3230 methods checked; ' + obligations + ' metadata obligations remain for linking');
+  t.diagnostic('3272 methods checked; ' + obligations + ' metadata obligations remain for linking');
 });

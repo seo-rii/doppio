@@ -192,7 +192,7 @@ export const layerMethods = {
     });
     for (const mod of bindings) {
       const loader = mod.loader.getLoaderObject();
-      if (!loader || util.getClassLoaderDefinedPackageEntries(loader).some(pkg => mod.packages.has(pkg.name))) return false;
+      if (!loader || Array.from(util.getDefinedPackageNames(loader)).some(pkg => mod.packages.has(pkg))) return false;
     }
     return ensureGraph(thread).register(layer, bindings);
   },

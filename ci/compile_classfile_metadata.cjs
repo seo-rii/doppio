@@ -23,7 +23,7 @@ const supportEntries = [
   // Compile the model replacements against unchanged Java 8 language-model
   // interfaces and their compiler API dependencies. Only source outputs ship.
   'javax/lang/model/', 'javax/annotation/processing/', 'javax/tools/',
-  'java/lang/Thread.class', 'java/lang/ThreadLocal.class', 'java/util/ServiceLoader.class',
+  'java/lang/Package.class', 'java/lang/Thread.class', 'java/lang/ThreadLocal.class', 'java/util/ServiceLoader.class',
   'java/util/HashMap.class', 'java/util/HashMap$Node.class', 'java/util/HashMap$TreeNode.class',
   'java/util/regex/Matcher.class', 'java/util/regex/Pattern.class',
   'java/util/Locale.class', 'sun/util/locale/BaseLocale.class', 'sun/util/locale/LocaleExtensions.class',
