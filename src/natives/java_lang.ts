@@ -1311,10 +1311,8 @@ export default function (): any {
   class java_lang_reflect_Array {
 
     public static 'getLength(Ljava/lang/Object;)I'(thread: JVMThread, arr: JVMTypes.JVMArray<JVMTypes.java_lang_Object>): number {
-      if (verifyArray(thread, arr)) {
-        if (isNotNull(thread, arr)) {
-          return arr.array.length;
-        }
+      if (isNotNull(thread, arr) && verifyArray(thread, arr)) {
+        return arr.array.length;
       }
     }
 

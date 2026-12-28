@@ -45,6 +45,9 @@ public class Java13ByteBuffer {
     direct.put(0, new byte[] { -1, -2 });
     System.out.println(direct.get(0) + ":" + direct.get(1) + ":" + direct.position());
 
+    printFailure("reflect-null", () -> java.lang.reflect.Array.getLength(null));
+    printFailure("reflect-non-array", () -> java.lang.reflect.Array.getLength(getBuffer));
+    System.out.println(java.lang.reflect.Array.getLength(new byte[3]));
     printFailure("get-null", () -> getBuffer.get(0, null, 0, 1));
     printFailure("get-array-range", () -> getBuffer.get(0, new byte[2], 1, 2));
     printFailure("get-buffer-range", () -> getBuffer.get(3, new byte[2], 0, 2));
