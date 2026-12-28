@@ -72,6 +72,13 @@ identifiers. These are bounded comparisons. Missing provider integrations,
 image codecs, serialization behavior and untested language and VM contracts
 remain open.
 
+The subsequent checks also cover explicit input-filter policies, logging
+providers, regular expressions, provider dispatch, nominal constants,
+chronology, component policies and typed layout handles. In particular,
+[filter configuration](input-filter-policies.md) does not enforce a policy
+during ObjectInputStream reads. The declaration ledger and the individual
+host reports must be read separately.
+
 ## Earlier evidence
 
 The follow-up to `2e2b4b529` extends the original profiles. D3 and E1

@@ -203,6 +203,34 @@ jobs:
           node ci/java_provider_dispatch_test.mjs
           test -s build/java-provider-dispatch-results.json
 
+      - name: Check layout path handles and segment lifetime
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node ci/java_layout_access_test.mjs
+          test -s build/java-layout-access-results.json
+
+      - name: Check nominal values and enum descriptors
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node ci/java_value_descriptors_test.mjs
+          test -s build/java-value-descriptors-results.json
+
+      - name: Check chronology operations and local dates
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node ci/java_time_values_test.mjs
+          test -s build/java-time-values-results.json
+
+      - name: Check component focus overloads and Swing action policies
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node ci/component_policies.mjs
+          test -s build/component-policies-*/results.json
+
       # Reuse one runtime and retain independent failures without hiding them.
       - name: Check weak reference registration and mapping ownership
         if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
@@ -365,6 +393,10 @@ jobs:
             build/java-logger-results.json
             build/java-regex-results.json
             build/java-provider-dispatch-results.json
+            build/java-layout-access-results.json
+            build/java-value-descriptors-results.json
+            build/java-time-values-results.json
+            build/component-policies-*/results.json
             build/java-reference-collection-results.json
             build/java-soft-reference-results.json
             build/java-library-extensions-results.json
