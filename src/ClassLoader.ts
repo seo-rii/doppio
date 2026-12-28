@@ -1,6 +1,7 @@
 import {patchPlatform} from './PlatformOverlays';
 import {applyNetworkOverlays} from './NetworkOverlays';
 import {applyUtilityOverlays} from './UtilityOverlays';
+import {applyDesktopOverlays} from './DesktopOverlays';
 import {moduleGraph} from './ModuleGraph';
 import {unicodeSubset} from './UnicodeProperties';
 import {ClassData, ReferenceClassData, ArrayClassData, PrimitiveClassData, ClassFileVersionError} from './ClassData';
@@ -6033,7 +6034,8 @@ export function applyModernBootstrapOverlays(typeStr: string, data: Buffer, unic
     data = addNestedTypeMetadata(data, 'java/text/NumberFormat', 'Style', 0x4019);
   }
   if (hasAccessFlags(typeStr)) data = addLibraryOverlays(data, typeStr, javaRelease);
-  return patchPlatform(typeStr, data, javaRelease, {u2, u4, utf8Constant, constantPoolEnd, skipMember});
+  data = patchPlatform(typeStr, data, javaRelease, {u2, u4, utf8Constant, constantPoolEnd, skipMember});
+  return applyDesktopOverlays(typeStr, data, javaRelease, constantPoolEnd, skipMember);
 }
 
 export type ClassDerivationPath = Set<ReferenceClassData<JVMTypes.java_lang_Object>>;

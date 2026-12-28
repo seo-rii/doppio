@@ -1,0 +1,484 @@
+/**
+ * Desktop bootstrap additions run after the shared overlays. Retain existing
+ * constant pool indices, untouched member bytes, and the SDK's class attributes.
+ */
+interface Member {
+  start: number;
+  end: number;
+  name: string;
+  descriptor: string;
+}
+type PoolReader = (data: Buffer, names: {[index: number]: string}, refs?: number[], offsets?: number[]) => {count: number; offset: number};
+type Skip = (data: Buffer, offset: number) => number;
+type Code = (number | Buffer)[];
+
+function u2(n: number): Buffer {
+  const b = Buffer.alloc(2);
+  b.writeUInt16BE(n, 0);
+  return b;
+}
+function u4(n: number): Buffer {
+  const b = Buffer.alloc(4);
+  b.writeUInt32BE(n, 0);
+  return b;
+}
+function bytes(code: Code): Buffer {
+  return Buffer.concat(code.map(part => typeof part === 'number' ? Buffer.from([part]) : part));
+}
+
+class Desktop {
+  private offsets: number[] = [];
+  private names: {[index: number]: string} = {};
+  private constants: Buffer[] = [];
+  private next: number;
+  private poolEnd: number;
+  private owner: number;
+  private interfaces: number[] = [];
+  private fields: Member[];
+  private methods: Member[];
+  private newFields: Buffer[] = [];
+  private newMethods: Buffer[] = [];
+  private changes = new Map<Member, Buffer>();
+  private end: number;
+
+  constructor(public name: string, private data: Buffer, poolReader: PoolReader, skip: Skip) {
+    const pool = poolReader(data, this.names, undefined, this.offsets);
+    this.next = pool.count;
+    this.poolEnd = pool.offset;
+    this.owner = data.readUInt16BE(pool.offset + 2);
+    let pos = pool.offset + 8 + 2 * data.readUInt16BE(pool.offset + 6);
+    const members = (): Member[] => {
+      const list: Member[] = [], count = data.readUInt16BE(pos);
+      pos += 2;
+      for (let i = 0; i < count; i++) {
+        const end = skip(data, pos);
+        list.push({start: pos, end, name: this.names[data.readUInt16BE(pos + 2)],
+          descriptor: this.names[data.readUInt16BE(pos + 4)]});
+        pos = end;
+      }
+      return list;
+    };
+    this.fields = members();
+    this.methods = members();
+    this.end = pos;
+  }
+
+  private cp(item: Buffer): Buffer {
+    this.constants.push(item);
+    return u2(this.next++);
+  }
+  private utf(s: string): Buffer {
+    const value = Buffer.from(s, 'utf8');
+    return this.cp(bytes([1, u2(value.length), value]));
+  }
+  cls(name: string): Buffer {
+    return name === this.name ? u2(this.owner) : this.cp(bytes([7, this.utf(name)]));
+  }
+  integer(n: number): Buffer { return this.cp(bytes([3, u4(n)])); }
+  remove(name: string, desc: string): void {
+    this.methods.splice(this.methods.indexOf(this.find(name, desc)), 1);
+  }
+  string(s: string): Buffer { return this.cp(bytes([8, this.utf(s)])); }
+  ref(name: string, descriptor: string, owner = this.name, tag = 10): Buffer {
+    const target = this.cls(owner), pair = this.cp(bytes([12, this.utf(name), this.utf(descriptor)]));
+    return this.cp(bytes([tag, target, pair]));
+  }
+  /** Retarget only the specified symbolic method reference, without rewriting
+   * instruction offsets or sharing an edited buffer with another runtime. */
+  redirect(owner: string, name: string, descriptor: string, to: string): void {
+    const data = this.data;
+    for (const offset of this.offsets) {
+      if (offset === undefined || data[offset] !== 10) continue;
+      const host = this.offsets[data.readUInt16BE(offset + 1)], nt = this.offsets[data.readUInt16BE(offset + 3)];
+      if (this.names[data.readUInt16BE(host + 1)] !== owner ||
+          this.names[data.readUInt16BE(nt + 1)] !== name || this.names[data.readUInt16BE(nt + 3)] !== descriptor) continue;
+      const pair = this.cp(bytes([12, this.utf(to), this.utf(descriptor)]));
+      this.data = Buffer.from(data);
+      pair.copy(this.data, offset + 3);
+      return;
+    }
+    throw new Error('Missing SDK method reference ' + owner + '.' + name);
+  }
+  fieldRef(name: string, descriptor: string, owner = this.name): Buffer {
+    return this.ref(name, descriptor, owner, 9);
+  }
+  implement(name: string): void {
+    this.interfaces.push(this.cls(name).readUInt16BE(0));
+  }
+  private find(name: string, desc?: string): Member {
+    const item = (desc ? this.methods : this.fields).find(m => m.name === name && (!desc || m.descriptor === desc));
+    if (!item) throw new Error('Missing SDK member ' + this.name + '.' + name + (desc || ''));
+    return item;
+  }
+  alias(name: string, desc: string, alias: string, flags: number): void {
+    const m = this.find(name, desc);
+    this.changes.set(m, bytes([u2(flags), this.utf(alias), this.data.slice(m.start + 4, m.end)]));
+  }
+  flags(name: string, flags: number, desc?: string): void {
+    const m = this.find(name, desc);
+    this.changes.set(m, bytes([u2(flags), this.data.slice(m.start + 2, m.end)]));
+  }
+  field(name: string, desc: string, flags: number, value?: string): void {
+    const attributes = value === undefined ? u2(0) : bytes([u2(1), this.utf('ConstantValue'), u4(2), this.string(value)]);
+    this.newFields.push(bytes([u2(flags), this.utf(name), this.utf(desc), attributes]));
+  }
+  private args(desc: string, flags: number): {loads: Code; locals: number} {
+    const loads: Code = [];
+    let locals = 0;
+    if (!(flags & 8)) { loads.push(0x2a); locals++; }
+    for (const arg of desc.slice(1, desc.indexOf(')')).match(/\[*(?:L[^;]+;|[ZBCSIJFD])/g) || []) {
+      loads.push(arg[0] === '[' || arg[0] === 'L' ? 0x19 :
+        arg === 'F' ? 0x17 : arg === 'D' ? 0x18 : arg === 'J' ? 0x16 : 0x15, locals);
+      locals += arg === 'D' || arg === 'J' ? 2 : 1;
+    }
+    return {loads, locals};
+  }
+  method(name: string, desc: string, flags: number, code: Code, signature?: string, errors: string[] = [],
+      replace = false, frames: number[] = []): void {
+    const attrs: Buffer[] = [];
+    if (code) {
+      const body = bytes(code), locals = this.args(desc, flags).locals;
+      // Same-frame branch targets have empty operand stacks and unchanged locals.
+      const map = frames.length ? bytes([this.utf('StackMapTable'), u4(frames.length + 2), u2(frames.length),
+        ...frames.map((pc, i) => i === 0 ? pc : pc - frames[i - 1] - 1)]) : Buffer.alloc(0);
+      attrs.push(bytes([this.utf('Code'), u4(body.length + 12 + map.length), u2(locals + 8), u2(locals), u4(body.length),
+        body, u2(0), u2(frames.length ? 1 : 0), map]));
+    }
+    if (signature) attrs.push(bytes([this.utf('Signature'), u4(2), this.utf(signature)]));
+    if (errors.length) attrs.push(bytes([this.utf('Exceptions'), u4(2 + 2 * errors.length), u2(errors.length),
+      ...errors.map(e => this.cls(e))]));
+    const item = bytes([u2(flags), this.utf(name), this.utf(desc), u2(attrs.length), ...attrs]);
+    if (replace) this.changes.set(this.find(name, desc), item);
+    else this.newMethods.push(item);
+  }
+  delegate(name: string, desc: string, flags: number, helper: string, options: {
+      target?: string; receiver?: string; extra?: string; after?: Code; signature?: string; errors?: string[]; replace?: boolean
+    } = {}): void {
+    const end = desc.indexOf(')'), ret = desc.slice(end + 1);
+    const owner = flags & 8 ? '' : 'L' + (options.receiver || this.name) + ';';
+    const target = '(' + owner + desc.slice(1, end) + (options.extra || '') + ')' + ret;
+    this.method(name, desc, flags, [...this.args(desc, flags).loads, ...(options.after || []),
+      0xb8, this.ref(options.target || name, target, helper),
+      ret === 'V' ? 0xb1 : ret === 'F' ? 0xae : 'L['.indexOf(ret[0]) >= 0 ? 0xb0 : 0xac],
+      options.signature, options.errors, options.replace);
+  }
+  // Extend straight-line initialization at its terminal return. Existing jump
+  // targets and stack map frame offsets remain valid.
+  initialize(code: Code, constructor?: string): void {
+    if (!constructor && !this.methods.some(m => m.name === '<clinit>')) {
+      this.method('<clinit>', '()V', 8, [...code, 0xb1]);
+      return;
+    }
+    const m = this.find(constructor ? '<init>' : '<clinit>', constructor || '()V');
+    let attr = m.start + 8;
+    while (attr < m.end && this.names[this.data.readUInt16BE(attr)] !== 'Code') attr += 6 + this.data.readUInt32BE(attr + 2);
+    if (attr >= m.end) throw new Error('Missing initializer Code in ' + this.name);
+    const body = bytes(code), length = this.data.readUInt32BE(attr + 10), last = attr + 14 + length - 1;
+    if (this.data[last] !== 0xb1) throw new Error('Unexpected initializer exit in ' + this.name);
+    this.changes.set(m, bytes([this.data.slice(m.start, attr + 2), u4(this.data.readUInt32BE(attr + 2) + body.length),
+      u2(Math.max(8, this.data.readUInt16BE(attr + 6))), this.data.slice(attr + 8, attr + 10),
+      u4(length + body.length), this.data.slice(attr + 14, last), body, this.data.slice(last, m.end)]));
+  }
+  finish(): Buffer {
+    const data = this.data, cp = this.poolEnd, count = data.readUInt16BE(cp + 6);
+    const emit = (item: Member) => this.changes.get(item) || data.slice(item.start, item.end);
+    return Buffer.concat([data.slice(0, 8), u2(this.next), data.slice(10, cp), ...this.constants,
+      data.slice(cp, cp + 6), u2(count + this.interfaces.length), data.slice(cp + 8, cp + 8 + 2 * count),
+      ...this.interfaces.map(u2), u2(this.fields.length + this.newFields.length), ...this.fields.map(emit), ...this.newFields,
+      u2(this.methods.length + this.newMethods.length), ...this.methods.map(emit), ...this.newMethods, data.slice(this.end)]);
+  }
+}
+
+const swing = 'javax/swing/DoppioSwing';
+const action = 'Ljavax/accessibility/AccessibleAction;', context = 'Ljavax/accessibility/AccessibleContext;';
+const slider = 'Ljavax/swing/JSlider;';
+
+function addAll(c: Desktop): void {
+  const field = c.name === 'javax/swing/DefaultListModel' ? 'delegate' : 'objects';
+  for (const index of ['', 'I']) {
+    c.delegate('addAll', '(' + index + 'Ljava/util/Collection;)V', 1, swing, {
+      receiver: 'javax/swing/AbstractListModel', extra: 'Ljava/util/Vector;',
+      after: [0x2a, 0xb4, c.fieldRef(field, 'Ljava/util/Vector;')],
+      signature: '(' + index + 'Ljava/util/Collection<+TE;>;)V'
+    });
+  }
+}
+
+function accessible(c: Desktop, isSlider: boolean): void {
+  c.implement('javax/accessibility/AccessibleAction');
+  c.method('getAccessibleActionCount', '()I', 1, [isSlider ? 5 : 4, 0xac]);
+  const description = '(I)Ljava/lang/String;';
+  c.method('getAccessibleActionDescription', description, 1, [0x1b, 0xb8,
+    c.ref(isSlider ? 'describeAdjustment' : 'describeSelection', description, swing), 0xb0]);
+  if (!isSlider) {
+    c.method('getAccessibleAction', '()' + action, 1, [
+      0x2a, 0x2a, 0xb7, c.ref('getCurrentAccessibleContext', '()' + context),
+      0xb8, c.ref('listAction', '(' + action + context + ')' + action, swing), 0xb0
+    ], undefined, [], true);
+    c.method('doAccessibleAction', '(I)Z', 1, [
+      0x2a, 0xb4, c.fieldRef('parent', 'Ljavax/swing/JList;'),
+      0x2a, 0xb4, c.fieldRef('indexInParent', 'I'), 0x1b,
+      0xb8, c.ref('select', '(Ljavax/swing/JList;II)Z', swing), 0xac]);
+    return;
+  }
+  const event = 'Ljavax/swing/event/ChangeEvent;';
+  c.implement('javax/swing/event/ChangeListener');
+  c.field('oldModelValue', 'I', 2);
+  const value = c.fieldRef('oldModelValue', 'I'), outer = c.fieldRef('this$0', slider);
+  c.initialize([0x2a, 0x2b, 0x2a, 0xb8, c.ref('watch', '(' + slider + 'Ljavax/swing/event/ChangeListener;)I', swing),
+    0xb5, value], '(' + slider + ')V');
+  c.method('stateChanged', '(' + event + ')V', 1, [
+    0x2a, 0x2a, 0x2b, 0x2a, 0xb4, outer, 0x2a, 0xb4, value,
+    0xb8, c.ref('changed', '(' + context + event + slider + 'I)I', swing), 0xb5, value, 0xb1]);
+  c.method('getAccessibleAction', '()' + action, 1, [0x2a, 0xb0]);
+  c.method('doAccessibleAction', '(I)Z', 1, [0x2a, 0xb4, outer, 0x2a, 0xb4, value, 0x1b,
+    0xb8, c.ref('adjust', '(' + slider + 'II)Z', swing), 0xac]);
+}
+
+const geometry = 'java/awt/geom/DoppioGeometry';
+function curve(c: Desktop): void {
+  c.delegate('getBounds2D', '()Ljava/awt/geom/Rectangle2D;', 1, geometry, {receiver: 'java/awt/Shape'});
+}
+function path(c: Desktop): void {
+  c.delegate('getBounds2D', '()Ljava/awt/geom/Rectangle2D;', 0x31, geometry,
+    {receiver: 'java/awt/Shape', replace: true});
+  c.delegate('trimToSize', '()V', 0x11, geometry);
+}
+function inheritBounds(c: Desktop): void {
+  c.remove('getBounds2D', '()Ljava/awt/geom/Rectangle2D;');
+}
+
+function resolutionHints(c: Desktop): void {
+  const sdk = 'sun/awt/SunHints', key = 'KEY_RESOLUTION_VARIANT', keyType = 'Ljava/awt/RenderingHints$Key;';
+  const object = 'Ljava/lang/Object;', sdkKey = 'Lsun/awt/SunHints$Key;', sdkValue = 'sun/awt/SunHints$Value';
+  const readKey = c.fieldRef(key, sdkKey, sdk);
+  c.field(key, keyType, 0x19);
+  const init: Code = [0xb2, readKey, 0xb3, c.fieldRef(key, keyType)];
+  const old = ['DEFAULT', 'OFF', 'ON'];
+  ['DEFAULT', 'BASE', 'SIZE_FIT', 'DPI_FIT'].forEach((name, i) => {
+    const prefix = 'VALUE_RESOLUTION_VARIANT_';
+    c.field(prefix + name, object, 0x19);
+    if (i < old.length) init.push(0xb2, c.fieldRef(prefix + old[i], object, sdk));
+    else init.push(0xbb, c.cls(sdkValue), 0x59, 0xb2, readKey, 0x06, 0x13,
+      c.string('Choose image resolutions based only on the DPI of the screen'),
+      0xb7, c.ref('<init>', '(' + sdkKey + 'ILjava/lang/String;)V', sdkValue));
+    init.push(0xb3, c.fieldRef(prefix + name, object));
+  });
+  c.initialize(init);
+}
+
+function shapingRanges(c: Desktop): void {
+  const range = 'L' + c.name + ';', values = c.fieldRef('$VALUES', '[' + range);
+  const init: Code = [];
+  function add(name: string, ordinal: number, zero: number, start: number, end: number): void {
+    c.field(name, range, 0x4019);
+    init.push(0xbb, c.cls(c.name), 0x59, 0x13, c.string(name), 0x10, ordinal,
+      0x13, c.integer(zero), 0x13, c.integer(start), 0x13, c.integer(end),
+      0xb7, c.ref('<init>', '(Ljava/lang/String;IIII)V'), 0xb3, c.fieldRef(name, range));
+  }
+  add('SINHALA', 35, 0x0de6, 0x0d80, 0x0e00);
+  add('MYANMAR_TAI_LAING', 36, 0xa9f0, 0xa9e0, 0xaa00);
+  init.push(0xb2, values, 0x10, 37, 0xb8, c.ref('copyOf', '([Ljava/lang/Object;I)[Ljava/lang/Object;', 'java/util/Arrays'),
+    0xc0, c.cls('[' + range), 0x59, 0x10, 35, 0xb2, c.fieldRef('SINHALA', range), 0x53,
+    0x59, 0x10, 36, 0xb2, c.fieldRef('MYANMAR_TAI_LAING', range), 0x53, 0xb3, values);
+  c.initialize(init);
+}
+
+const trigger = 'Ljava/awt/dnd/DragGestureEvent;', peer = 'Ljava/awt/dnd/peer/DragSourceContextPeer;';
+const drag = trigger + 'Ljava/awt/Cursor;Ljava/awt/Image;Ljava/awt/Point;' +
+  'Ljava/awt/datatransfer/Transferable;Ljava/awt/dnd/DragSourceListener;';
+const dragArgs: Code = [0x2b, 0x2c, 0x2d, 0x19, 4, 0x19, 5, 0x19, 6];
+
+function popup(c: Desktop): void {
+  const args = 'Ljava/awt/Component;Ljava/awt/Component;II', result = ')Ljavax/swing/Popup;';
+  const select = '(' + args + result, forced = '(' + args + 'Z' + result;
+  const errors = ['java/lang/IllegalArgumentException'];
+  c.alias('getPopup', select, 'doppioSelectPopup', 0x1002);
+  c.method('getPopup', select, 1, [0x2a, 0x2b, 0x2c, 0x1d, 0x15, 4, 3, 0xb6, c.ref('getPopup', forced), 0xb0],
+    undefined, errors);
+  c.method('getPopup', forced, 4, [
+    0x15, 5, 0x99, u2(17), 0x2a, 0x2b, 0x2c, 0xb8, c.ref('contents', '(Ljava/awt/Component;)Ljava/awt/Component;', swing),
+    0x1d, 0x15, 4, 5, 0xb7, c.ref('getPopup', '(' + args + 'I' + result), 0xb0,
+    0x2a, 0x2b, 0x2c, 0x1d, 0x15, 4, 0xb7, c.ref('doppioSelectPopup', select), 0xb0
+  ], undefined, errors, false, [19]);
+}
+
+const chooser = 'javax/swing/colorchooser/', panel = 'L' + chooser + 'ColorPanel;';
+const spinner = 'L' + chooser + 'SlidingSpinner;', color = 'Ljava/awt/Color;';
+function colorControls(c: Desktop): void {
+  const alpha = c.ref('doppioAlpha', '()' + spinner);
+  c.method('doppioAlpha', '()' + spinner, 0x1000, [
+    0x2a, 0xb4, c.fieldRef('spinners', '[' + spinner), 0x2a, 0xb4, c.fieldRef('model', 'L' + chooser + 'ColorModel;'),
+    0xb6, c.ref('getCount', '()I', chooser + 'ColorModel'), 4, 0x64, 0x32, 0xb0]);
+  c.method('colorChanged', '()V', 0, [
+    0x2a, 0x2a, 3, 0xb7, c.ref('getColor', '(I)I'), 0x2a, 0xb6, alpha,
+    0xb8, c.ref('color', '(I' + spinner + ')' + color, chooser + 'DoppioColor'),
+    0xb5, c.fieldRef('color', color), 0x2a, 0x2a, 0xb4, c.fieldRef('color', color),
+    0xb8, c.ref('notifyChooser', '(' + panel + color + ')V', chooser + 'DoppioColor'), 0xb1
+  ], undefined, [], true);
+}
+function transparency(c: Desktop): void {
+  const controls = c.fieldRef('panel', panel);
+  const alpha: Code = [0x2a, 0xb4, controls, 0xb6, c.ref('doppioAlpha', '()' + spinner, chooser + 'ColorPanel')];
+  c.method('isColorTransparencySelectionEnabled', '()Z', 1, [
+    ...alpha, 0xb8, c.ref('visible', '(' + spinner + ')Z', chooser + 'DoppioColor'), 0xac]);
+  c.delegate('setColorTransparencySelectionEnabled', '(Z)V', 1, chooser + 'DoppioColor', {
+    extra: panel + spinner, after: [0x2a, 0xb4, controls, ...alpha]
+  });
+}
+
+function fileSystem(c: Desktop): void {
+  for (const pair of [['getChooserComboBoxFiles', 'fileChooserComboBoxFolders'],
+                     ['getChooserShortcutPanelFiles', 'fileChooserShortcutPanelFolders']]) {
+    c.method(pair[0], '()[Ljava/io/File;', pair[0].includes('Shortcut') ? 0x11 : 1, [
+      0x13, c.string(pair[1]), 0xb8, c.ref('get', '(Ljava/lang/String;)Ljava/lang/Object;', 'sun/awt/shell/ShellFolder'),
+      0xc0, c.cls('[Ljava/io/File;'), 0xb0]);
+  }
+  const shell = 'javax/swing/filechooser/DoppioShell';
+  c.delegate('getSystemIcon', '(Ljava/io/File;II)Ljavax/swing/Icon;', 1, shell);
+  c.delegate('getLinkLocation', '(Ljava/io/File;)Ljava/io/File;', 1, shell, {errors: ['java/io/FileNotFoundException']});
+  c.delegate('isLink', '(Ljava/io/File;)Z', 1, shell);
+}
+
+const overlays: {[name: string]: (c: Desktop) => void} = {
+  'java/awt/geom/Path2D': c => c.method('trimToSize', '()V', 0x401, null),
+  'java/awt/geom/Path2D$Float': path,
+  'java/awt/geom/Path2D$Double': path,
+  'java/awt/geom/QuadCurve2D': curve,
+  'java/awt/geom/QuadCurve2D$Float': inheritBounds,
+  'java/awt/geom/QuadCurve2D$Double': inheritBounds,
+  'java/awt/geom/CubicCurve2D': curve,
+  'java/awt/geom/CubicCurve2D$Float': inheritBounds,
+  'java/awt/geom/CubicCurve2D$Double': inheritBounds,
+  'java/awt/RenderingHints': resolutionHints,
+  'java/awt/font/NumericShaper$Range': shapingRanges,
+  'java/awt/Font': c => {
+    const helper = 'java/awt/DoppioFonts';
+    c.delegate('textRequiresLayout', '([CII)Z', 9, helper);
+    for (const source of ['File', 'InputStream']) {
+      c.delegate('createFonts', '(Ljava/io/' + source + ';)[Ljava/awt/Font;', 9, helper,
+        {errors: ['java/awt/FontFormatException', 'java/io/IOException']});
+    }
+    // An explicitly created face already has its true physical handle. Avoid
+    // starting a native desktop font manager just to recover the same face.
+    const handle = c.fieldRef('font2DHandle', 'Lsun/font/Font2DHandle;');
+    const getter = '()Lsun/font/Font2D;';
+    c.alias('getFont2D', getter, 'doppioPlatformFont', 0x1002);
+    c.method('getFont2D', getter, 2, [
+      0x2a, 0xb4, c.fieldRef('createdFont', 'Z'), 0x99, u2(18), 0x2a, 0xb4, handle, 0xc6, u2(11),
+      0x2a, 0xb4, handle, 0xb4, c.fieldRef('font2D', 'Lsun/font/Font2D;', 'sun/font/Font2DHandle'), 0xb0,
+      0x2a, 0xb7, c.ref('doppioPlatformFont', getter), 0xb0
+    ], undefined, [], false, [22]);
+  },
+  'sun/font/FontManagerFactory': c => {
+    c.method('doppioCurrentManager', '()Lsun/font/FontManager;', 0x28,
+      [0xb2, c.fieldRef('instance', 'Lsun/font/FontManager;'), 0xb0]);
+  },
+  'sun/font/TrueTypeFont': c => {
+    // A manager, when present, can pool this file. Opening a user-supplied
+    // face must also work before a platform manager has been selected.
+    c.redirect('sun/font/FontManagerFactory', 'getInstance', '()Lsun/font/FontManager;', 'doppioCurrentManager');
+  },
+  'java/awt/dnd/DragSource': c => {
+    const context = 'java/awt/dnd/DragSourceContext';
+    c.method('createDragSourceContext', '(' + drag + ')L' + context + ';', 4, [
+      0xbb, c.cls(context), 0x59, ...dragArgs, 0xb7, c.ref('<init>', '(' + drag + ')V', context), 0xb0]);
+  },
+  'java/awt/dnd/DragSourceContext': c => {
+    c.method('<init>', '(' + drag + ')V', 1, [
+      0x2a, 0xb8, c.ref('getDefaultToolkit', '()Ljava/awt/Toolkit;', 'java/awt/Toolkit'),
+      0x2b, 0xb6, c.ref('createDragSourceContextPeer', '(' + trigger + ')' + peer, 'java/awt/Toolkit'),
+      ...dragArgs, 0xb7, c.ref('<init>', '(' + peer + drag + ')V'), 0xb1]);
+  },
+  'java/awt/dnd/DropTarget': c => {
+    const type = 'Ljava/awt/peer/ComponentPeer;';
+    c.method('addNotify', '()V', 1, [
+      0x2a, 0x2a, 0xb4, c.fieldRef('component', 'Ljava/awt/Component;'), 0xb6, c.ref('getPeer', '()' + type, 'java/awt/Component'),
+      0xb6, c.ref('addNotify', '(' + type + ')V'), 0xb1]);
+    c.method('removeNotify', '()V', 1, [
+      0x2a, 0x2a, 0xb4, c.fieldRef('componentPeer', type), 0xb6, c.ref('removeNotify', '(' + type + ')V'), 0xb1]);
+  },
+  'java/awt/Robot': c => c.delegate('createMultiResolutionScreenCapture',
+    '(Ljava/awt/Rectangle;)Ljava/awt/image/MultiResolutionImage;', 0x21, 'java/awt/DoppioCapture'),
+  'javax/swing/PopupFactory': popup,
+  'javax/swing/UIManager': c => {
+    const info = '[Ljavax/swing/UIManager$LookAndFeelInfo;';
+    c.delegate('createLookAndFeel', '(Ljava/lang/String;)Ljavax/swing/LookAndFeel;', 9, swing, {
+      extra: info, after: [0xb2, c.fieldRef('installedLAFs', info)], errors: ['javax/swing/UnsupportedLookAndFeelException']
+    });
+  },
+  'javax/swing/JColorChooser': c => c.delegate('showDialog', '(Ljava/awt/Component;Ljava/lang/String;' + color + 'Z)' + color,
+    9, swing, {errors: ['java/awt/HeadlessException']}),
+  'javax/swing/colorchooser/AbstractColorChooserPanel': c => {
+    c.field('TRANSPARENCY_ENABLED_PROPERTY', 'Ljava/lang/String;', 0x19, 'TransparencyEnabled');
+    // AbstractColorChooserPanel has no alpha control. Standard panels override both methods below.
+    c.method('isColorTransparencySelectionEnabled', '()Z', 1, [4, 0xac]);
+    c.method('setColorTransparencySelectionEnabled', '(Z)V', 1, [0xb1]);
+  },
+  'javax/swing/colorchooser/ColorChooserPanel': transparency,
+  'javax/swing/colorchooser/ColorPanel': colorControls,
+  'javax/swing/filechooser/FileSystemView': fileSystem,
+  'java/awt/GraphicsEnvironment': c => {
+    const getter = '()Ljava/awt/GraphicsEnvironment;', headless = 'java/awt/DoppioHeadless';
+    c.alias('createGE', getter, 'doppioDisplayEnvironment', 0x100a);
+    c.method('createGE', getter, 0x0a, [
+      0xb8, c.ref('isHeadless', '()Z'), 0x99, u2(11), 0xbb, c.cls(headless), 0x59,
+      0xb7, c.ref('<init>', '()V', headless), 0xb0, 0xb8, c.ref('doppioDisplayEnvironment', getter), 0xb0
+    ], undefined, [], false, [14]);
+  },
+  'java/awt/Toolkit': c => {
+    const graphics = 'java/awt/GraphicsEnvironment';
+    c.method('getMenuShortcutKeyMaskEx', '()I', 1, [
+      0xb8, c.ref('checkHeadless', '()V', graphics), 0x11, u2(128), 0xac
+    ], undefined, ['java/awt/HeadlessException']);
+
+    // The retained Linux toolkit defaults to a display server and an external
+    // ATK bridge. In headless mode use its actual no-display implementation.
+    const toolkit = 'Ljava/awt/Toolkit;', getter = '()' + toolkit;
+    const field = c.fieldRef('toolkit', toolkit), ht = 'sun/awt/HToolkit', headless = 'sun/awt/HeadlessToolkit';
+    c.alias('getDefaultToolkit', getter, 'doppioPlatformToolkit', 0x100a);
+    c.method('getDefaultToolkit', getter, 0x29, [
+      0xb2, field, 0xc7, u2(26), 0xb8, c.ref('isHeadless', '()Z', graphics), 0x99, u2(24),
+      0xbb, c.cls(headless), 0x59, 0xbb, c.cls(ht), 0x59,
+      0xb7, c.ref('<init>', '()V', ht), 0xb7, c.ref('<init>', '(' + toolkit + ')V', headless),
+      0xb3, field, 0xb2, field, 0xb0, 0xb8, c.ref('doppioPlatformToolkit', getter), 0xb0
+    ], undefined, [], false, [29, 33]);
+  },
+  'java/awt/datatransfer/DataFlavor': c => {
+    for (const name of ['selectionHtmlFlavor', 'fragmentHtmlFlavor', 'allHtmlFlavor']) c.flags(name, 0x19);
+  },
+  'javax/swing/event/SwingPropertyChangeSupport': c => c.flags('isNotifyOnEDT', 1, '()Z'),
+  'javax/swing/ButtonModel': c => c.method('getGroup', '()Ljavax/swing/ButtonGroup;', 1, [1, 0xb0]),
+  'javax/swing/DefaultListModel': addAll,
+  'javax/swing/DefaultComboBoxModel': addAll,
+  'javax/swing/InputVerifier': c => {
+    c.method('verifyTarget', '(Ljavax/swing/JComponent;)Z', 1, [4, 0xac]);
+    c.delegate('shouldYieldFocus', '(Ljavax/swing/JComponent;Ljavax/swing/JComponent;)Z', 1, swing);
+  },
+  'javax/swing/JList$AccessibleJList$AccessibleJListChild': c => accessible(c, false),
+  'javax/swing/JSlider$AccessibleJSlider': c => accessible(c, true),
+  // The listener above owns value notifications, including direct model changes.
+  'javax/swing/JSlider': c => c.delegate('setValue', '(I)V', 1, swing, {replace: true}),
+  'javax/swing/plaf/LayerUI': c => {
+    const args = 'Ljava/awt/Image;IIIII';
+    c.method('imageUpdate', '(' + args + 'Ljavax/swing/JLayer;)Z', 1, [
+      0x19, 7, 0x2b, 0x1c, 0x1d, 0x15, 4, 0x15, 5, 0x15, 6,
+      0xb6, c.ref('imageUpdate', '(' + args + ')Z', 'javax/swing/JLayer'), 0xac
+    ], '(' + args + 'Ljavax/swing/JLayer<+TV;>;)Z');
+  },
+  'javax/swing/plaf/basic/BasicSliderUI': c => c.method('<init>', '()V', 1,
+    [0x2a, 0x01, 0xb7, c.ref('<init>', '(' + slider + ')V'), 0xb1]),
+  'javax/swing/text/DefaultEditorKit': c => {
+    c.field('beginLineUpAction', 'Ljava/lang/String;', 0x19, 'caret-begin-line-and-up');
+    c.field('endLineDownAction', 'Ljava/lang/String;', 0x19, 'caret-end-line-and-down');
+  }
+};
+
+export function applyDesktopOverlays(type: string, data: Buffer, release: number, pool: PoolReader, skip: Skip): Buffer {
+  if (!type.startsWith('Ljava/awt/') && !type.startsWith('Ljavax/swing/') && !type.startsWith('Lsun/font/')) return data;
+  const name = type.slice(1, -1), transform = overlays[name];
+  if (!transform || (name === 'javax/swing/plaf/basic/BasicSliderUI' && release > 21)) return data;
+  const c = new Desktop(name, data, pool, skip);
+  transform(c);
+  return c.finish();
+}

@@ -1,0 +1,84 @@
+package classes.modern_test;
+
+import java.awt.*;
+import java.awt.dnd.*;
+import java.io.File;
+import java.lang.reflect.Modifier;
+import javax.swing.*;
+import javax.swing.colorchooser.AbstractColorChooserPanel;
+import javax.swing.filechooser.FileSystemView;
+
+public class DesktopWindows {
+  private static void check(boolean ok) {
+    if (!ok) throw new AssertionError();
+  }
+
+  static class Factory extends PopupFactory {
+    boolean ordinary;
+    public Popup getPopup(Component owner, Component contents, int x, int y, boolean force) {
+      ordinary = !force;
+      return super.getPopup(owner, contents, x, y, force);
+    }
+  }
+
+  static class Palette extends AbstractColorChooserPanel {
+    public void updateChooser() {}
+    protected void buildChooser() {}
+    public String getDisplayName() { return "Custom"; }
+    public Icon getSmallDisplayIcon() { return null; }
+    public Icon getLargeDisplayIcon() { return null; }
+  }
+
+  public static void main(String[] args) throws Exception {
+    check(GraphicsEnvironment.isHeadless());
+    GraphicsEnvironment environment = GraphicsEnvironment.getLocalGraphicsEnvironment();
+    check(environment.isHeadlessInstance());
+    try { environment.getDefaultScreenDevice(); throw new AssertionError(); } catch (HeadlessException expected) {}
+    check(Modifier.isSynchronized(Robot.class.getMethod("createMultiResolutionScreenCapture", Rectangle.class).getModifiers()));
+    try { new Robot(); throw new AssertionError(); } catch (AWTException expected) {}
+    try { new DragSourceContext(null, null, null, null, null, null); throw new AssertionError(); }
+    catch (InvalidDnDOperationException expected) {}
+    try { new DropTarget(); throw new AssertionError(); } catch (HeadlessException expected) {}
+    System.out.println("peers|robot|drag|drop");
+
+    Factory factory = new Factory();
+    Component content = new Component() {};
+    Popup popup = factory.getPopup(null, content, 0, 1);
+    check(factory.ordinary);
+    popup.show();
+    popup.hide();
+    Popup heavy = factory.getPopup(null, content, 1, 2, true);
+    check(!factory.ordinary);
+    heavy.show();
+    heavy.hide();
+    try { factory.getPopup(null, null, 1, 2, true); throw new AssertionError(); }
+    catch (IllegalArgumentException expected) {}
+    System.out.println("popup|dispatch|heavy|validation");
+
+    check(UIManager.createLookAndFeel("Metal").getName().equals("Metal"));
+    try { UIManager.createLookAndFeel("not-installed"); throw new AssertionError(); }
+    catch (UnsupportedLookAndFeelException expected) {}
+    try { UIManager.createLookAndFeel(null); throw new AssertionError(); }
+    catch (NullPointerException expected) {}
+    check(AbstractColorChooserPanel.TRANSPARENCY_ENABLED_PROPERTY.equals("TransparencyEnabled"));
+    Palette palette = new Palette();
+    palette.setColorTransparencySelectionEnabled(false);
+    check(palette.isColorTransparencySelectionEnabled());
+    try { JColorChooser.showDialog(null, "title", null, false); throw new AssertionError(); }
+    catch (HeadlessException expected) {}
+    System.out.println("controls|laf|palette|dialog");
+
+    FileSystemView view = FileSystemView.getFileSystemView();
+    File absent = new File("missing-icon-874099");
+    check(!view.isLink(absent) && view.getLinkLocation(absent) == null);
+    check(view.getSystemIcon(absent, 20, 20) == null);
+    try { view.isLink(null); throw new AssertionError(); } catch (NullPointerException expected) {}
+    try { view.getLinkLocation(null); throw new AssertionError(); } catch (NullPointerException expected) {}
+    try { view.getSystemIcon(absent, 0, 20); throw new AssertionError(); }
+    catch (IllegalArgumentException expected) {}
+    try { view.getSystemIcon(null, 20, 20); throw new AssertionError(); }
+    catch (IllegalArgumentException expected) {}
+    check(view.getChooserShortcutPanelFiles() != null && view.getChooserComboBoxFiles() != null);
+    System.out.println("files|links|icons|folders");
+  }
+}

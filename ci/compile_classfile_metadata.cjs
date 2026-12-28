@@ -19,7 +19,7 @@ const supportEntries = [
   'javax/naming/NamingException.class', 'javax/naming/Name.class',
   // Desktop signatures and supertypes are supplied by the unchanged SDK.
   'sun/java2d/pipe/Region.class', 'sun/java2d/pipe/SpanIterator.class',
-  'java/awt/', 'sun/awt/', 'java/beans/', 'javax/accessibility/', 'javax/print/attribute/', 'javax/swing/',
+  'java/awt/', 'sun/awt/', 'sun/font/', 'java/beans/', 'javax/accessibility/', 'javax/print/attribute/', 'javax/swing/',
   'javax/security/auth/kerberos/KerberosPrincipal.class',
   'javax/security/auth/kerberos/KeyImpl.class',
   // XML shims use the retained JAXP providers, DOM/SAX contracts and
@@ -63,6 +63,7 @@ function sourceFiles(directory) {
 // The print pair needs sealing. Swing text helpers need the modern TextUI
 // API and package access to the desktop view tree.
 const isDesktop17 = relative =>
+  /^javax\/swing\/DoppioSwing\.(java|class)$/.test(relative) ||
   /^(javax\/print\/attribute\/standard\/OutputBin|sun\/print\/CustomOutputBin)\.(java|class)$/.test(relative) ||
   /^javax\/swing\/plaf\/(basic\/DoppioText|multi\/DoppioMultiText)\.(java|class)$/.test(relative);
 // Release 17 supplies the actual boxed/String nominal interfaces for compiler bridges.

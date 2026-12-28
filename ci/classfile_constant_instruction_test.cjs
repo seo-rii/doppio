@@ -139,6 +139,7 @@ test('the Class-File API and desktop classes use separate Java 17 module patches
     path.relative(classlib, file).split(path.sep).join('/').startsWith(prefix));
   const desktopSources = [
     'javax/print/attribute/standard/OutputBin.java',
+    'javax/swing/DoppioSwing.java',
     'javax/swing/plaf/basic/DoppioText.java',
     'javax/swing/plaf/multi/DoppioMultiText.java',
     'sun/print/CustomOutputBin.java'
