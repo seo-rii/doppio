@@ -301,6 +301,113 @@ jobs:
           node ci/java_collection_filters_test.mjs
           test -s build/java-collection-filters-results.json
 
+      - name: Compare core members and locale data against each JDK
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 30
+        run: |
+          node ci/locale_formats.mjs
+          node ci/java_platform_members_test.mjs
+          test -s build/java-platform-members-results.json
+
+      - name: Check NIO providers and buffer operations
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 30
+        run: |
+          node ci/java_nio_operations_test.mjs
+          test -s build/java-nio-operations-results.json
+
+      - name: Check HTTP client lifetime
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 30
+        run: |
+          node ci/java_http_lifetime_test.mjs
+          test -s build/java-http-lifetime-results.json
+
+      - name: Compare address and URL values
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 30
+        run: |
+          node ci/java_network_values_test.mjs
+          test -s build/java-network-values-results.json
+
+      - name: Check socket service providers
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 30
+        run: |
+          node ci/java_socket_providers_test.mjs
+          test -s build/java-socket-providers-results.json
+
+      - name: Check TLS value types and provider delegation
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 30
+        run: |
+          node ci/java_tls_values_test.mjs
+          test -s build/java-tls-values-results.json
+
+      - name: Compare collections and resource discovery
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 30
+        run: |
+          node ci/java_util_basics_test.mjs
+          test -s build/java-util-basics-results.json
+
+      - name: Compare ZIP metadata, encodings and timestamps
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 30
+        run: |
+          node ci/java_util_zip_test.mjs
+          test -s build/java-util-zip-results.json
+
+      - name: Compare versioned JAR selection
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 30
+        run: |
+          node ci/java_util_jar_test.mjs
+          test -s build/java-util-jar-results.json
+
+      - name: Check logging configuration and record precision
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 30
+        run: |
+          node ci/java_util_logging_test.mjs
+          test -s build/java-util-logging-results.json
+
+      - name: Check timed joins and interruptible execution
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 30
+        run: |
+          node ci/java_util_joins_test.mjs
+          test -s build/java-util-joins-results.json
+
+      - name: Check fork and join pool controls
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 30
+        run: |
+          node ci/java_util_pools_test.mjs
+          test -s build/java-util-pools-results.json
+
+      - name: Check scheduled pool tasks and timeouts
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 30
+        run: |
+          node ci/java_util_scheduling_test.mjs
+          test -s build/java-util-scheduling-results.json
+
+      - name: Compare desktop models and painting operations
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 30
+        run: |
+          node --test ci/desktop_overlay_test.cjs
+          node ci/desktop_compatibility.mjs
+          test -n "$(find build -path 'build/desktop-compatibility-*/results.json' -size +0c -print -quit)"
+
+      - name: Check segment views, pointers, cleanup and linker options
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 30
+        run: |
+          node ci/foreign_views.mjs
+          test -s build/foreign-views-results.json
+
       # Reuse one runtime and retain independent failures without hiding them.
       - name: Check weak reference registration and mapping ownership
         if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
@@ -444,6 +551,21 @@ jobs:
             build/java-se-linkage/results.json
             build/java-se-linkage/jdk21.jsonl.gz
             build/java-se-linkage/jdk25.jsonl.gz
+            build/java-platform-members-results.json
+            build/java-nio-operations-results.json
+            build/java-http-lifetime-results.json
+            build/java-network-values-results.json
+            build/java-socket-providers-results.json
+            build/java-tls-values-results.json
+            build/java-util-basics-results.json
+            build/java-util-zip-results.json
+            build/java-util-jar-results.json
+            build/java-util-logging-results.json
+            build/java-util-joins-results.json
+            build/java-util-pools-results.json
+            build/java-util-scheduling-results.json
+            build/desktop-compatibility-*/results.json
+            build/foreign-views-results.json
             build/java-core-library-results.json
             build/file-coherence-*/results.json
             build/io-path-*/results.json
