@@ -5008,12 +5008,15 @@ function modernJava(grunt: IGrunt) {
       hiddenOptionEntry = 'java/lang/invoke/MethodHandles$Lookup$ClassOption.class',
       hiddenOptionSource = 'classes/modern_classlib/java/lang/invoke/MethodHandles$Lookup$ClassOption.java',
       hiddenOptionCompiled = path.join('classes/modern_classlib/out', hiddenOptionEntry),
+      countryEntry = 'java/util/Locale$IsoCountryCode.class',
+      countrySource = 'classes/modern_classlib/java/util/Locale$IsoCountryCode.java',
+      countryCompiled = path.join('classes/modern_classlib/out', countryEntry),
       providerEntry = 'java/util/ServiceLoader$Provider.class',
       providerSource = 'classes/modern_classlib/java/util/ServiceLoader$Provider.java',
       providerCompiled = path.join('classes/modern_classlib/out', providerEntry),
       inputs = [runtimeJar, 'src/ClassLoader.ts', 'src/UnicodeProperties.ts', 'src/UnicodeSubsetData.ts',
         'tasks/modern_java.ts', compiledTransformer,
-        hiddenOptionSource, hiddenOptionCompiled, providerSource, providerCompiled],
+        hiddenOptionSource, hiddenOptionCompiled, providerSource, providerCompiled, countrySource, countryCompiled],
       force = process.env.DOPPIO_FORCE_MODERN_BOOTSTRAP_OVERLAY === '1';
     if (!fs.existsSync(compiledTransformer)) {
       grunt.fail.fatal('Compiled bootstrap overlay transformer is missing: ' + compiledTransformer);
@@ -5078,7 +5081,7 @@ function modernJava(grunt: IGrunt) {
     });
     // Nested API types absent from the stock Java 8 archive must be the
     // same compiled and overlaid bytes used by the runtime.
-    for (const entry of [hiddenOptionEntry, providerEntry]) {
+    for (const entry of [hiddenOptionEntry, providerEntry, countryEntry]) {
       const compiled = path.join('classes/modern_classlib/out', entry);
       const bytes = transformer.applyModernBootstrapOverlays(
         'L' + entry.slice(0, -'.class'.length) + ';', fs.readFileSync(compiled));
@@ -5146,6 +5149,8 @@ function modernJava(grunt: IGrunt) {
       'java/util/LinkedHashMap.class',
       'java/util/LinkedHashSet.class',
       'java/util/LinkedList.class',
+      'java/util/Locale$IsoCountryCode.class',
+      'java/util/Locale.class',
       'java/util/ServiceLoader$Provider.class',
       'java/util/ServiceLoader.class',
       'java/util/concurrent/CompletableFuture.class',
@@ -5187,7 +5192,8 @@ function modernJava(grunt: IGrunt) {
       'sun/reflect/annotation/AnnotatedTypeFactory$AnnotatedWildcardTypeImpl.class',
       'sun/reflect/annotation/AnnotatedTypeFactory.class',
       'sun/reflect/annotation/TypeAnnotation$LocationInfo.class',
-      'sun/reflect/generics/reflectiveObjects/ParameterizedTypeImpl.class'
+      'sun/reflect/generics/reflectiveObjects/ParameterizedTypeImpl.class',
+      'sun/util/locale/BaseLocale.class'
     ];
     if (JSON.stringify(transformedClasses) !== JSON.stringify(expectedTransformedClasses)) {
       grunt.fail.fatal('Unexpected compiler bootstrap overlay class set.\nExpected:\n' +

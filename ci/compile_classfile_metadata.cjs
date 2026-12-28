@@ -24,6 +24,7 @@ const supportEntries = [
   'javax/lang/model/', 'javax/annotation/processing/', 'javax/tools/',
   'java/lang/Thread.class', 'java/lang/ThreadLocal.class', 'java/util/ServiceLoader.class',
   'java/util/HashMap.class', 'java/util/HashMap$Node.class', 'java/util/HashMap$TreeNode.class',
+  'java/util/Locale.class', 'sun/util/locale/BaseLocale.class', 'sun/util/locale/LocaleExtensions.class',
   'java/util/LinkedHashMap.class', 'java/util/LinkedHashMap$Entry.class',
   ...['Streams', 'Streams$ConcatSpliterator', 'Streams$ConcatSpliterator$OfPrimitive',
     'Streams$ConcatSpliterator$OfRef', 'Streams$ConcatSpliterator$OfInt', 'Streams$ConcatSpliterator$OfLong',

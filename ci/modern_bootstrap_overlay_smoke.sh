@@ -27,8 +27,8 @@ fi
 
 entries_output="$(jar tf "$artifact")"
 mapfile -t entries <<<"$entries_output"
-if [ "${#entries[@]}" -ne 98 ]; then
-  echo "Expected 98 compiler bootstrap classes, found ${#entries[@]}." >&2
+if [ "${#entries[@]}" -ne 101 ]; then
+  echo "Expected 101 compiler bootstrap classes, found ${#entries[@]}." >&2
   exit 1
 fi
 for entry in "${entries[@]}"; do
@@ -80,6 +80,9 @@ for required_entry in \
     java/util/Collections.class \
     java/util/LinkedHashMap.class \
     java/util/LinkedHashSet.class \
+    java/util/Locale.class \
+    'java/util/Locale$IsoCountryCode.class' \
+    sun/util/locale/BaseLocale.class \
     java/util/LinkedList.class \
     'java/util/ServiceLoader$Provider.class' \
     java/util/ServiceLoader.class \

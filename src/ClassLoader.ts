@@ -4142,6 +4142,39 @@ class ClassLocks {
   }
 }
 
+// The retained ISO 3166-1 table still includes the withdrawn Netherlands
+// Antilles. Keep every constant pool index and all original Code intact.
+function updateLocaleCountries(data: Buffer): Buffer {
+  const names: {[index: number]: string} = {};
+  constantPoolEnd(data, names);
+  const tables = Object.keys(names).map(index => names[+index]).filter(value => /^ADAND[A-Z]{1245}$/.test(value));
+  if (tables.length !== 1) throw new Error('Unexpected ISO 3166-1 country table');
+  const rows = tables[0].match(/.{5}/g).filter(row => row !== 'ANANT');
+  if (rows.length !== 249) throw new Error('Missing withdrawn country code');
+  // BrowserFS may supply a different Buffer implementation. Search ASCII bytes by value.
+  const original = utf8Constant(tables[0]), offset = data.indexOf(tables[0]) - 3;
+  if (offset < 10) throw new Error('Missing ISO 3166-1 bytes');
+  return Buffer.concat([data.slice(0, offset), utf8Constant(rows.join('')), data.slice(offset + original.length)]);
+}
+
+// Keep the existing cache and comparison keys. Expose the modern ISO 639
+// spelling consistently to Locale getters, string formatting and language tags.
+function modernLocaleLanguage(data: Buffer): Buffer {
+  const pool = constantPoolEnd(data), n = pool.count;
+  const extra = Buffer.concat([
+    utf8Constant('Code'), utf8Constant('language'), utf8Constant('Ljava/lang/String;'),
+    Buffer.from([12]), u2(n + 1), u2(n + 2),
+    Buffer.from([9]), u2(data.readUInt16BE(pool.offset + 2)), u2(n + 3),
+    utf8Constant('java/util/DoppioLocale'), Buffer.from([7]), u2(n + 5),
+    utf8Constant('(Ljava/lang/String;)Ljava/lang/String;'),
+    Buffer.from([12]), u2(n + 1), u2(n + 7),
+    Buffer.from([10]), u2(n + 6), u2(n + 8)
+  ]);
+  const updated = Buffer.concat([data.slice(0, 8), u2(n + 10), data.slice(10, pool.offset), extra, data.slice(pool.offset)]);
+  const body = Buffer.concat([Buffer.from([0x2a, 0xb4]), u2(n + 4), Buffer.from([0xb8]), u2(n + 9), Buffer.from([0xb0])]);
+  return replaceMethodCode(updated, pool.offset + extra.length, 'getLanguage', '()Ljava/lang/String;', n, 1, 1, body);
+}
+
 const xmlDefaults: {[type: string]: string} = {
   'Ljavax/xml/datatype/DatatypeFactory;': 'com/sun/org/apache/xerces/internal/jaxp/datatype/DatatypeFactoryImpl',
   'Ljavax/xml/parsers/DocumentBuilderFactory;': 'com/sun/org/apache/xerces/internal/jaxp/DocumentBuilderFactoryImpl',
@@ -4196,6 +4229,7 @@ function addLibraryOverlays(data: Buffer, typeStr: string): Buffer {
   const helper = cls(hasXmlDefaults(typeStr) ? 'jdk/internal/doppio/xml/XmlSupport' : jdbc ? 'java/sql/DoppioJdbc' : thread ? 'java/lang/Thread$DoppioBuilders' :
     typeStr === 'Ljava/util/Collections;' ? 'java/util/DoppioSequencedCollections' :
     typeStr === 'Ljava/util/ServiceLoader;' ? 'java/util/DoppioLayerServices' :
+    typeStr === 'Ljava/util/Locale;' ? 'java/util/DoppioLocale' :
     typeStr === 'Ljava/util/LinkedList;' ? 'java/util/DoppioLinkedList' :
     typeStr === 'Ljava/util/LinkedHashSet;' || typeStr === 'Ljava/util/LinkedHashMap;' ?
       'java/util/DoppioLinkedHash' : 'java/util/concurrent/DoppioPerTaskExecutor');
@@ -4370,6 +4404,21 @@ function addLibraryOverlays(data: Buffer, typeStr: string): Buffer {
       Buffer.from([0x2a, 0xb8]), u2(ref(helper, 'stream', '(Ljava/util/ServiceLoader;)Ljava/util/stream/Stream;')),
       Buffer.from([0xb0])]), [Buffer.concat([u2(utf8('Signature')), u4(2),
         u2(utf8('()Ljava/util/stream/Stream<Ljava/util/ServiceLoader$Provider<TS;>;>;'))])]);
+  } else if (typeStr === 'Ljava/util/Locale;') {
+    const string = 'Ljava/lang/String;', iso = 'Ljava/util/Locale$IsoCountryCode;';
+    const target = ref(owner, 'getInstance', '(' + string.repeat(3) + ')' + typeStr);
+    const empty = add(Buffer.concat([Buffer.from([8]), u2(utf8(''))]));
+    for (let arity = 1; arity <= 3; arity++) {
+      const argumentsCode = [Buffer.from([0x2a, 0x2b, 0x2c].slice(0, arity))];
+      for (let i = arity; i < 3; i++) argumentsCode.push(Buffer.from([0x13]), u2(empty));
+      declare(9, 'of', '(' + string.repeat(arity) + ')' + typeStr, arity,
+        Buffer.concat([...argumentsCode, Buffer.from([0xb8]), u2(target), Buffer.from([0xb0])]), [], 3);
+    }
+    delegate('availableLocales', '', 'Ljava/util/stream/Stream;', [], true,
+      '()Ljava/util/stream/Stream<Ljava/util/Locale;>;');
+    delegate('getISOCountries', iso, 'Ljava/util/Set;', [0x2a], true,
+      '(' + iso + ')Ljava/util/Set<Ljava/lang/String;>;');
+    factory('caseFoldLanguageTag', '(' + string + ')' + string, true);
   } else if (typeStr === 'Ljava/util/LinkedList;') {
     delegate('reversed', '', typeStr, [0x2a]);
     for (const view of ['List', 'Deque', 'SequencedCollection']) reverseBridge('LinkedList', view);
@@ -4821,6 +4870,11 @@ export function applyModernBootstrapOverlays(typeStr: string, data: Buffer, unic
     data = addModuleNative(data, 'load', '(Ljava/lang/ModuleLayer;Ljava/lang/Class;)Ljava/util/ServiceLoader;',
       '<S:Ljava/lang/Object;>(Ljava/lang/ModuleLayer;Ljava/lang/Class<TS;>;)Ljava/util/ServiceLoader<TS;>;');
     data = addLibraryOverlays(data, typeStr);
+  }
+  if (typeStr === 'Lsun/util/locale/BaseLocale;') data = modernLocaleLanguage(data);
+  if (typeStr === 'Ljava/util/Locale;') data = addLibraryOverlays(updateLocaleCountries(data), typeStr);
+  if (typeStr === 'Ljava/util/Locale;' || typeStr === 'Ljava/util/Locale$IsoCountryCode;') {
+    data = addNestedTypeMetadata(data, 'java/util/Locale', 'IsoCountryCode', 0x4409);
   }
   if (typeStr === 'Ljava/util/ServiceLoader;' || typeStr === 'Ljava/util/ServiceLoader$Provider;') {
     data = addNestedTypeMetadata(data, 'java/util/ServiceLoader', 'Provider', 0x0609);
