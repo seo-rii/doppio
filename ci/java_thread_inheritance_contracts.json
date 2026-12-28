@@ -1,0 +1,25 @@
+{
+  "ThreadInheritance": {
+    "source": "5e39132927e45489b216591ad8c06acde12594018cd8837a5dece034f23ceb63",
+    "trees": {
+      "21": "61ea483d88f614b7aed837f74a7a41d87e435d1a30eedc2255c1c4ae044df0c3",
+      "25": "cd81a3b0d02682c9a7f7ad3c301607e8f5da87028444ef93ab346337b9f0523d"
+    },
+    "output": {
+      "21": [
+        "suppressed=no-callback,empty-child,system-loader,group-priority",
+        "failure=invalid-name,callback-exception,parent-preserved",
+        "inherited=snapshot,one-callback,nested-construction,parent-loader",
+        "existing=legacy-copy,platform-opt-out,virtual-opt-out",
+        "sleep=null,negative,zero,fraction,interrupt,saturation"
+      ],
+      "25": [
+        "suppressed=no-callback,empty-child,system-loader,group-priority",
+        "failure=invalid-name,callback-exception,parent-preserved",
+        "inherited=snapshot,one-callback,nested-construction,parent-loader",
+        "existing=legacy-copy,platform-opt-out,virtual-opt-out",
+        "sleep=null,negative,zero,fraction,interrupt,saturation"
+      ]
+    }
+  }
+}
