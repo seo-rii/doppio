@@ -1,0 +1,73 @@
+{
+  "CollectionFilters": {
+    "source": "6f5bb8b68e30564d5a62a4ea21e60fd0f22525d058977e848581e80b5a4de2c0",
+    "trees": {
+      "21": "c00f0716172d6bed5d59c94436d808844f635f7dd7245e150f212a2fe9f4285a",
+      "25": "fd05913c579fc560ae6278e708b9d713ec17a9f9104ad189df0d2f7912701017"
+    },
+    "output": {
+      "21": [
+        "ArrayList|78|java.util.ArrayList/-1/1/1/45|[Ljava.lang.Object;/3/1/2/57|below-limit-rejected",
+        "ArrayDeque|68|java.util.ArrayDeque/-1/1/1/39|[Ljava.lang.Object;/4/1/2/47|below-limit-rejected",
+        "PriorityQueue|121|java.util.PriorityQueue/-1/1/1/87|[Ljava.lang.Object;/3/1/3/100|below-limit-rejected",
+        "CopyOnWriteArrayList|89|java.util.concurrent.CopyOnWriteArrayList/-1/1/1/60|[Ljava.lang.Object;/3/1/2/68|below-limit-rejected",
+        "HashSet|73|java.util.HashSet/-1/1/1/36|[Ljava.util.Map$Entry;/4/1/2/52|below-limit-rejected",
+        "LinkedHashSet|111|java.util.LinkedHashSet/-1/1/1/42|java.util.HashSet/-1/2/2/74|[Ljava.util.Map$Entry;/4/1/3/90|below-limit-rejected",
+        "HashMap|98|java.util.HashMap/-1/1/1/61|[Ljava.util.Map$Entry;/16/1/2/81|below-limit-rejected",
+        "LinkedHashMap|151|java.util.LinkedHashMap/-1/1/1/56|java.util.HashMap/-1/2/2/113|[Ljava.util.Map$Entry;/16/1/3/133|below-limit-rejected",
+        "Hashtable|100|java.util.Hashtable/-1/1/1/63|[Ljava.util.Map$Entry;/5/1/2/83|below-limit-rejected",
+        "Properties|172|java.util.Properties/-1/1/1/75|java.util.Hashtable/-1/2/2/134|[Ljava.util.Map$Entry;/2/1/3/154|below-limit-rejected",
+        "IdentityHashMap|80|java.util.IdentityHashMap/-1/1/1/51|[Ljava.lang.Object;/8/1/2/63|below-limit-rejected",
+        "ArrayList|58|java.util.ArrayList/-1/1/1/45|no-array",
+        "ArrayDeque|48|java.util.ArrayDeque/-1/1/1/39|[Ljava.lang.Object;/1/1/2/47|below-limit-rejected",
+        "PriorityQueue|101|java.util.PriorityQueue/-1/1/1/87|[Ljava.lang.Object;/0/1/3/100|veto-zero",
+        "CopyOnWriteArrayList|69|java.util.concurrent.CopyOnWriteArrayList/-1/1/1/60|[Ljava.lang.Object;/0/1/2/68|veto-zero",
+        "HashSet|53|java.util.HashSet/-1/1/1/36|[Ljava.util.Map$Entry;/1/1/2/52|below-limit-rejected",
+        "LinkedHashSet|91|java.util.LinkedHashSet/-1/1/1/42|java.util.HashSet/-1/2/2/74|[Ljava.util.Map$Entry;/1/1/3/90|below-limit-rejected",
+        "HashMap|82|java.util.HashMap/-1/1/1/61|no-array",
+        "LinkedHashMap|135|java.util.LinkedHashMap/-1/1/1/56|java.util.HashMap/-1/2/2/113|no-array",
+        "Hashtable|84|java.util.Hashtable/-1/1/1/63|[Ljava.util.Map$Entry;/3/1/2/83|below-limit-rejected",
+        "Properties|156|java.util.Properties/-1/1/1/75|java.util.Hashtable/-1/2/2/134|[Ljava.util.Map$Entry;/1/1/3/154|below-limit-rejected",
+        "IdentityHashMap|64|java.util.IdentityHashMap/-1/1/1/51|[Ljava.lang.Object;/8/1/2/63|below-limit-rejected",
+        "HashMap|218|java.util.HashMap/-1/1/1/61|[Ljava.util.Map$Entry;/32/1/2/81|below-limit-rejected",
+        "HashSet|121|java.util.HashSet/-1/1/1/36|[Ljava.util.Map$Entry;/32/1/2/52|below-limit-rejected",
+        "Hashtable|220|java.util.Hashtable/-1/1/1/63|[Ljava.util.Map$Entry;/21/1/2/83|below-limit-rejected",
+        "Properties|292|java.util.Properties/-1/1/1/75|java.util.Hashtable/-1/2/2/134|[Ljava.util.Map$Entry;/32/1/3/154|below-limit-rejected",
+        "IdentityHashMap|200|java.util.IdentityHashMap/-1/1/1/51|[Ljava.lang.Object;/64/1/2/63|below-limit-rejected",
+        "nested|shared|[Ljava.lang.Object;/-1/1/1/38|[Ljava.lang.Object;/2/1/2/44|java.util.ArrayList/-1/2/3/85|[Ljava.lang.Object;/3/2/4/97|-/-1/2/8/123",
+        "internal-array|null-status|exception-cause"
+      ],
+      "25": [
+        "ArrayList|78|java.util.ArrayList/-1/1/1/45|[Ljava.lang.Object;/3/1/2/57|below-limit-rejected",
+        "ArrayDeque|68|java.util.ArrayDeque/-1/1/1/39|[Ljava.lang.Object;/4/1/2/47|below-limit-rejected",
+        "PriorityQueue|121|java.util.PriorityQueue/-1/1/1/87|[Ljava.lang.Object;/3/1/3/100|below-limit-rejected",
+        "CopyOnWriteArrayList|89|java.util.concurrent.CopyOnWriteArrayList/-1/1/1/60|[Ljava.lang.Object;/3/1/2/68|below-limit-rejected",
+        "HashSet|73|java.util.HashSet/-1/1/1/36|[Ljava.util.Map$Entry;/4/1/2/52|below-limit-rejected",
+        "LinkedHashSet|111|java.util.LinkedHashSet/-1/1/1/42|java.util.HashSet/-1/2/2/74|[Ljava.util.Map$Entry;/4/1/3/90|below-limit-rejected",
+        "HashMap|98|java.util.HashMap/-1/1/1/61|[Ljava.util.Map$Entry;/16/1/2/81|below-limit-rejected",
+        "LinkedHashMap|151|java.util.LinkedHashMap/-1/1/1/56|java.util.HashMap/-1/2/2/113|[Ljava.util.Map$Entry;/16/1/3/133|below-limit-rejected",
+        "Hashtable|100|java.util.Hashtable/-1/1/1/63|[Ljava.util.Map$Entry;/5/1/2/83|below-limit-rejected",
+        "Properties|172|java.util.Properties/-1/1/1/75|java.util.Hashtable/-1/2/2/134|[Ljava.util.Map$Entry;/2/1/3/154|below-limit-rejected",
+        "IdentityHashMap|80|java.util.IdentityHashMap/-1/1/1/51|[Ljava.lang.Object;/8/1/2/63|below-limit-rejected",
+        "ArrayList|58|java.util.ArrayList/-1/1/1/45|no-array",
+        "ArrayDeque|48|java.util.ArrayDeque/-1/1/1/39|[Ljava.lang.Object;/1/1/2/47|below-limit-rejected",
+        "PriorityQueue|101|java.util.PriorityQueue/-1/1/1/87|[Ljava.lang.Object;/0/1/3/100|veto-zero",
+        "CopyOnWriteArrayList|69|java.util.concurrent.CopyOnWriteArrayList/-1/1/1/60|[Ljava.lang.Object;/0/1/2/68|veto-zero",
+        "HashSet|53|java.util.HashSet/-1/1/1/36|[Ljava.util.Map$Entry;/1/1/2/52|below-limit-rejected",
+        "LinkedHashSet|91|java.util.LinkedHashSet/-1/1/1/42|java.util.HashSet/-1/2/2/74|[Ljava.util.Map$Entry;/1/1/3/90|below-limit-rejected",
+        "HashMap|82|java.util.HashMap/-1/1/1/61|no-array",
+        "LinkedHashMap|135|java.util.LinkedHashMap/-1/1/1/56|java.util.HashMap/-1/2/2/113|no-array",
+        "Hashtable|84|java.util.Hashtable/-1/1/1/63|[Ljava.util.Map$Entry;/3/1/2/83|below-limit-rejected",
+        "Properties|156|java.util.Properties/-1/1/1/75|java.util.Hashtable/-1/2/2/134|[Ljava.util.Map$Entry;/1/1/3/154|below-limit-rejected",
+        "IdentityHashMap|64|java.util.IdentityHashMap/-1/1/1/51|[Ljava.lang.Object;/8/1/2/63|below-limit-rejected",
+        "HashMap|218|java.util.HashMap/-1/1/1/61|[Ljava.util.Map$Entry;/32/1/2/81|below-limit-rejected",
+        "HashSet|121|java.util.HashSet/-1/1/1/36|[Ljava.util.Map$Entry;/32/1/2/52|below-limit-rejected",
+        "Hashtable|220|java.util.Hashtable/-1/1/1/63|[Ljava.util.Map$Entry;/21/1/2/83|below-limit-rejected",
+        "Properties|292|java.util.Properties/-1/1/1/75|java.util.Hashtable/-1/2/2/134|[Ljava.util.Map$Entry;/32/1/3/154|below-limit-rejected",
+        "IdentityHashMap|200|java.util.IdentityHashMap/-1/1/1/51|[Ljava.lang.Object;/64/1/2/63|below-limit-rejected",
+        "nested|shared|[Ljava.lang.Object;/-1/1/1/38|[Ljava.lang.Object;/2/1/2/44|java.util.ArrayList/-1/2/3/85|[Ljava.lang.Object;/3/2/4/97|-/-1/2/8/123",
+        "internal-array|null-status|exception-cause"
+      ]
+    }
+  }
+}
