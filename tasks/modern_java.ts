@@ -5084,7 +5084,8 @@ function modernJava(grunt: IGrunt) {
     });
     // Nested API types absent from the stock Java 8 archive must be the
     // same compiled and overlaid bytes used by the runtime.
-    for (const entry of [hiddenOptionEntry, providerEntry, countryEntry, 'java/lang/Enum$EnumDesc.class', ...loggerClasses]) {
+    for (const entry of [hiddenOptionEntry, providerEntry, countryEntry, 'java/lang/Enum$EnumDesc.class', ...loggerClasses,
+        'java/lang/Runtime$Version.class', 'java/lang/Thread$Builder.class', 'java/text/NumberFormat$Style.class']) {
       const compiled = path.join('classes/modern_classlib/out', entry);
       const bytes = transformer.applyModernBootstrapOverlays(
         'L' + entry.slice(0, -'.class'.length) + ';', fs.readFileSync(compiled));
@@ -5114,6 +5115,7 @@ function modernJava(grunt: IGrunt) {
       'java/lang/Integer.class',
       'java/lang/Long.class',
       'java/lang/Math.class',
+      'java/lang/Runtime$Version.class',
       'java/lang/Runtime.class',
       'java/lang/Short.class',
       'java/lang/StrictMath.class',
@@ -5124,6 +5126,7 @@ function modernJava(grunt: IGrunt) {
       'java/lang/System$Logger.class',
       'java/lang/System$LoggerFinder.class',
       'java/lang/System.class',
+      'java/lang/Thread$Builder.class',
       'java/lang/Thread.class',
       'java/lang/invoke/MethodHandle.class',
       'java/lang/invoke/MethodHandleImpl.class',
@@ -5154,6 +5157,8 @@ function modernJava(grunt: IGrunt) {
       'java/sql/DatabaseMetaData.class',
       'java/sql/DriverManager.class',
       'java/sql/Statement.class',
+      'java/text/NumberFormat$Style.class',
+      'java/text/NumberFormat.class',
       'java/time/Clock.class',
       'java/time/Duration.class',
       'java/time/Instant.class',

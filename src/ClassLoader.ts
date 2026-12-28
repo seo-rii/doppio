@@ -5214,6 +5214,15 @@ export function applyModernBootstrapOverlays(typeStr: string, data: Buffer, unic
     data = addModuleNative(data, 'forName', '(Ljava/lang/Module;Ljava/lang/String;)Ljava/lang/Class;',
       '(Ljava/lang/Module;Ljava/lang/String;)Ljava/lang/Class<*>;');
   }
+  if (typeStr === 'Ljava/lang/Runtime;' || typeStr === 'Ljava/lang/Runtime$Version;') {
+    data = addNestedTypeMetadata(data, 'java/lang/Runtime', 'Version', 0x0019);
+  }
+  if (typeStr === 'Ljava/lang/Thread;' || typeStr === 'Ljava/lang/Thread$Builder;') {
+    data = addNestedTypeMetadata(data, 'java/lang/Thread', 'Builder', 0x0609);
+  }
+  if (typeStr === 'Ljava/text/NumberFormat;' || typeStr === 'Ljava/text/NumberFormat$Style;') {
+    data = addNestedTypeMetadata(data, 'java/text/NumberFormat', 'Style', 0x4019);
+  }
   return data;
 }
 

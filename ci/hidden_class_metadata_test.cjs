@@ -60,16 +60,43 @@ before(async () => {
   ({decodeCoreCode} = await import('./java_core_bytecode.mjs'));
   const {applyModernBootstrapOverlays} = require(path.join(runtime, 'src/ClassLoader'));
   const entries = execFileSync('unzip', ['-Z1', artifact], {encoding: 'utf8', timeout: 10000}).trim().split('\n');
-  assert.equal(entries.length, 121, 'Exact complete compiler-facing class-only inventory');
+  assert.equal(entries.length, 125, 'Exact complete compiler-facing class-only inventory');
   assert.ok(entries.every(entry => /^[A-Za-z0-9_$/]+\.class$/.test(entry)));
-  assert.equal(new Set(entries).size, 121, 'No duplicate compiler-facing entries');
+  assert.equal(new Set(entries).size, 125, 'No duplicate compiler-facing entries');
   for (const item of ['java/awt/Component$1', 'java/awt/Component', 'javax/swing/Action',
+    'java/lang/Runtime$Version', 'java/lang/Thread$Builder', 'java/text/NumberFormat$Style',
     'java/lang/System$Logger', 'java/lang/System$Logger$Level', 'java/lang/System$LoggerFinder',
     'java/lang/Boolean', 'java/lang/Enum', 'java/lang/Enum$EnumDesc', 'java/lang/Byte', 'java/lang/Short', 'java/lang/Character$UnicodeBlock', 'java/lang/Character$UnicodeScript',
     'java/util/Collections', 'java/util/ServiceLoader', 'java/util/ServiceLoader$Provider', 'java/util/regex/Matcher', 'java/util/Locale', 'java/util/Locale$IsoCountryCode', 'sun/util/locale/BaseLocale',
     'java/util/LinkedList', 'java/util/LinkedHashMap', 'java/util/LinkedHashSet',
     'java/lang/Thread', 'java/util/concurrent/ExecutorService', 'java/util/concurrent/Executors'])
     assert.ok(entries.includes(item + '.class'), item);
+  for (const [owner, name, expected] of [
+    ['java/lang/Runtime', 'Version', 0x0019],
+    ['java/lang/Thread', 'Builder', 0x0609],
+    ['java/text/NumberFormat', 'Style', 0x4019]
+  ]) {
+    const member = owner + '$' + name;
+    for (const target of [owner, member]) {
+      const original = target === member
+        ? fs.readFileSync(path.join(classlib, target + '.class'))
+        : execFileSync('unzip', ['-p', rtJar, target + '.class']);
+      const packaged = execFileSync('unzip', ['-p', artifact, target + '.class']);
+      assert.deepEqual(applyModernBootstrapOverlays('L' + target + ';', original), packaged);
+      const layout = readStructureLayout(packaged);
+      const utf = i => layout.pool[i].value;
+      const binary = i => i && utf(layout.pool[i].first);
+      const attr = layout.attributes.entries.find(e => e.name === 'InnerClasses');
+      const found = [];
+      for (let i = 0; i < packaged.readUInt16BE(attr.body); i++) {
+        const pos = attr.body + 2 + 8*i;
+        if (binary(packaged.readUInt16BE(pos)) === member) {
+          found.push([binary(packaged.readUInt16BE(pos+2)), utf(packaged.readUInt16BE(pos+4)), packaged.readUInt16BE(pos+6)]);
+        }
+      }
+      assert.deepEqual(found, [[owner, name, expected]], target);
+    }
+  }
   assert.ok(entries.includes('java/lang/invoke/MethodType.class'), 'C6 compiler-facing nominal MethodType is present');
   for (const name of ['java/awt/Component', 'java/awt/Component$1', 'javax/swing/Action',
     'java/lang/invoke/MethodHandles', 'java/lang/invoke/MethodHandles$Lookup',
