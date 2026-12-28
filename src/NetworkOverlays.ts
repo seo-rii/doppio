@@ -109,6 +109,13 @@ class Overlay {
       length(body.length), body, word(0), word(0));
   }
 
+  defaultMethod(key: string, stack: number, locals: number, body: Buffer): void {
+    const i = this.index(key), original = this.bodies[i];
+    if (!(original.readUInt16BE(0) & 0x400)) throw new Error('Expected abstract SDK method: ' + key);
+    this.bodies[i] = pack(word(original.readUInt16BE(0) & ~0x400), original.slice(2, 6),
+      word(original.readUInt16BE(6) + 1), original.slice(8), this.code(body, stack, locals));
+  }
+
   change(key: string, modify: (body: Buffer) => Buffer, stack: number, replaceAll = false): void {
     const i = this.index(key), old = this.bodies[i];
     for (let p = 8; p < old.length; p += 6 + old.readUInt32BE(p + 2)) {
@@ -314,7 +321,7 @@ function enumValue(p: Overlay, names: string[]): void {
   const elements = names.map((value, i) => pack(0x59, 3 + i, p.op(0xb2, p.owner, value, type), 0x53));
   p.append('<clinit>()V', 4, pack(0xbb, word(p.cls(p.owner)), 0x59, p.text(name), 2 + names.length,
     p.op(0xb7, p.owner, '<init>', '(' + stringType + 'I)V'), p.op(0xb3, p.owner, name, type),
-    3 + names.length, 0xbd, word(p.cls(p.owner)), ...elements, p.op(0xb3, p.owner, '$VALUES', '[' + type)));
+    0x10, names.length, 0xbd, word(p.cls(p.owner)), ...elements, p.op(0xb3, p.owner, '$VALUES', '[' + type)));
 }
 
 function socketApi(p: Overlay): void {
@@ -379,6 +386,100 @@ function socketApi(p: Overlay): void {
   }
 }
 
+function tlsParameters(p: Overlay): void {
+  const helper = 'javax/net/ssl/DoppioTLS', array = '[' + stringType;
+  const app = 'applicationProtocols', retransmit = 'enableRetransmissions', packet = 'maximumPacketSize';
+  for (const name of ['ApplicationProtocols', 'SignatureSchemes', 'NamedGroups']) {
+    const field = name[0].toLowerCase() + name.slice(1);
+    p.field(2, field, array);
+    p.method(1, 'get' + name, '()' + array, 1, 1, pack(0x2a, p.op(0xb4, p.owner, field, array),
+      p.op(0xb8, helper, 'copy', '(' + array + ')' + array), 0xb0));
+    p.method(1, 'set' + name, '(' + array + ')V', 3, 2, pack(0x2a, 0x2b, p.text(name),
+      p.op(0xb8, helper, 'checked', '(' + array + stringType + ')' + array), p.op(0xb5, p.owner, field, array), 0xb1));
+  }
+  p.field(2, retransmit, 'Z');
+  p.field(2, packet, 'I');
+  p.method(1, 'getEnableRetransmissions', '()Z', 1, 1, pack(0x2a, p.op(0xb4, p.owner, retransmit, 'Z'), 0xac));
+  p.method(1, 'setEnableRetransmissions', '(Z)V', 2, 2, pack(0x2a, 0x1b, p.op(0xb5, p.owner, retransmit, 'Z'), 0xb1));
+  p.method(1, 'getMaximumPacketSize', '()I', 1, 1, pack(0x2a, p.op(0xb4, p.owner, packet, 'I'), 0xac));
+  p.method(1, 'setMaximumPacketSize', '(I)V', 2, 2, pack(0x2a, 0x1b, p.op(0xb8, helper, 'packetSize', '(I)I'),
+    p.op(0xb5, p.owner, packet, 'I'), 0xb1));
+  for (const args of ['', array, array + array]) {
+    // Initialize before the SDK invokes any overridable methods in this constructor.
+    p.change('<init>(' + args + ')V', body => {
+      if (body[0] !== 0x2a || body[1] !== 0xb7) throw new Error('Unexpected SSLParameters constructor');
+      return pack(body.slice(0, 4), 0x2a, 0x04, p.op(0xb5, p.owner, retransmit, 'Z'),
+        0x2a, 0x03, 0xbd, word(p.cls('java/lang/String')), p.op(0xb5, p.owner, app, array), body.slice(4));
+    }, 2);
+  }
+}
+
+function tlsApi(p: Overlay): void {
+  const result = 'javax/net/ssl/SSLEngineResult', session = 'Ljavax/net/ssl/SSLSession;';
+  switch (p.owner) {
+    case 'javax/net/ssl/SSLParameters':
+      tlsParameters(p);
+      break;
+    case 'javax/net/ssl/SSLEngineResult$HandshakeStatus':
+      enumValue(p, ['NOT_HANDSHAKING', 'FINISHED', 'NEED_TASK', 'NEED_WRAP', 'NEED_UNWRAP', 'NEED_UNWRAP_AGAIN']);
+      break;
+    case 'javax/net/ssl/SSLEngineResult': {
+      const args = '(L' + result + '$Status;L' + result + '$HandshakeStatus;II';
+      // Store n + 1 so the existing validated four-argument constructor's
+      // default zero means -1. Java long addition/subtraction wraps exactly.
+      const field = 'doppioSequencePlusOne';
+      p.field(0x12, field, 'J');
+      p.method(1, '<init>', args + 'J)V', 5, 7, pack(0x2a, 0x2b, 0x2c, 0x1d, 0x15, 4,
+        p.op(0xb7, p.owner, '<init>', args + ')V'), 0x2a, 0x16, 5, 0x0a, 0x61,
+        p.op(0xb5, p.owner, field, 'J'), 0xb1));
+      p.method(0x11, 'sequenceNumber', '()J', 4, 1, pack(0x2a, p.op(0xb4, p.owner, field, 'J'), 0x0a, 0x65, 0xad));
+      p.change('toString()' + stringType, body => pack(body.slice(0, -1), 0x2a,
+        p.op(0xb6, p.owner, 'sequenceNumber', '()J'),
+        p.op(0xb8, 'javax/net/ssl/DoppioTLS', 'describe', '(' + stringType + 'J)' + stringType), 0xb0), 3);
+      break;
+    }
+    case 'java/net/SecureCacheResponse':
+    case 'javax/net/ssl/HttpsURLConnection':
+      p.method(1, 'getSSLSession', '()Ljava/util/Optional;', 1, 1,
+        pack(p.op(0xb8, 'java/util/Optional', 'empty', '()Ljava/util/Optional;'), 0xb0), [],
+        '()Ljava/util/Optional<' + session + '>;');
+      break;
+    case 'javax/net/ssl/SSLHandshakeException':
+    case 'javax/net/ssl/SSLKeyException':
+    case 'javax/net/ssl/SSLPeerUnverifiedException':
+    case 'javax/net/ssl/SSLProtocolException': {
+      const desc = '(' + stringType + 'Ljava/lang/Throwable;)V';
+      p.method(1, '<init>', desc, 3, 3, pack(0x2a, 0x2b, 0x2c, p.op(0xb7, 'javax/net/ssl/SSLException', '<init>', desc), 0xb1));
+      break;
+    }
+    // As in the JDK, these optional operations require an overriding provider.
+    case 'javax/net/ssl/SSLSession':
+      p.defaultMethod('getPeerCertificateChain()[Ljavax/security/cert/X509Certificate;', 3, 1,
+        unsupported(p, 'This method is deprecated and marked for removal. Use the getPeerCertificates() method instead.'));
+      break;
+    case 'javax/net/ssl/ExtendedSSLSession': {
+      const error = ['javax/net/ssl/SSLKeyException'];
+      const unavailable = unsupported(p, 'Underlying provider does not implement the method');
+      p.method(1, 'getStatusResponses', '()Ljava/util/List;', 2, 1, unsupported(p), [], '()Ljava/util/List<[B>;');
+      p.method(1, 'exportKeyingMaterialData', '(' + stringType + '[BI)[B', 3, 4, unavailable, error);
+      p.method(1, 'exportKeyingMaterialKey', '(' + stringType + stringType + '[BI)Ljavax/crypto/SecretKey;',
+        3, 5, unavailable, error);
+      break;
+    }
+    case 'javax/net/ssl/SSLEngine':
+    case 'javax/net/ssl/SSLSocket': {
+      const bi = 'Ljava/util/function/BiFunction', selector = 'HandshakeApplicationProtocolSelector';
+      const signature = bi + '<L' + p.owner + ';Ljava/util/List<' + stringType + '>;' + stringType + '>;';
+      for (const method of ['getApplicationProtocol', 'getHandshakeApplicationProtocol']) {
+        p.method(1, method, '()' + stringType, 2, 1, unsupported(p));
+      }
+      p.method(1, 'get' + selector, '()' + bi + ';', 2, 1, unsupported(p), [], '()' + signature);
+      p.method(1, 'set' + selector, '(' + bi + ';)V', 2, 2, unsupported(p), [], '(' + signature + ')V');
+      break;
+    }
+  }
+}
+
 export function applyNetworkOverlays(type: string, data: Buffer): Buffer {
   const owner = type.slice(1, -1);
   const p = new Overlay(data, owner);
@@ -433,6 +534,21 @@ export function applyNetworkOverlays(type: string, data: Buffer): Buffer {
     case 'java/net/StandardProtocolFamily':
     case 'java/net/StandardSocketOptions':
       socketApi(p);
+      break;
+    case 'java/net/SecureCacheResponse':
+    case 'javax/net/ssl/ExtendedSSLSession':
+    case 'javax/net/ssl/HttpsURLConnection':
+    case 'javax/net/ssl/SSLEngine':
+    case 'javax/net/ssl/SSLEngineResult':
+    case 'javax/net/ssl/SSLEngineResult$HandshakeStatus':
+    case 'javax/net/ssl/SSLHandshakeException':
+    case 'javax/net/ssl/SSLKeyException':
+    case 'javax/net/ssl/SSLParameters':
+    case 'javax/net/ssl/SSLPeerUnverifiedException':
+    case 'javax/net/ssl/SSLProtocolException':
+    case 'javax/net/ssl/SSLSession':
+    case 'javax/net/ssl/SSLSocket':
+      tlsApi(p);
       break;
     default:
       return data;

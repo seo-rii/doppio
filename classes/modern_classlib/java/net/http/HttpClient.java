@@ -398,6 +398,8 @@ public abstract class HttpClient implements AutoCloseable {
     copy.setServerNames(input.getServerNames());
     copy.setSNIMatchers(input.getSNIMatchers());
     copy.setUseCipherSuitesOrder(input.getUseCipherSuitesOrder());
+    copy.setEnableRetransmissions(input.getEnableRetransmissions());
+    copy.setMaximumPacketSize(input.getMaximumPacketSize());
     if (input.getNeedClientAuth()) {
       copy.setNeedClientAuth(true);
     } else if (input.getWantClientAuth()) {
