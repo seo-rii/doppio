@@ -1,0 +1,18 @@
+{
+  "LocaleLists": {
+    "source": "063a67bccb81ab6f43ed5c23ccf3c55e64db9c1b898fbffb59503f34067cbd32",
+    "trees": {
+      "25": "d6bc13516c872ef6b214f85d4169382b5061356a95f9b12bd56b26e465a01c90"
+    },
+    "output": {
+      "25": [
+        "CUSTOM|defaults=2|offset=17|unmodifiable=true|copies=true",
+        "PARSE|expanded=true|shortforms=2|ambiguous=first",
+        "OBJECTS|array=true|null=true|fields=2",
+        "INVALID|empty=1|kind=1|length=1|patterns=5",
+        "LOCALES|sets=135|data=457693223|values=2029670881|parsed=1126215838",
+        "DEFAULT|en-US|locales=1158|array=defensive"
+      ]
+    }
+  }
+}
