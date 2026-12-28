@@ -308,6 +308,8 @@ jobs:
           node ci/locale_formats.mjs
           node ci/java_platform_members_test.mjs
           test -s build/java-platform-members-results.json
+          node ci/java_thread_inheritance_test.mjs
+          test -s build/java-thread-inheritance-results.json
 
       - name: Check NIO providers and buffer operations
         if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
@@ -552,6 +554,7 @@ jobs:
             build/java-se-linkage/jdk21.jsonl.gz
             build/java-se-linkage/jdk25.jsonl.gz
             build/java-platform-members-results.json
+            build/java-thread-inheritance-results.json
             build/java-nio-operations-results.json
             build/java-http-lifetime-results.json
             build/java-network-values-results.json

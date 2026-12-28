@@ -2133,7 +2133,7 @@ expanded.
 
 ## Known NIO File Gaps
 
-See [Network, TLS and NIO compatibility](network-nio.md) for the provider,
+See [Network, TLS and NIO compatibility](https://github.com/seo-rii/doppio/blob/8b71f8b99f5a67ed1f5853bd98867de38bfc8e74/docs/network-nio.md) for the provider,
 charset, selector, mapped-segment and HTTP comparisons on Java 21 and 25.
 
 - `java.nio.file.Path` preserves the existing Doppio Java 8-era abstract
