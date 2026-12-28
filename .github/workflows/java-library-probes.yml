@@ -294,6 +294,13 @@ jobs:
           node ci/java_random_adoption_test.mjs
           test -s build/java-random-adoption-results.json
 
+      - name: Check allocation filters in serialized collections
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node ci/java_collection_filters_test.mjs
+          test -s build/java-collection-filters-results.json
+
       # Reuse one runtime and retain independent failures without hiding them.
       - name: Check weak reference registration and mapping ownership
         if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
@@ -469,6 +476,7 @@ jobs:
             build/java-output-charsets-results.json
             build/loader-ownership-*/results.json
             build/java-random-adoption-results.json
+            build/java-collection-filters-results.json
             build/java-reference-collection-results.json
             build/java-soft-reference-results.json
             build/java-library-extensions-results.json

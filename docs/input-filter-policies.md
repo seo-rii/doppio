@@ -42,3 +42,21 @@ recorded in `build/java-input-filters-results.json`.
 Run `node ci/java_stream_filters_test.mjs` against the same build to verify
 the compiler projection, type-check the transformed bytecode and replay
 the streams. This produces `build/java-stream-filters-results.json`.
+
+## Collection storage
+
+An object stream can encode a collection as a count and a sequence of
+elements. The SDK reconstructs its storage without a serialized array
+descriptor. The bootstrap reader now reports the logical storage size to
+the same stream filter before allocation. Checks use the stream's actual
+depth, reference count and byte position. They avoid calling an overridable
+collection method while the instance is incomplete.
+
+Run `node ci/java_collection_filters_test.mjs` to replay the collection
+traces. The results in `build/java-collection-filters-results.json` cover
+ArrayList, ArrayDeque, PriorityQueue, CopyOnWriteArrayList, HashMap,
+LinkedHashMap, HashSet, LinkedHashSet, Hashtable, Properties and
+IdentityHashMap. The fixtures include empty, populated and shared objects,
+capacity changes, resource limits and callback failures. Storage layouts
+and capacities inside the retained SDK may differ from the reference JVM.
+These checks do not bound every allocation in a custom deserializer.
