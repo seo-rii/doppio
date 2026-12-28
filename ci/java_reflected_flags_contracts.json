@@ -1,19 +1,29 @@
 {
   "ReflectedFlags": {
-    "source": "0b7247e6220d31d7e54009a762625d0fdb53d4d908a5565a37be772c76f78dd1",
+    "source": "04bb571aaa5d1e30be9c2bd2fc131bb492929994e2933720a98f16aed846281d",
     "trees": {
-      "21": "3e42e5429e07abde35d8e4505006143c43e7638db916488a9b6b05d467fbbe37",
-      "25": "3827f10906269c6bcc591f0f412aba515934e6b18ef392b421342eb80064fc0e"
+      "21": "7965ec0217dd99d34304a42d0166b09cfc334dccd3e88f4e3f5dc9321065605f",
+      "25": "72822dbfa707b6dedf34dd88344bc9ba96de65470a040c5b581d9f5fb67dbca9"
     },
     "output": {
       "21": [
         "class|inner|primitive|array|local|anonymous",
+        "DynamicCallSiteDesc=[PUBLIC, SUPER]",
+        "ModuleDescriptor=[PUBLIC, SUPER]",
+        "ObjectMethods=[PUBLIC, SUPER]",
+        "SwitchBootstraps=[PUBLIC, SUPER]",
+        "DrbgParameters=[PUBLIC, SUPER]",
         "volatile|transient|varargs|synchronized|bridge|synthetic",
         "parameter=[FINAL, SYNTHETIC]",
         "member-default|generic|immutable"
       ],
       "25": [
         "class|inner|primitive|array|local|anonymous",
+        "DynamicCallSiteDesc=[PUBLIC, FINAL, SUPER]",
+        "ModuleDescriptor=[PUBLIC, FINAL, SUPER]",
+        "ObjectMethods=[PUBLIC, FINAL, SUPER]",
+        "SwitchBootstraps=[PUBLIC, FINAL, SUPER]",
+        "DrbgParameters=[PUBLIC, FINAL, SUPER]",
         "volatile|transient|varargs|synchronized|bridge|synthetic",
         "parameter=[FINAL, SYNTHETIC]",
         "member-default|generic|immutable"

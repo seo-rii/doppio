@@ -38,6 +38,14 @@ public class ReflectedFlags {
     match(new Object() {}.getClass().accessFlags());
     System.out.println("class|inner|primitive|array|local|anonymous");
 
+    for (Class<?> owner : new Class<?>[] {java.lang.constant.DynamicCallSiteDesc.class,
+        java.lang.module.ModuleDescriptor.class, java.lang.runtime.ObjectMethods.class,
+        java.lang.runtime.SwitchBootstraps.class, java.security.DrbgParameters.class}) {
+      check(owner.accessFlags().contains(FINAL) == Modifier.isFinal(owner.getModifiers()));
+      check(owner.getConstructors().length == 0);
+      System.out.println(owner.getSimpleName() + "=" + owner.accessFlags());
+    }
+
     Member field = ReflectedFlags.class.getDeclaredField("shared");
     match(field.accessFlags(), PROTECTED, VOLATILE, TRANSIENT);
     Method method = ReflectedFlags.class.getDeclaredMethod("method", String[].class);

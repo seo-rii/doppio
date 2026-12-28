@@ -75,7 +75,7 @@ async function bootstrap(feature) {
       const state = item.hasClass(name);
       if (state === TriState.FALSE) continue;
       const data = await new Promise(resolve => item.loadClass(name, (error, bytes) => resolve(error ? null : bytes)));
-      if (data) return readClass(Buffer.from(applyModernBootstrapOverlays('L' + name + ';', data, feature)), name);
+      if (data) return readClass(Buffer.from(applyModernBootstrapOverlays('L' + name + ';', data, feature, feature)), name);
       assert.notEqual(state, TriState.TRUE, 'Unreadable indexed entry ' + name);
     }
     return null;

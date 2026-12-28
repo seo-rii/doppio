@@ -5602,7 +5602,21 @@ function addConsoleOverlays(data: Buffer): Buffer {
     original.slice(table.countOffset + 2, table.endOffset), ...methods, original.slice(table.endOffset)]);
 }
 
-export function applyModernBootstrapOverlays(typeStr: string, data: Buffer, unicodeRelease = 25): Buffer {
+function becameFinalAfter21(type: string): boolean {
+  return type === 'Ljava/lang/constant/DynamicCallSiteDesc;' || type === 'Ljava/lang/module/ModuleDescriptor;' ||
+    type === 'Ljava/lang/runtime/ObjectMethods;' || type === 'Ljava/lang/runtime/SwitchBootstraps;' ||
+    type === 'Ljava/security/DrbgParameters;';
+}
+
+export function applyModernBootstrapOverlays(typeStr: string, data: Buffer, unicodeRelease = 25,
+    javaRelease = 25): Buffer {
+  // The implementations have private constructors on both releases.
+  // Their classes became final after 21. Leave the shared input intact.
+  if (javaRelease === 21 && becameFinalAfter21(typeStr)) {
+    const offset = constantPoolEnd(data).offset;
+    data = Buffer.from(data);
+    data.writeUInt16BE(data.readUInt16BE(offset) & ~0x0010, offset);
+  }
   if (typeStr === 'Ljava/lang/Character$UnicodeBlock;' || typeStr === 'Ljava/lang/Character$UnicodeScript;') {
     return addUnicodeSubset(data, typeStr, unicodeRelease);
   }
@@ -6417,7 +6431,9 @@ export class BootstrapClassLoader extends ClassLoader {
       if (pItem) {
         const unicode21 = typeStr.startsWith('Ljava/lang/Character$Unicode') && thread &&
           thread.getJVM().getSystemProperty('doppio.unicode.release') === '21';
-        clsData = applyModernBootstrapOverlays(typeStr, clsData, unicode21 ? 21 : 25);
+        const java21 = becameFinalAfter21(typeStr) && thread &&
+          thread.getJVM().getSystemProperty('doppio.java.release') === '21';
+        clsData = applyModernBootstrapOverlays(typeStr, clsData, unicode21 ? 21 : 25, java21 ? 21 : 25);
         this.defineClass(thread, typeStr, clsData, null, cls => {
           if (cls !== null) this._registerLoadedClass(clsFilePath, pItem);
           cb(cls);
