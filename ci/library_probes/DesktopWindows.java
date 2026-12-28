@@ -36,6 +36,10 @@ public class DesktopWindows {
     try { environment.getDefaultScreenDevice(); throw new AssertionError(); } catch (HeadlessException expected) {}
     check(Modifier.isSynchronized(Robot.class.getMethod("createMultiResolutionScreenCapture", Rectangle.class).getModifiers()));
     try { new Robot(); throw new AssertionError(); } catch (AWTException expected) {}
+    try { new DragSource(); throw new AssertionError(); } catch (HeadlessException expected) {}
+    check(Modifier.isProtected(DragSource.class.getDeclaredMethod("createDragSourceContext", DragGestureEvent.class,
+        Cursor.class, Image.class, Point.class, java.awt.datatransfer.Transferable.class, DragSourceListener.class)
+        .getModifiers()));
     try { new DragSourceContext(null, null, null, null, null, null); throw new AssertionError(); }
     catch (InvalidDnDOperationException expected) {}
     try { new DropTarget(); throw new AssertionError(); } catch (HeadlessException expected) {}
