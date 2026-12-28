@@ -5,6 +5,10 @@ import java.util.function.Supplier;
 public final class Objects {
   private Objects() {}
 
+  public static String toIdentityString(Object object) {
+    return object.getClass().getName() + "@" + Integer.toHexString(System.identityHashCode(object));
+  }
+
   public static boolean equals(Object a, Object b) {
     return a == b || (a != null && a.equals(b));
   }

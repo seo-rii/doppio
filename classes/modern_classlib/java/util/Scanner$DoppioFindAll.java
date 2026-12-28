@@ -15,6 +15,8 @@ final class Scanner$DoppioFindAll {
   public static Stream<MatchResult> stream(final Scanner scanner, final Pattern pattern) {
     Objects.requireNonNull(pattern);
     Iterator<MatchResult> iterator = new Iterator<MatchResult>() {
+      private final DoppioScanPosition cursor = new DoppioScanPosition();
+      private boolean empty;
       private boolean finished;
       private boolean ready;
       private MatchResult next;
@@ -39,11 +41,20 @@ final class Scanner$DoppioFindAll {
         if (ready || finished) {
           return;
         }
+        cursor.verify(scanner);
+        // A zero-width match consumes nothing. Advance before searching
+        // again, and emit the terminal empty match only once.
+        if (empty && scanner.findWithinHorizon("(?s).", 0) == null) {
+          finished = true;
+          return;
+        }
         String match = scanner.findWithinHorizon(pattern, 0);
         if (match == null) {
           finished = true;
         } else {
           next = scanner.match();
+          empty = match.isEmpty();
+          cursor.remember(scanner);
           ready = true;
         }
       }

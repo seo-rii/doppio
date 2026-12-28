@@ -198,6 +198,7 @@ declare module "pako/lib/zlib/inflate" {
   import ZlibFlushValue = Pako.ZlibFlushValue;
   import GZHeader = Pako.GZHeader;
   export function inflateReset(strm: ZStream): ZlibReturnCode;
+  export function inflateSetDictionary(strm: ZStream, dictionary: Uint8Array | number[]): ZlibReturnCode;
   export function inflateReset2(strm: ZStream, windowBits: number): ZlibReturnCode;
   export function inflateResetKeep(strm: ZStream): ZlibReturnCode;
   export function inflateInit(strm: ZStream): ZlibReturnCode;
@@ -216,6 +217,7 @@ declare module "pako/lib/zlib/deflate" {
   export function deflateInit(strm: ZStream, level: number): ZlibReturnCode;
   export function deflateInit2(strm: ZStream, level: number, method: number, windowBits: number, memLevel: number, strategy: number): ZlibReturnCode;
   export function deflateReset(strm: ZStream): ZlibReturnCode;
+  export function deflateSetDictionary(strm: ZStream, dictionary: Uint8Array | number[]): ZlibReturnCode;
   export function deflateResetKeep(strm: ZStream): ZlibReturnCode;
   export function deflateSetHeader(strm: ZStream, head: GZHeader): ZlibReturnCode;
   export function deflate(strm: ZStream, flush: ZlibFlushValue): ZlibReturnCode;

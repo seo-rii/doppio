@@ -1,0 +1,51 @@
+{
+  "UtilBuffers": {
+    "source": "4a444706e4fd58614b1f107a555c4d21c77ac389cc81c6402c883eb1fe70c664",
+    "trees": {
+      "21": "ce329bf57c8b6222930cbc32b1c0d1c0c343c1f89d453ec89a9befd69d216ed0",
+      "25": "68f324f29528dad469fa9b1d2c9c235cc8421111dd62ccb5c64d11788c4e9127"
+    },
+    "output": {
+      "21": [
+        "transfer=false/false/true/1504/1504",
+        "transfer=false/true/true/1504/1504",
+        "transfer=true/false/true/1504/1504",
+        "transfer=true/true/true/1504/1504",
+        "mixed=0/5/5",
+        "reset=true/true",
+        "invalid=ReadOnlyBufferException/ReadOnlyBufferException/IllegalArgumentException/NullPointerException",
+        "malformed=DataFormatException/4/2",
+        "initial=DateTimeException",
+        "date=1978-09-07T11:24:37.123456789",
+        "date=2026-09-07T11:24:37.123",
+        "date=2110-09-07T11:24:37.123456789"
+      ],
+      "25": [
+        "transfer=false/false/true/1504/1504",
+        "transfer=false/true/true/1504/1504",
+        "transfer=true/false/true/1504/1504",
+        "transfer=true/true/true/1504/1504",
+        "mixed=0/5/5",
+        "reset=true/true",
+        "invalid=ReadOnlyBufferException/ReadOnlyBufferException/IllegalArgumentException/NullPointerException",
+        "malformed=DataFormatException/4/2",
+        "initial=DateTimeException",
+        "date=1978-09-07T11:24:37.123456789",
+        "date=2026-09-07T11:24:37.123",
+        "date=2110-09-07T11:24:37.123456789"
+      ]
+    }
+  },
+  "UtilClosing": {
+    "source": "4242084bde0ad60e1000f33005248b65812cf436c66d181a809abc2999b64e31",
+    "trees": {
+      "25": "cff225f338c8d6e47d328b4b7ce8f6ff57d2d9167fa42db9c9d325f96b8947ad"
+    },
+    "output": {
+      "25": [
+        "deflater=IllegalStateException",
+        "inflater=IllegalStateException"
+      ]
+    }
+  }
+}

@@ -1,0 +1,75 @@
+{
+  "UtilBasics": {
+    "source": "ac390106c2d371abe8935c0a98caf33cccbc52511f5dc7de4ff1ed10feff7eb3",
+    "trees": {
+      "21": "bad6b0a0f0167a8f15284329460772562caa1db4cc2bc87724fc73a8b2c74da4",
+      "25": "dc25cfb4c7e41c7db46d0732bb6df4dd6740adc970dc5ab67fa4695c2a69394d"
+    },
+    "output": {
+      "21": [
+        "identity=true/NullPointerException/true/data/java.io.IOException: cause",
+        "capacity=2/true/IllegalArgumentException/IllegalArgumentException/IllegalArgumentException",
+        "shuffle=[8, 0, 7, 2, 5, 4, 3, 6, 1]/[6, 0, 8, 3, 7, 4, 2, 1, 5]/1653072024",
+        "summary=-9/20/34/4/-6/4609434218613702656/2147483647",
+        "summary-invalid=IllegalArgumentException/IllegalArgumentException/IllegalArgumentException/true",
+        "properties=true/IllegalArgumentException",
+        "bundles=fr/true/MissingResourceException/NullPointerException",
+        "locale=008/840/null/null/NullPointerException",
+        "locks=-932469866/true/true/0",
+        "queue=true/NoSuchElementException/true/true"
+      ],
+      "25": [
+        "identity=true/NullPointerException/true/data/java.io.IOException: cause",
+        "capacity=2/true/IllegalArgumentException/IllegalArgumentException/IllegalArgumentException",
+        "shuffle=[8, 0, 7, 2, 5, 4, 3, 6, 1]/[6, 0, 8, 3, 7, 4, 2, 1, 5]/1653072024",
+        "summary=-9/20/34/4/-6/4609434218613702656/2147483647",
+        "summary-invalid=IllegalArgumentException/IllegalArgumentException/IllegalArgumentException/true",
+        "properties=true/IllegalArgumentException",
+        "bundles=fr/true/MissingResourceException/NullPointerException",
+        "locale=008/840/null/null/NullPointerException",
+        "locks=-932469866/true/true/0",
+        "queue=true/NoSuchElementException/true/true"
+      ]
+    }
+  },
+  "UtilScanner": {
+    "source": "240889dcaec58acb6bd7786f22140ba5860ce44e484444e09dc08afacd29fc43",
+    "trees": {
+      "21": "45592a1c5b32d86b590a812c665af64c0f5ecdb193e9c557ad12d952c044a028",
+      "25": "0e86583cbab084c0f89e962d3110f825a4725281e86f257f7fa17fb2ecc63919"
+    },
+    "output": {
+      "21": [
+        "tokens=[東京, 105, café]",
+        "tokens=[東京, 105, café]",
+        "tokens=[東京, 105, café]",
+        "tokens=[東京, 105, café]",
+        "capture=[a@2, b@7]",
+        "zero=[0, 1, 2, 3]",
+        "interleave=first/second/ConcurrentModificationException",
+        "closed=IllegalStateException/IllegalStateException"
+      ],
+      "25": [
+        "tokens=[東京, 105, café]",
+        "tokens=[東京, 105, café]",
+        "tokens=[東京, 105, café]",
+        "tokens=[東京, 105, café]",
+        "capture=[a@2, b@7]",
+        "zero=[0, 1, 2, 3]",
+        "interleave=first/second/ConcurrentModificationException",
+        "closed=IllegalStateException/IllegalStateException"
+      ]
+    }
+  },
+  "UtilDiscovery": {
+    "source": "9a1183a706b3421c8b161d19f6a5b0faa06557d839bbd0ea5e8c04b6fb9cb70a",
+    "trees": {
+      "25": "abe940adb91d7a8cac4f12a771d6b6e5d8c6cd44c3d20f0d364b901521ad7566"
+    },
+    "output": {
+      "25": [
+        "inventory=true/true/true/0"
+      ]
+    }
+  }
+}

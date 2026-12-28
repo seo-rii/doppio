@@ -1,0 +1,31 @@
+{
+  "UtilArchive": {
+    "source": "219d44bc08fa429adba77ef0a42262ad159c408a462bffe8d06852afa55d60a0",
+    "trees": {
+      "21": "d178d328a623183edee64259505c89a212e4ecfc5eb383a3779b72ad8802945d",
+      "25": "74d61acdc9530be91a7871074a8c3ab59def1a1c597f980bb39deeefbeb1de39"
+    },
+    "output": {
+      "21": [
+        "versions=8/21/Multi-Release/raw",
+        "view=true/8/data/data/data/true/META-INF/MANIFEST.MF,data,extra",
+        "view=true/8/data/data/data/true/META-INF/MANIFEST.MF,data,extra",
+        "view=true/9/data/META-INF/versions/9/data/META-INF/versions/9/data/true/META-INF/MANIFEST.MF,data,extra,only",
+        "view=true/11/data/META-INF/versions/9/data/META-INF/versions/9/data/true/META-INF/MANIFEST.MF,data,extra,only",
+        "view=true/21/data/META-INF/versions/12/data/META-INF/versions/12/data/true/META-INF/MANIFEST.MF,data,extra,only",
+        "view=true/44/data/META-INF/versions/12/data/META-INF/versions/12/data/true/META-INF/MANIFEST.MF,data,extra,later,only",
+        "view=false/8/data/data/data/true/META-INF/MANIFEST.MF,META-INF/versions/12/data,META-INF/versions/15/META-INF/ignore,META-INF/versions/42/later,META-INF/versions/9/data,META-INF/versions/9/only,data,extra"
+      ],
+      "25": [
+        "versions=8/25/Multi-Release/raw",
+        "view=true/8/data/data/data/true/META-INF/MANIFEST.MF,data,extra",
+        "view=true/8/data/data/data/true/META-INF/MANIFEST.MF,data,extra",
+        "view=true/9/data/META-INF/versions/9/data/META-INF/versions/9/data/true/META-INF/MANIFEST.MF,data,extra,only",
+        "view=true/11/data/META-INF/versions/9/data/META-INF/versions/9/data/true/META-INF/MANIFEST.MF,data,extra,only",
+        "view=true/21/data/META-INF/versions/12/data/META-INF/versions/12/data/true/META-INF/MANIFEST.MF,data,extra,only",
+        "view=true/44/data/META-INF/versions/12/data/META-INF/versions/12/data/true/META-INF/MANIFEST.MF,data,extra,later,only",
+        "view=false/8/data/data/data/true/META-INF/MANIFEST.MF,META-INF/versions/12/data,META-INF/versions/15/META-INF/ignore,META-INF/versions/42/later,META-INF/versions/9/data,META-INF/versions/9/only,data,extra"
+      ]
+    }
+  }
+}

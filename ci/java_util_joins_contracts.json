@@ -1,0 +1,47 @@
+{
+  "UtilJoins": {
+    "source": "cdad362910601d1f897b05e198936cc29e597eb0a4e5454aa6678b7805693426",
+    "trees": {
+      "21": "fd4a9937125b4def8d3a98ff4a69828d6df156c31375df16b662cafa3ee59b89",
+      "25": "dafa37607ab6388f9d0bae851445b2f623af7c08e8262f09a64b7c3e03180d6c"
+    },
+    "output": {
+      "21": [
+        "pending=false/false/true",
+        "interrupted=false",
+        "retry=false/true",
+        "done=7/true/true",
+        "cancel=true/true",
+        "failed=true/java.lang.IllegalStateException",
+        "worker=true/true/true/0/null",
+        "interrupt=true/true/true/true",
+        "worker=true/true/true/0/6",
+        "interrupt=true/true/true/true"
+      ],
+      "25": [
+        "pending=false/false/true",
+        "interrupted=false",
+        "retry=false/true",
+        "done=7/true/true",
+        "cancel=true/true",
+        "failed=true/java.lang.IllegalStateException",
+        "worker=true/true/true/0/null",
+        "interrupt=true/true/true/true",
+        "worker=true/true/true/0/6",
+        "interrupt=true/true/true/true"
+      ]
+    }
+  },
+  "UtilJoinActions": {
+    "source": "6e3b88ca50ed25d9384023813efd224aa141c9290d830ecbbb8fe544facb9d7d",
+    "trees": {
+      "25": "281b7d2e98763f7c8960fa5556d5a6406db33029a18ef80ef2525e5e2edf77e9"
+    },
+    "output": {
+      "25": [
+        "actions=null/ok/2",
+        "checked=java.io.IOException"
+      ]
+    }
+  }
+}

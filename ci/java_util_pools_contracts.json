@@ -1,0 +1,35 @@
+{
+  "UtilPools": {
+    "source": "f3e44659992dfca4eab8806191b661d61959c72697a7688c1f8b024095b2f753",
+    "trees": {
+      "21": "2bb281d9537270596a8d0589aa74716ea8da7eb5cf35f6205800c0d954999d7e",
+      "25": "97f66e8a313286f906cdd2b5a68b866c91ca42d01a9e7e559f3612067d24bf23"
+    },
+    "output": {
+      "21": [
+        "bounds=IllegalArgumentException/IllegalArgumentException",
+        "settings=true/1/1/2/0",
+        "invalid=IllegalArgumentException/IllegalArgumentException/NullPointerException/NullPointerException",
+        "submissions=true/true/5/8",
+        "resized=2/1/true",
+        "nested=21",
+        "shutdown=RejectedExecutionException",
+        "saturation=rejected/1",
+        "saturation=ok/1",
+        "saturation=ok/0"
+      ],
+      "25": [
+        "bounds=IllegalArgumentException/IllegalArgumentException",
+        "settings=true/1/1/2/0",
+        "invalid=IllegalArgumentException/IllegalArgumentException/NullPointerException/NullPointerException",
+        "submissions=true/true/5/8",
+        "resized=2/1/true",
+        "nested=21",
+        "shutdown=RejectedExecutionException",
+        "saturation=rejected/1",
+        "saturation=ok/1",
+        "saturation=ok/0"
+      ]
+    }
+  }
+}
