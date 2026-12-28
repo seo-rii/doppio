@@ -38,6 +38,37 @@ const {applyModernBootstrapOverlays, ClassLoader} = load('ClassLoader');
 const {decodeMethodCode, BytecodeVerificationError} = load('BytecodeVerifier');
 const {verifyMethodTypes} = load('BytecodeTypeVerifier');
 const rtJar = path.join(repoRoot, 'vendor/java_home/lib/rt.jar');
+const primitiveOwners = ['Byte', 'Short', 'Integer', 'Long', 'Float', 'Double'].map(n => 'java/lang/' + n);
+const numericDelegates = new Map([
+  ['java/lang/StrictMath', ['incrementExact', 'decrementExact', 'negateExact'].flatMap(name =>
+    [name+'(I)I', name+'(J)J'])],
+  ['java/lang/Byte', ['compareUnsigned(BB)I']],
+  ['java/lang/Short', ['compareUnsigned(SS)I']],
+  ['java/lang/Integer', ['compress(II)I', 'expand(II)I', 'parseInt(Ljava/lang/CharSequence;III)I',
+    'parseUnsignedInt(Ljava/lang/CharSequence;III)I']],
+  ['java/lang/Long', ['compress(JJ)J', 'expand(JJ)J', 'parseLong(Ljava/lang/CharSequence;III)J',
+    'parseUnsignedLong(Ljava/lang/CharSequence;III)J']],
+  ['java/lang/Float', ['float16ToFloat(S)F', 'floatToFloat16(F)S']]
+]);
+const numericMethod = (owner, name, desc) => numericDelegates.get(owner)?.includes(name + desc);
+
+test('numeric wrapper and StrictMath methods use the exact static targets', () => {
+  const seen = new Set();
+  for (const {className, member, input} of inventory.generated) {
+    if (!numericMethod(className, member.name, member.descriptor)) continue;
+    assert.equal(member.flags, 9);
+    const invoke = decodeMethodCode(input).instructions.at(-2);
+    assert.equal(invoke.opcode, 0xb8);
+    const target = input.constantPool.get(invoke.cpIndex);
+    assert.equal(target.classInfo.name, className === 'java/lang/StrictMath' ?
+      'Ljava/lang/Math;' : 'Ljava/lang/DoppioNumbers;');
+    assert.equal(target.nameAndTypeInfo.name, member.name);
+    assert.equal(target.nameAndTypeInfo.descriptor, member.descriptor);
+    seen.add(className + '.' + member.name + member.descriptor);
+  }
+  assert.equal(seen.size, 18);
+});
+
 const additions = [
   'java/nio/Buffer',
   'java/nio/ByteBuffer',
@@ -59,7 +90,7 @@ const additions = [
   'java/util/concurrent/atomic/AtomicReferenceArray'
 ];
 const exactClasses = [
-  ...additions,
+  ...additions, ...primitiveOwners,
   'java/lang/Thread', 'java/lang/ref/Reference', 'java/lang/Class', 'java/lang/reflect/Executable',
   'java/lang/reflect/Constructor', 'java/lang/reflect/AccessibleObject', 'java/lang/reflect/Field',
   'sun/reflect/annotation/TypeAnnotation$LocationInfo', 'sun/reflect/annotation/AnnotatedTypeFactory',
@@ -369,9 +400,9 @@ test('core text and arithmetic methods retain their API flags and exact helper b
 });
 
 test('E1 and ServiceLoader add 19 delegates while preserving the 152 D4 and earlier overlay bodies', () => {
-  assert.equal(inventory.selected.length, 64);
-  assert.equal(inventory.generated.length, 521);
-  assert.equal(inventory.unchanged, 2341);
+  assert.equal(inventory.selected.length, 70);
+  assert.equal(inventory.generated.length, 539);
+  assert.equal(inventory.unchanged, 2563);
   assert.equal(inventory.generated.filter(entry => isNominalConstantDelegate(entry.className, entry.member.name)).length, 3);
   assert.equal(nominalDescriptorAliases.length, 1, 'Only the held-type descriptor native redirects a stock MethodType method');
   assert.equal(inventory.generated.filter(entry => isHiddenClassDelegate(entry.className, entry.member.name)).length, 15);
@@ -380,7 +411,8 @@ test('E1 and ServiceLoader add 19 delegates while preserving the 152 D4 and earl
   const identity = inventory.generated.map(({className, member, bytes}) =>
     [className, member.name, member.descriptor, member.flags, member.code.maxStack, member.code.maxLocals,
       bytes.toString('hex')]);
-  const beforeCore = identity.filter(([owner,name,descriptor]) => !coreLibraryMethod(owner,name,descriptor));
+  const beforeCore = identity.filter(([owner,name,descriptor]) =>
+    !numericMethod(owner,name,descriptor) && !coreLibraryMethod(owner,name,descriptor));
   assert.equal(beforeCore.length, 483);
   const earlier = beforeCore.filter(([owner,name]) => !additions.includes(owner) &&
     !(owner === 'java/nio/MappedByteBuffer' && name !== 'force'));
@@ -798,12 +830,12 @@ test('every generated overlay body passes pure decoding and type checking withou
   const {failures, obligations} = verifyAll(inventory.generated);
   assert.deepEqual(failures, []);
   assert.ok(obligations > 0, 'symbolic obligations are retained, not bypassed or claimed discharged');
-  t.diagnostic('521 generated methods checked; ' + obligations + ' metadata obligations remain for linking');
+  t.diagnostic('539 generated methods checked; ' + obligations + ' metadata obligations remain for linking');
 });
 
 test('all original and generated Code methods in transformed bootstrap classes pass pure verification', t => {
-  assert.equal(inventory.all.length, 2862);
+  assert.equal(inventory.all.length, 3102);
   const {failures, obligations} = verifyAll(inventory.all);
   assert.deepEqual(failures, []);
-  t.diagnostic('2862 methods checked; ' + obligations + ' metadata obligations remain for linking');
+  t.diagnostic('3102 methods checked; ' + obligations + ' metadata obligations remain for linking');
 });
