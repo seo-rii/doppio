@@ -4360,7 +4360,7 @@ function hasAccessFlags(type: string): boolean {
     type === 'Ljava/lang/reflect/Parameter;';
 }
 
-function addLibraryOverlays(data: Buffer, typeStr: string): Buffer {
+function addLibraryOverlays(data: Buffer, typeStr: string, javaRelease = 25): Buffer {
   const names: {[index: number]: string} = {}, pool = constantPoolEnd(data, names);
   const constants: Buffer[] = [], methods: Buffer[] = [];
   function add(bytes: Buffer): number {
@@ -4410,12 +4410,31 @@ function addLibraryOverlays(data: Buffer, typeStr: string): Buffer {
     declare(isStatic ? 9 : 1, name, descriptor, loads.length, Buffer.concat([
       Buffer.from(loads.concat([0xb8])), u2(target), Buffer.from([result === 'V' ? 0xb1 : 0xb0])]), attributes);
   }
+  // Keep Java-visible modifiers separate from the private VM entry points.
+  // The call stays on the receiver so overridden methods cannot intercept it.
+  function mirror(flags: number, name: string, descriptor: string, loads: number[], result: number, signature?: string): void {
+    const hook = name + '0', isStatic = (flags & 8) !== 0;
+    methods.push(Buffer.concat([u2(isStatic ? 0x010a : 0x0102), u2(utf8(hook)), u2(utf8(descriptor)), u2(0)]));
+    const attributes = signature ? [Buffer.concat([u2(utf8('Signature')), u4(2), u2(utf8(signature))])] : [];
+    declare(flags, name, descriptor, loads.length, Buffer.concat([
+      Buffer.from(loads.concat([isStatic ? 0xb8 : 0xb7])), u2(ref(owner, hook, descriptor)), Buffer.from([result])
+    ]), attributes, Math.max(loads.length, result === 0xad ? 2 : 1));
+  }
   function reverseBridge(target: string, result: string): void {
     declare(0x1041, 'reversed', '()Ljava/util/' + result + ';', 1, Buffer.concat([
       Buffer.from([0x2a, 0xb6]), u2(ref(owner, 'reversed', '()Ljava/util/' + target + ';')), Buffer.from([0xb0])]));
   }
   if (hasAccessFlags(typeStr)) {
     delegate('accessFlags', '', 'Ljava/util/Set;', [0x2a], false, '()Ljava/util/Set<Ljava/lang/reflect/AccessFlag;>;');
+    if (typeStr === 'Ljava/lang/Class;') {
+      mirror(1, 'getNestHost', '()Ljava/lang/Class;', [0x2a], 0xb0, '()Ljava/lang/Class<*>;');
+      mirror(1, 'getNestMembers', '()[Ljava/lang/Class;', [0x2a], 0xb0, '()[Ljava/lang/Class<*>;');
+      mirror(1, 'isNestmateOf', '(Ljava/lang/Class;)Z', [0x2a, 0x2b], 0xac, '(Ljava/lang/Class<*>;)Z');
+      if (javaRelease >= 22) {
+        mirror(9, 'forPrimitiveName', '(Ljava/lang/String;)Ljava/lang/Class;', [0x2a], 0xb0,
+          '(Ljava/lang/String;)Ljava/lang/Class<*>;');
+      }
+    }
   } else if (isLoaderApi(typeStr)) {
     const loader = 'Ljava/lang/ClassLoader;', string = 'Ljava/lang/String;', url = 'Ljava/net/URL;';
     const urls = typeStr === 'Ljava/net/URLClassLoader;';
@@ -4653,6 +4672,7 @@ function addLibraryOverlays(data: Buffer, typeStr: string): Buffer {
     daemonFrame = fullFrameStackMapTable(utf8('StackMapTable'), [
       {pc: 19, locals: [stackMapObject(owner), Buffer.from([1])]}
     ]);
+    mirror(0x11, 'threadId', '()J', [0x2a], 0xad);
   } else if (typeStr === 'Ljava/util/concurrent/Executors;') {
     factory('newVirtualThreadPerTaskExecutor', '()Ljava/util/concurrent/ExecutorService;', false);
     factory('newThreadPerTaskExecutor', '(Ljava/util/concurrent/ThreadFactory;)Ljava/util/concurrent/ExecutorService;', true);
@@ -5996,16 +6016,6 @@ export function applyModernBootstrapOverlays(typeStr: string, data: Buffer, unic
     data = addBootstrapNative(data, 'forName', '(Ljava/lang/Module;Ljava/lang/String;)Ljava/lang/Class;',
       '(Ljava/lang/Module;Ljava/lang/String;)Ljava/lang/Class<*>;');
   }
-  if (typeStr === 'Ljava/lang/Class;') {
-    data = addBootstrapNative(data, 'getNestHost', '()Ljava/lang/Class;', '()Ljava/lang/Class<*>;', 0x0101);
-    data = addBootstrapNative(data, 'getNestMembers', '()[Ljava/lang/Class;', '()[Ljava/lang/Class<*>;', 0x0101);
-    data = addBootstrapNative(data, 'isNestmateOf', '(Ljava/lang/Class;)Z', '(Ljava/lang/Class<*>;)Z', 0x0101);
-    data = addBootstrapNative(data, 'forPrimitiveName', '(Ljava/lang/String;)Ljava/lang/Class;',
-      '(Ljava/lang/String;)Ljava/lang/Class<*>;');
-  }
-  if (typeStr === 'Ljava/lang/Thread;') {
-    data = addBootstrapNative(data, 'threadId', '()J', '()J', 0x0111);
-  }
   if (typeStr === 'Ljava/lang/Runtime;' || typeStr === 'Ljava/lang/Runtime$Version;') {
     data = addNestedTypeMetadata(data, 'java/lang/Runtime', 'Version', 0x0019);
   }
@@ -6015,7 +6025,7 @@ export function applyModernBootstrapOverlays(typeStr: string, data: Buffer, unic
   if (typeStr === 'Ljava/text/NumberFormat;' || typeStr === 'Ljava/text/NumberFormat$Style;') {
     data = addNestedTypeMetadata(data, 'java/text/NumberFormat', 'Style', 0x4019);
   }
-  if (hasAccessFlags(typeStr)) data = addLibraryOverlays(data, typeStr);
+  if (hasAccessFlags(typeStr)) data = addLibraryOverlays(data, typeStr, javaRelease);
   return data;
 }
 
@@ -6652,7 +6662,7 @@ export class BootstrapClassLoader extends ClassLoader {
       if (pItem) {
         const unicode21 = typeStr.startsWith('Ljava/lang/Character$Unicode') && thread &&
           thread.getJVM().getSystemProperty('doppio.unicode.release') === '21';
-        const java21 = becameFinalAfter21(typeStr) && thread &&
+        const java21 = (typeStr === 'Ljava/lang/Class;' || becameFinalAfter21(typeStr)) && thread &&
           thread.getJVM().getSystemProperty('doppio.java.release') === '21';
         clsData = applyModernBootstrapOverlays(typeStr, clsData, unicode21 ? 21 : 25, java21 ? 21 : 25);
         this.defineClass(thread, typeStr, clsData, null, cls => {

@@ -15,7 +15,7 @@ import {setImmediate} from 'browserfs';
 import {validateConstantClassName, validateMemberNameAndType, validateMethodDescriptor, validateUnqualifiedName} from './classfile_validation';
 import {getLoadingConstraints} from './LoadingConstraints';
 import {SymbolicResolution} from './SymbolicResolution';
-import {canAccessClass, resolveMemberAccess, accessClassNest} from './ClassAccess';
+import {canAccessClass, resolveMemberAccess} from './ClassAccess';
 import {canAccessLambdaClass, canAccessLambdaMember} from './LambdaAdapters';
 import {canAccessReflectionClass, canAccessReflectionMember} from './ReflectionAdapters';
 import {BootstrapResolution, resolveBootstrapArguments, invokeBootstrap,
@@ -904,45 +904,7 @@ export class MethodReference implements IConstantPoolItem {
              this.signature === 'clear()' + syntheticCls.getInternalName() ||
              this.signature === 'flip()' + syntheticCls.getInternalName() ||
              this.signature === 'rewind()' + syntheticCls.getInternalName());
-        if (syntheticCls.getInternalName() === 'Ljava/lang/Thread;' && this.signature === 'threadId()J') {
-          syntheticMethod = {
-            cls: syntheticCls,
-            slot: -1,
-            accessFlags: new util.Flags(util.FlagMasks.PUBLIC | util.FlagMasks.FINAL | util.FlagMasks.NATIVE),
-            name: this.nameAndTypeInfo.name,
-            rawDescriptor: this.nameAndTypeInfo.descriptor,
-            attrs: [],
-            signature: this.signature,
-            fullSignature: syntheticFullSignature,
-            parameterTypes: [],
-            returnType: 'J',
-            getParamWordSize: function(): number {
-              return 0;
-            },
-            convertArgs: function(thread: JVMThread, params: any[]): any[] {
-              return [thread, params[0]];
-            },
-            getNativeFunction: function(): Function {
-              return function(thread: JVMThread, javaThis: JVMTypes.java_lang_Thread): gLong {
-                var tid = (<any> javaThis)['java/lang/Thread/tid'];
-                return tid !== null && tid !== undefined ? tid : gLong.fromNumber(javaThis.$thread.getRef());
-              };
-            },
-            isSignaturePolymorphic: function(): boolean {
-              return false;
-            },
-            isHidden: function(): boolean {
-              return false;
-            },
-            isCallerSensitive: function(): boolean {
-              return false;
-            },
-            getFullSignature: function(): string {
-              return syntheticCls.getExternalName() + '.' + this.signature;
-            }
-          };
-          method = <Method> syntheticMethod;
-        } else if (syntheticCls.getInternalName() === 'Ljava/lang/Thread;' && this.signature === 'sleep(Ljava/time/Duration;)V') {
+        if (syntheticCls.getInternalName() === 'Ljava/lang/Thread;' && this.signature === 'sleep(Ljava/time/Duration;)V') {
           syntheticMethod = {
             cls: syntheticCls,
             slot: -1,
@@ -2447,48 +2409,6 @@ export class MethodReference implements IConstantPoolItem {
 	            }
 	          };
 	          method = <Method> syntheticMethod;
-	        } else if (syntheticCls.getInternalName() === 'Ljava/lang/Class;' &&
-	            (this.signature === 'getNestHost()Ljava/lang/Class;' ||
-	             this.signature === 'isNestmateOf(Ljava/lang/Class;)Z' ||
-	             this.signature === 'getNestMembers()[Ljava/lang/Class;')) {
-	          syntheticMethod = {
-	            cls: syntheticCls,
-	            slot: -1,
-	            accessFlags: new util.Flags(util.FlagMasks.PUBLIC | util.FlagMasks.NATIVE),
-	            name: this.nameAndTypeInfo.name,
-	            rawDescriptor: this.nameAndTypeInfo.descriptor,
-	            attrs: [],
-	            signature: this.signature,
-	            fullSignature: syntheticFullSignature,
-	            parameterTypes: this.signature === 'isNestmateOf(Ljava/lang/Class;)Z' ? ['Ljava/lang/Class;'] : [],
-	            returnType: this.signature === 'isNestmateOf(Ljava/lang/Class;)Z' ? 'Z' :
-	              this.signature === 'getNestMembers()[Ljava/lang/Class;' ? '[Ljava/lang/Class;' : 'Ljava/lang/Class;',
-	            getParamWordSize: function(): number {
-	              return this.parameterTypes.length;
-	            },
-	            convertArgs: function(thread: JVMThread, params: any[]): any[] {
-	              return [thread].concat(params);
-	            },
-	            getNativeFunction: function(): Function {
-	              var classNestSignature = this.signature;
-	              return function(thread: JVMThread, javaThis: JVMTypes.java_lang_Class, otherClass?: JVMTypes.java_lang_Class): any {
-	                return accessClassNest(classNestSignature, thread, javaThis, otherClass);
-	              };
-	            },
-	            isSignaturePolymorphic: function(): boolean {
-	              return false;
-	            },
-	            isHidden: function(): boolean {
-	              return false;
-	            },
-	            isCallerSensitive: function(): boolean {
-	              return false;
-	            },
-	            getFullSignature: function(): string {
-	              return syntheticCls.getExternalName() + '.' + this.signature;
-	            }
-	          };
-	          method = <Method> syntheticMethod;
 		        } else if ((syntheticCls.getInternalName() === 'Ljava/lang/Boolean;' ||
 		            syntheticCls.getInternalName() === 'Ljava/lang/Byte;' ||
 		            syntheticCls.getInternalName() === 'Ljava/lang/Short;' ||
@@ -2800,16 +2720,6 @@ export class MethodReference implements IConstantPoolItem {
 	        (<any> thread).stack.push(new NativeStackFrame(syntheticMethod, args));
 	        thread.setStatus(ThreadStatus.RUNNABLE);
 	      };
-	    } else if (this.fullSignature === 'java/lang/Thread/threadId()J' &&
-	        typeof this.jsConstructor.prototype[this.fullSignature] !== 'function') {
-	      var syntheticThreadMethod = this.method;
-	      this.jsConstructor.prototype[this.fullSignature] = this.jsConstructor.prototype[this.signature] = function(thread: JVMThread, args: any[], cb?: (e?: JVMTypes.java_lang_Throwable, rv?: any) => void): void {
-	        if (typeof cb === 'function') {
-	          (<any> thread).stack.push(new InternalStackFrame(cb));
-	        }
-	        (<any> thread).stack.push(new NativeStackFrame(syntheticThreadMethod, [this].concat(args)));
-	        thread.setStatus(ThreadStatus.RUNNABLE);
-	      };
 	    } else if (this.fullSignature === 'java/util/regex/Pattern/asMatchPredicate()Ljava/util/function/Predicate;' &&
 	        typeof this.jsConstructor.prototype[this.fullSignature] !== 'function') {
 	      var syntheticPatternMethod = this.method;
@@ -2940,18 +2850,6 @@ export class MethodReference implements IConstantPoolItem {
 	          (<any> thread).stack.push(new InternalStackFrame(cb));
 	        }
 	        (<any> thread).stack.push(new NativeStackFrame(syntheticBulkBufferMethod, [this].concat(args)));
-	        thread.setStatus(ThreadStatus.RUNNABLE);
-	      };
-	    } else if ((this.fullSignature === 'java/lang/Class/getNestHost()Ljava/lang/Class;' ||
-	        this.fullSignature === 'java/lang/Class/getNestMembers()[Ljava/lang/Class;' ||
-	        this.fullSignature === 'java/lang/Class/isNestmateOf(Ljava/lang/Class;)Z') &&
-	        typeof this.jsConstructor.prototype[this.fullSignature] !== 'function') {
-	      var syntheticClassMethod = this.method;
-	      this.jsConstructor.prototype[this.fullSignature] = this.jsConstructor.prototype[this.signature] = function(thread: JVMThread, args: any[], cb?: (e?: JVMTypes.java_lang_Throwable, rv?: any) => void): void {
-	        if (typeof cb === 'function') {
-	          (<any> thread).stack.push(new InternalStackFrame(cb));
-	        }
-	        (<any> thread).stack.push(new NativeStackFrame(syntheticClassMethod, [this].concat(args)));
 	        thread.setStatus(ThreadStatus.RUNNABLE);
 	      };
 	    } else if (this.method.signature === 'describeConstable()Ljava/util/Optional;' &&

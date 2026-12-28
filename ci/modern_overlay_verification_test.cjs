@@ -563,6 +563,48 @@ test('the concrete TimeUnit delegates cover every unit, primitive conversion and
   assert.deepEqual(actual, unitBodies);
 });
 
+const mirrorApis = [
+  ['java/lang/Class', 'getNestHost', '()Ljava/lang/Class;', 1],
+  ['java/lang/Class', 'getNestMembers', '()[Ljava/lang/Class;', 1],
+  ['java/lang/Class', 'isNestmateOf', '(Ljava/lang/Class;)Z', 1],
+  ['java/lang/Class', 'forPrimitiveName', '(Ljava/lang/String;)Ljava/lang/Class;', 9],
+  ['java/lang/Thread', 'threadId', '()J', 17]
+];
+const mirrorApi = (owner, name, desc) =>
+  mirrorApis.some(([o, n, d]) => o === owner && n === name && d === desc);
+
+test('public mirror and thread methods call private hooks and respect the Java release', async () => {
+  const {readStructureLayout} = await import('./java_class_structure_test.mjs');
+  for (const [owner, name, descriptor, flags] of mirrorApis) {
+    const entry = inventory.generated.find(({className, member}) =>
+      className === owner && member.name === name && member.descriptor === descriptor);
+    assert.ok(entry, name);
+    assert.equal(entry.member.flags, flags);
+    const call = decodeMethodCode(entry.input).instructions.at(-2);
+    assert.equal(call.opcode, flags & 8 ? 0xb8 : 0xb7);
+    const ref = entry.input.constantPool.get(call.cpIndex);
+    assert.equal(ref.classInfo.name, 'L' + owner + ';');
+    assert.equal(ref.nameAndTypeInfo.name, name + '0');
+    assert.equal(ref.nameAndTypeInfo.descriptor, descriptor);
+  }
+  for (const owner of ['java/lang/Class', 'java/lang/Thread']) {
+    const original = execFileSync('unzip', ['-p', rtJar, owner + '.class']);
+    for (const release of [21, 25]) {
+      // Keep Unicode selection independent of the Java API release.
+      const data = applyModernBootstrapOverlays('L' + owner + ';', original, release === 21 ? 25 : 21, release);
+      const members = readStructureLayout(data).methods.entries;
+      for (const [type, name, desc, flags] of mirrorApis) {
+        if (type !== owner) continue;
+        const present = name !== 'forPrimitiveName' || release === 25;
+        const lookup = n => members.filter(m => m.name === n && m.descriptor === desc)
+          .map(m => [m.flags, Boolean(m.code)]);
+        assert.deepEqual(lookup(name), present ? [[flags, true]] : []);
+        assert.deepEqual(lookup(name + '0'), present ? [[flags & 8 ? 0x10a : 0x102, false]] : []);
+      }
+    }
+  }
+});
+
 const loaderApi = [
   ['java/lang/ClassLoader', '<init>', '(Ljava/lang/String;Ljava/lang/ClassLoader;)V', 4],
   ['java/lang/ClassLoader', 'getName', '()Ljava/lang/String;', 1],
@@ -589,7 +631,7 @@ test('Class loader constructors, metadata and resource methods have exact declar
 
 test('E1 and ServiceLoader add 19 delegates while preserving the 152 D4 and earlier overlay bodies', () => {
   assert.equal(inventory.selected.length, 82);
-  assert.equal(inventory.generated.length, 608);
+  assert.equal(inventory.generated.length, 613);
   assert.equal(inventory.unchanged, 2869);
   assert.equal(inventory.generated.filter(entry => isNominalConstantDelegate(entry.className, entry.member.name)).length, 3);
   assert.equal(nominalDescriptorAliases.length, 1, 'Only the held-type descriptor native redirects a stock MethodType method');
@@ -605,6 +647,7 @@ test('E1 and ServiceLoader add 19 delegates while preserving the 152 D4 and earl
   ]);
   assert.ok(flags.every(([, , desc, access]) => desc === '()Ljava/util/Set;' && access === 1));
   const beforeCore = identity.filter(([owner,name,descriptor]) =>
+    !mirrorApi(owner, name, descriptor) &&
     !isLoaderApi(owner, name, descriptor) &&
     name !== 'accessFlags' && !unitMethod(owner,name,descriptor) &&
     !(owner === 'java/time/Duration' && name === 'truncatedTo' && descriptor === '(Ljava/time/temporal/TemporalUnit;)Ljava/time/Duration;') &&
@@ -1027,12 +1070,12 @@ test('every generated overlay body passes pure decoding and type checking withou
   const {failures, obligations} = verifyAll(inventory.generated);
   assert.deepEqual(failures, []);
   assert.ok(obligations > 0, 'symbolic obligations are retained, not bypassed or claimed discharged');
-  t.diagnostic('608 generated methods checked; ' + obligations + ' metadata obligations remain for linking');
+  t.diagnostic('613 generated methods checked; ' + obligations + ' metadata obligations remain for linking');
 });
 
 test('all original and generated Code methods in transformed bootstrap classes pass pure verification', t => {
-  assert.equal(inventory.all.length, 3479);
+  assert.equal(inventory.all.length, 3484);
   const {failures, obligations} = verifyAll(inventory.all);
   assert.deepEqual(failures, []);
-  t.diagnostic('3479 methods checked; ' + obligations + ' metadata obligations remain for linking');
+  t.diagnostic('3484 methods checked; ' + obligations + ' metadata obligations remain for linking');
 });

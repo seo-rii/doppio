@@ -1,20 +1,24 @@
 {
   "MirrorEntries": {
-    "source": "a5e4a8bd3c6696b921985c9ac21160b86901686adc2fe681a0f5b9df52764a3e",
+    "source": "5c67ebb2e166877c61cd230c334f8a57a61f40aa9bb9da0b869343baaad22000",
     "trees": {
-      "21": "052775c0dd2eae879ff5549beb0089311a9e14c7b89b6d0819ca98ec775981a4",
-      "25": "afa1e7a032a6d2179b997718580060d1a3b695314b3d40d2eebe34f0100e58a7"
+      "21": "ed23915e841aaeff097c99547f53099023a172a4500aa4cb488ca6afe03415b2",
+      "25": "7943af996ab454389c10b846261a0c2903b1663cb7978a20c9eb5a7986fac85e"
     },
     "output": {
       "21": [
         "nests=direct|reflect|array|primitive",
         "thread=identity|final",
-        "fence=full|acquire|store|load|release"
+        "fence=full|acquire|store|load|release",
+        "metadata=flags|signatures|handles",
+        "primitive=absent"
       ],
       "25": [
         "nests=direct|reflect|array|primitive",
         "thread=identity|final",
-        "fence=full|acquire|store|load|release"
+        "fence=full|acquire|store|load|release",
+        "metadata=flags|signatures|handles",
+        "primitive=public|static|handle"
       ]
     }
   },
