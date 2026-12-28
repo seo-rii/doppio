@@ -1,0 +1,25 @@
+{
+  "NumericWrappers": {
+    "source": "929ab5f5e99194c4eeb800e54ccf92960d6596685e2c9558531bfb4d9dca422f",
+    "trees": {
+      "21": "392d677fcb812befc869bb2dd3942061b9e128e65add70284b26a8dc26624c58",
+      "25": "415206c2a57953945ea0de44a580c62f894bb879bb3689afdb30afde4f974c26"
+    },
+    "output": {
+      "21": [
+        "binary16=189848068",
+        "compress=2479339048752727596",
+        "ranges=unsigned|subsequence|exceptions",
+        "constants=precision|tau|directionality|exact",
+        "nominal=void|classData|classDataAt|init"
+      ],
+      "25": [
+        "binary16=189848068",
+        "compress=2479339048752727596",
+        "ranges=unsigned|subsequence|exceptions",
+        "constants=precision|tau|directionality|exact",
+        "nominal=void|classData|classDataAt|init"
+      ]
+    }
+  }
+}
