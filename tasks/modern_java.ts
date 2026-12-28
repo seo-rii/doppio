@@ -5016,7 +5016,7 @@ function modernJava(grunt: IGrunt) {
       providerEntry = 'java/util/ServiceLoader$Provider.class',
       providerSource = 'classes/modern_classlib/java/util/ServiceLoader$Provider.java',
       providerCompiled = path.join('classes/modern_classlib/out', providerEntry),
-      inputs = [runtimeJar, 'src/ClassLoader.ts', 'src/UnicodeProperties.ts', 'src/UnicodeSubsetData.ts',
+      inputs = [runtimeJar, 'src/ClassLoader.ts', 'src/UtilityOverlays.ts', 'src/UnicodeProperties.ts', 'src/UnicodeSubsetData.ts',
         'tasks/modern_java.ts', compiledTransformer,
         hiddenOptionSource, hiddenOptionCompiled, providerSource, providerCompiled, countrySource, countryCompiled,
         ...loggerSources, ...loggerClasses.map(name => path.join('classes/modern_classlib/out',name))],
