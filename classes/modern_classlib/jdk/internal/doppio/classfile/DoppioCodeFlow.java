@@ -15,7 +15,6 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -177,11 +176,13 @@ public final class DoppioCodeFlow {
     final boolean verification;
     final int majorVersion;
     final ClassFile.DeadCodeOption deadCode;
-    final Map<Integer, Instruction> instructions = new LinkedHashMap<>();
+    // A Code attribute has at most 65,535 bytes. Operand bytes have no instruction.
+    final Instruction[] instructions;
+    int instructionCount, reachedCount;
     final TreeSet<Integer> frameTargets = new TreeSet<>();
     final TreeSet<Integer> blockStarts = new TreeSet<>();
     // Published states are never mutated: execution and changed joins copy first.
-    final Map<Integer, State> entries = new LinkedHashMap<>();
+    final State[] entries;
     final ArrayDeque<Integer> pending = new ArrayDeque<>();
     final State initial;
     int observedStack;
@@ -200,18 +201,21 @@ public final class DoppioCodeFlow {
       this.verification = verification; this.majorVersion = majorVersion;
       if (code.length == 0 || code.length > 65535 || maxStack < 0 || maxStack > 65535 ||
           maxLocals < 0 || maxLocals > 65535) throw new VerifyError("Invalid Code limits");
+      instructions = new Instruction[code.length];
+      entries = new State[code.length];
       decode();
-      for (Instruction instruction : instructions.values()) {
+      for (Instruction instruction : instructions) {
+        if (instruction == null) continue;
         for (int destination : instruction.targets) {
-          if (!instructions.containsKey(destination)) throw new VerifyError("Branch target is not an instruction start");
+          if (instructionAt(destination) == null) throw new VerifyError("Branch target is not an instruction start");
           frameTargets.add(destination);
         }
         if ((instruction.targets.length != 0 || instruction.terminal()) && instruction.next < code.length)
           blockStarts.add(instruction.next);
       }
       for (int[] handler : handlers) {
-        if (handler.length != 4 || handler[0] >= handler[1] || !instructions.containsKey(handler[0]) ||
-            handler[1] != code.length && !instructions.containsKey(handler[1]) || !instructions.containsKey(handler[2]))
+        if (handler.length != 4 || handler[0] >= handler[1] || instructionAt(handler[0]) == null ||
+            handler[1] != code.length && instructionAt(handler[1]) == null || instructionAt(handler[2]) == null)
           throw new VerifyError("Invalid exception-handler range");
         if (handler[3] != 0) {
           String caught = pool.entryByIndex(handler[3], ClassEntry.class).asSymbol().descriptorString();
@@ -222,7 +226,7 @@ public final class DoppioCodeFlow {
       }
       blockStarts.addAll(frameTargets);
       if (declared != null) for (Frame frame : declared.values()) {
-        if (!instructions.containsKey(frame.bci) || frame.locals.size() > maxLocals)
+        if (instructionAt(frame.bci) == null || frame.locals.size() > maxLocals)
           throw new VerifyError("Invalid stack-map target or locals");
         for (Value item : frame.stack) if (item.kind == 'T') throw new VerifyError("TOP on stack-map operand stack");
         checkUninitialized(frame.locals); checkUninitialized(frame.stack);
@@ -244,7 +248,7 @@ public final class DoppioCodeFlow {
 
     void checkUninitialized(List<Value> values) {
       for (Value item : values) if (item.kind == 'U' && item.newBci >= 0) {
-        Instruction source = instructions.get(item.newBci);
+        Instruction source = instructionAt(item.newBci);
         if (source == null || source.opcode != 187) throw new VerifyError("Uninitialized stack-map offset is not new");
         String allocated = pool.entryByIndex(u2(code, item.newBci + 1), ClassEntry.class).asSymbol().descriptorString();
         if (!allocated.equals(item.descriptor)) throw new VerifyError("Uninitialized stack-map class mismatch");
@@ -295,8 +299,13 @@ public final class DoppioCodeFlow {
           else if (opcode == 200 || opcode == 201)
             targets = new int[] { target(bci, i4(code, bci + 1), code.length) };
         }
-        instructions.put(bci, new Instruction(bci, opcode, cursor, targets));
+        instructions[bci] = new Instruction(bci, opcode, cursor, targets);
+        instructionCount++;
       }
+    }
+
+    Instruction instructionAt(int bci) {
+      return bci >= 0 && bci < instructions.length ? instructions[bci] : null;
     }
 
     Result run() {
@@ -304,10 +313,10 @@ public final class DoppioCodeFlow {
       for (;;) {
       while (!pending.isEmpty()) {
         int bci = pending.removeFirst();
-        Instruction instruction = instructions.get(bci);
+        Instruction instruction = instructions[bci];
         // Entry states are immutable snapshots. A NOP has no normal-state effect,
         // so long basic blocks may safely share a snapshot rather than copying it.
-        State entry = entries.get(bci);
+        State entry = entries[bci];
         State state = instruction.opcode == 0 ? entry : entry.copy();
         for (int[] handler : handlers) if (bci >= handler[0] && bci < handler[1]) {
           State caught = state.copy(); caught.stack.clear(); caught.stackSlots = 0;
@@ -334,9 +343,9 @@ public final class DoppioCodeFlow {
           offer(instruction.next, state);
         }
       }
-      if (entries.size() == instructions.size() || deadCode != null) break;
+      if (reachedCount == instructionCount || deadCode != null) break;
       Instruction disconnected = null;
-      for (Instruction instruction : instructions.values()) if (!entries.containsKey(instruction.bci)) {
+      for (Instruction instruction : instructions) if (instruction != null && entries[instruction.bci] == null) {
         disconnected = instruction; break;
       }
       Frame frame = declared == null ? null : declared.get(disconnected.bci);
@@ -351,21 +360,22 @@ public final class DoppioCodeFlow {
       }
       Map<Integer, Frame> frames = new TreeMap<>();
       for (int bci : frameTargets) {
-        State state = entries.get(bci);
+        State state = entries[bci];
         if (state != null) frames.put(bci, new Frame(bci, Arrays.asList(state.locals), state.stack));
       }
       byte[] output = code.clone(); List<int[]> outputHandlers = handlers;
-      if (entries.size() != instructions.size() && deadCode != null) {
+      if (reachedCount != instructionCount && deadCode != null) {
         if (deadCode == ClassFile.DeadCodeOption.KEEP_DEAD_CODE) {
-          for (Instruction instruction : instructions.values()) if (!entries.containsKey(instruction.bci))
+          for (Instruction instruction : instructions) if (instruction != null && entries[instruction.bci] == null)
             throw new IllegalArgumentException("Unable to generate stack map frame for dead code at bytecode offset " + instruction.bci);
         }
         int start = -1, end = -1;
-        for (Instruction instruction : instructions.values()) {
-          if (entries.containsKey(instruction.bci) || start >= 0 && blockStarts.contains(instruction.bci)) {
+        for (Instruction instruction : instructions) {
+          if (instruction == null) continue;
+          if (entries[instruction.bci] != null || start >= 0 && blockStarts.contains(instruction.bci)) {
             if (start >= 0) { patch(output, frames, start, end); start = -1; }
           }
-          if (!entries.containsKey(instruction.bci)) {
+          if (entries[instruction.bci] == null) {
             if (start < 0) start = instruction.bci;
             end = instruction.next;
           }
@@ -374,10 +384,11 @@ public final class DoppioCodeFlow {
         outputHandlers = new ArrayList<>();
         for (int[] handler : handlers) {
           int rangeStart = -1, rangeEnd = -1;
-          for (Instruction instruction : instructions.values()) {
+          for (Instruction instruction : instructions) {
+            if (instruction == null) continue;
             if (instruction.bci < handler[0]) continue;
             if (instruction.bci >= handler[1]) break;
-            if (entries.containsKey(instruction.bci)) {
+            if (entries[instruction.bci] != null) {
               if (rangeStart < 0) rangeStart = instruction.bci;
               rangeEnd = instruction.next;
             } else if (rangeStart >= 0) {
@@ -413,8 +424,8 @@ public final class DoppioCodeFlow {
         candidate.stack.clear(); candidate.stackSlots = 0;
         for (Value item : frame.stack) candidate.push(item);
       }
-      State current = entries.get(bci);
-      if (current == null) { entries.put(bci, candidate); pending.add(bci); return; }
+      State current = entries[bci];
+      if (current == null) { entries[bci] = candidate; reachedCount++; pending.add(bci); return; }
       if (current.stack.size() != candidate.stack.size()) throw new VerifyError("Incompatible stack heights at join");
       State joinedState = null;
       for (int i = 0; i < maxLocals; i++) {
@@ -435,7 +446,7 @@ public final class DoppioCodeFlow {
         if (joinedState == null) joinedState = current.copy();
         joinedState.thisInitialized = false;
       }
-      if (joinedState != null) { entries.put(bci, joinedState); pending.add(bci); }
+      if (joinedState != null) { entries[bci] = joinedState; pending.add(bci); }
     }
 
     void compatible(Value actual, Value expected, boolean local) {
