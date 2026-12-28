@@ -67,6 +67,87 @@ final class DoppioPath implements MemoryLayout.PathElement {
       return segment.asSlice(base, root).asSlice(relative, layout);
     }
 
+    java.lang.invoke.VarHandle variable(boolean array) {
+      if (!(layout instanceof ValueLayout)) throw new IllegalArgumentException("Path must select a value");
+      ValueLayout value = (ValueLayout)layout;
+      Class<?>[] types = new Class<?>[dimensions.size() + (array ? 3 : 2)];
+      types[0] = MemorySegment.class;
+      java.util.Arrays.fill(types, 1, types.length, long.class);
+      try {
+        MethodHandle access = MethodHandles.publicLookup().findVirtual(Location.class, "access",
+            MethodType.methodType(Object.class, boolean.class, int.class, Object[].class)).bindTo(this);
+        access = MethodHandles.insertArguments(access, 0, Boolean.valueOf(array));
+        return new java.lang.invoke.DoppioLayoutHandle(value.carrier(), types, access,
+            value.byteAlignment() >= value.byteSize());
+      } catch (ReflectiveOperationException error) { throw new AssertionError(error); }
+    }
+
+    public Object access(boolean array, int family, Object[] args) {
+      DoppioSegment segment = (DoppioSegment)Objects.requireNonNull(args[0]);
+      long base = (Long)args[1];
+      int cursor = 2;
+      if (array) base = root.scale(base, (Long)args[cursor++]);
+      long[] indices = new long[dimensions.size()];
+      for (int i = 0; i < indices.length; i++) indices[i] = (Long)args[cursor++];
+      ValueLayout value = (ValueLayout)layout;
+      synchronized (segment.arena) {
+        DoppioSegment target = (DoppioSegment)slice(segment, base, indices);
+        if (family == 1) {
+          store(target, value, args[cursor]);
+          return null;
+        }
+        Object previous = load(target, value);
+        if (family == 0) return previous;
+        Object next = args[cursor];
+        if (family == 2 || family == 3) {
+          boolean equal = bits(previous) == bits(next);
+          if (target.isReadOnly()) throw new IllegalArgumentException("Read-only segment");
+          if (equal) store(target, value, args[cursor + 1]);
+          return family == 2 ? Boolean.valueOf(equal) : previous;
+        }
+        if (family >= 5) {
+          long a = bits(previous), b = bits(next);
+          long result = family == 5 ? a + b : family == 6 ? a | b : family == 7 ? a & b : a ^ b;
+          if (previous instanceof MemorySegment) next = MemorySegment.ofAddress(result);
+          else if (previous instanceof Integer) next = Integer.valueOf((int)result);
+          else next = Long.valueOf(result);
+        }
+        store(target, value, next);
+        return previous;
+      }
+    }
+
+    private static long bits(Object value) {
+      if (value instanceof Float) return Float.floatToRawIntBits((Float)value);
+      if (value instanceof Double) return Double.doubleToRawLongBits((Double)value);
+      if (value instanceof MemorySegment) return ((MemorySegment)value).address();
+      return ((Number)value).longValue();
+    }
+
+    private static Object load(MemorySegment s, ValueLayout l) {
+      if (l instanceof ValueLayout.OfBoolean) return s.get((ValueLayout.OfBoolean)l, 0);
+      if (l instanceof ValueLayout.OfByte) return s.get((ValueLayout.OfByte)l, 0);
+      if (l instanceof ValueLayout.OfShort) return s.get((ValueLayout.OfShort)l, 0);
+      if (l instanceof ValueLayout.OfChar) return s.get((ValueLayout.OfChar)l, 0);
+      if (l instanceof ValueLayout.OfInt) return s.get((ValueLayout.OfInt)l, 0);
+      if (l instanceof ValueLayout.OfLong) return s.get((ValueLayout.OfLong)l, 0);
+      if (l instanceof ValueLayout.OfFloat) return s.get((ValueLayout.OfFloat)l, 0);
+      if (l instanceof ValueLayout.OfDouble) return s.get((ValueLayout.OfDouble)l, 0);
+      return s.get((AddressLayout)l, 0);
+    }
+
+    private static void store(MemorySegment s, ValueLayout l, Object value) {
+      if (l instanceof ValueLayout.OfBoolean) s.set((ValueLayout.OfBoolean)l, 0, (boolean)value);
+      else if (l instanceof ValueLayout.OfByte) s.set((ValueLayout.OfByte)l, 0, (byte)value);
+      else if (l instanceof ValueLayout.OfShort) s.set((ValueLayout.OfShort)l, 0, (short)value);
+      else if (l instanceof ValueLayout.OfChar) s.set((ValueLayout.OfChar)l, 0, (char)value);
+      else if (l instanceof ValueLayout.OfInt) s.set((ValueLayout.OfInt)l, 0, (int)value);
+      else if (l instanceof ValueLayout.OfLong) s.set((ValueLayout.OfLong)l, 0, (long)value);
+      else if (l instanceof ValueLayout.OfFloat) s.set((ValueLayout.OfFloat)l, 0, (float)value);
+      else if (l instanceof ValueLayout.OfDouble) s.set((ValueLayout.OfDouble)l, 0, (double)value);
+      else s.set((AddressLayout)l, 0, (MemorySegment)value);
+    }
+
     MethodHandle handle(boolean slice) {
       try {
         MethodType type = slice

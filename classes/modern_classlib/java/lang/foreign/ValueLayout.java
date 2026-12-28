@@ -6,6 +6,7 @@ import java.util.Objects;
 public interface ValueLayout extends MemoryLayout {
   ByteOrder order();
   Class<?> carrier();
+  default java.lang.invoke.VarHandle varHandle() { return MemoryLayout.super.varHandle(); }
   ValueLayout withOrder(ByteOrder order);
   ValueLayout withByteAlignment(long alignment);
   ValueLayout withName(String name);

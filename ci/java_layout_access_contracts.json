@@ -1,0 +1,17 @@
+{
+  "LayoutAccess": {
+    "source": "b99ff5632271415a7255cdaec1a23eaed0cfd9d2ca468643f3f402053e494b00",
+    "trees": {
+      "25": "dbf6b7c54330ee29a615729e2f21233bdfc02208fcec5e0e398f8cb639f525e4"
+    },
+    "output": {
+      "25": [
+        "paths=struct|sequence|array|coordinates",
+        "access=live|exchange|bitwise|exact",
+        "checks=handle|read-only|sequence|root",
+        "layouts=unaligned|order|signed-zero",
+        "lifetime=closed"
+      ]
+    }
+  }
+}
