@@ -13,7 +13,8 @@ function fixture(jit, bytes, budget) {
   const {BytecodeStackFrame} = world.load('threading');
   const code = Buffer.from(bytes);
   const method = Object.assign(Object.create(Method.prototype), {
-    cls: {isResolved: () => true}, codeBuffer: code, maxStack: 2, numBBEntries: 0,
+    cls: {isResolved: () => true, getLoader: () => thread.getBsCl(), getInternalName: () => 'Lprobe/Loop;'},
+    codeBuffer: code, maxStack: 2, numBBEntries: 0,
     accessFlags: {isNative: () => false, isAbstract: () => false, isSynchronized: () => method.isSynchronized},
     code: {getCode: () => code}, compiledFunctions: [], failedCompile: new Uint8Array(code.length),
     fullSignature: 'probe/Loop.run()V', returnType: 'V'
