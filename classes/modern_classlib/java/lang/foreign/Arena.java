@@ -46,6 +46,9 @@ final class DoppioArena implements Arena, MemorySegment.Scope {
     allocations.regions.add(region);
     return new DoppioSegment(this, region, 0, (int)bytes, false);
   }
+  void register(DoppioRegion mapped) {
+    allocations.regions.add(mapped);
+  }
   private int activeCalls;
   synchronized void acquire() {
     check();

@@ -129,6 +129,17 @@ final class DoppioSegment implements MemorySegment {
 
   public long address() { return region.address + start; }
   public Optional<Object> heapBase() { return readOnly ? Optional.empty() : Optional.ofNullable(region.array); }
+  public boolean isMapped() { return region.mapping != null; }
+  private java.nio.MappedByteBuffer mapped() {
+    if (!isMapped()) throw new UnsupportedOperationException("Not a mapped segment");
+    arena.check();
+    return region.mapping;
+  }
+  public boolean isLoaded() { return mapped().isLoaded(); }
+  public void load() { mapped().load(); }
+  // Guest mappings are resident heap pages. An eviction request is advisory.
+  public void unload() { mapped(); }
+  public void force() { mapped().force(); }
   public boolean isNative() { return region.array == null; }
   public boolean isReadOnly() { return readOnly; }
   public long byteSize() { return length; }

@@ -1,6 +1,8 @@
 package java.lang.foreign;
 
 import java.nio.ByteOrder;
+import java.nio.MappedByteBuffer;
+import sun.nio.ch.DirectBuffer;
 
 /** An owning allocation or a live view of a primitive array. */
 final class DoppioRegion {
@@ -27,7 +29,19 @@ final class DoppioRegion {
     address = 0;
   }
 
-  void release() { release0(); }
+  MappedByteBuffer mapping;
+  DoppioRegion(MappedByteBuffer mapping) {
+    this(((DirectBuffer)mapping).address());
+    this.mapping = mapping;
+  }
+
+  void release() {
+    if (mapping == null) release0();
+    else {
+      sun.misc.Cleaner cleaner = ((DirectBuffer)mapping).cleaner();
+      if (cleaner != null) cleaner.clean();
+    }
+  }
 
   private long word(int index) {
     if (array instanceof char[]) return ((char[])array)[index];
@@ -44,12 +58,14 @@ final class DoppioRegion {
   }
 
   byte get(int index) {
+    if (mapping != null) return mapping.get(index);
     if (array == null) return read0(index);
     if (array instanceof byte[]) return ((byte[])array)[index];
     return (byte)(word(index / width) >>> shift(index));
   }
 
   void put(int index, byte value) {
+    if (mapping != null) { mapping.put(index, value); return; }
     if (array == null) {
       write0(index, value);
       return;

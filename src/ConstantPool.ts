@@ -1,7 +1,6 @@
 import {durationSleepMillis} from './ThreadTimer';
 import gLong from './gLong';
 import ByteStream from './ByteStream';
-import * as fs from 'fs';
 import * as util from './util';
 import {ConstantPoolItemType, MethodHandleReferenceKind, ThreadStatus} from './enums';
 import assert from './assert';
@@ -875,9 +874,6 @@ export class MethodReference implements IConstantPoolItem {
           (this.signature === 'toString()Ljava/lang/String;' ||
            this.signature === 'equals(Ljava/lang/Object;)Z' ||
            this.signature === 'hashCode()I')) ||
-	          (cls.getInternalName() === 'Ljava/nio/file/FileSystems;' &&
-	          (this.signature === 'newFileSystem(Ljava/nio/file/Path;Ljava/lang/ClassLoader;)Ljava/nio/file/FileSystem;' ||
-	           this.signature === 'newFileSystem(Ljava/nio/file/Path;Ljava/util/Map;Ljava/lang/ClassLoader;)Ljava/nio/file/FileSystem;')) ||
 	          (cls.getInternalName() === 'Ljava/util/Scanner;' &&
 	          (this.signature === '<init>(Ljava/io/InputStream;Ljava/nio/charset/Charset;)V' ||
 	           this.signature === '<init>(Ljava/io/File;Ljava/nio/charset/Charset;)V' ||
@@ -1560,122 +1556,6 @@ export class MethodReference implements IConstantPoolItem {
 		                      });
 		                    });
 		                  });
-		                });
-		                return null;
-		              };
-		            },
-		            isSignaturePolymorphic: function(): boolean {
-		              return false;
-		            },
-		            isHidden: function(): boolean {
-		              return false;
-		            },
-		            isCallerSensitive: function(): boolean {
-		              return false;
-		            },
-		            getFullSignature: function(): string {
-		              return syntheticCls.getExternalName() + '.' + this.signature;
-		            }
-		          };
-		          method = <Method> syntheticMethod;
-		        } else if (syntheticCls.getInternalName() === 'Ljava/nio/file/FileSystems;' &&
-		            (this.signature === 'newFileSystem(Ljava/nio/file/Path;)Ljava/nio/file/FileSystem;' ||
-		             this.signature === 'newFileSystem(Ljava/nio/file/Path;Ljava/util/Map;)Ljava/nio/file/FileSystem;' ||
-		             this.signature === 'newFileSystem(Ljava/nio/file/Path;Ljava/lang/ClassLoader;)Ljava/nio/file/FileSystem;' ||
-		             this.signature === 'newFileSystem(Ljava/nio/file/Path;Ljava/util/Map;Ljava/lang/ClassLoader;)Ljava/nio/file/FileSystem;')) {
-		          syntheticMethod = {
-		            cls: syntheticCls,
-		            slot: -1,
-		            accessFlags: syntheticAccessFlags,
-		            name: this.nameAndTypeInfo.name,
-		            rawDescriptor: this.nameAndTypeInfo.descriptor,
-		            attrs: [],
-		            signature: this.signature,
-		            fullSignature: syntheticFullSignature,
-		            parameterTypes: this.signature === 'newFileSystem(Ljava/nio/file/Path;)Ljava/nio/file/FileSystem;' ?
-		              ['Ljava/nio/file/Path;'] :
-		              this.signature === 'newFileSystem(Ljava/nio/file/Path;Ljava/util/Map;)Ljava/nio/file/FileSystem;' ?
-		                ['Ljava/nio/file/Path;', 'Ljava/util/Map;'] :
-		                this.signature === 'newFileSystem(Ljava/nio/file/Path;Ljava/lang/ClassLoader;)Ljava/nio/file/FileSystem;' ?
-		                  ['Ljava/nio/file/Path;', 'Ljava/lang/ClassLoader;'] :
-		                  ['Ljava/nio/file/Path;', 'Ljava/util/Map;', 'Ljava/lang/ClassLoader;'],
-		            returnType: 'Ljava/nio/file/FileSystem;',
-		            getParamWordSize: function(): number {
-		              return this.parameterTypes.length;
-		            },
-		            convertArgs: function(thread: JVMThread, params: any[]): any[] {
-		              return [thread].concat(params);
-		            },
-		            getNativeFunction: function(): Function {
-		              var fileSystemsSignature = this.signature;
-		              return function(thread: JVMThread, path: JVMTypes.java_lang_Object, envOrLoader?: JVMTypes.java_lang_Object): any {
-		                var hasEnv = fileSystemsSignature === 'newFileSystem(Ljava/nio/file/Path;Ljava/util/Map;)Ljava/nio/file/FileSystem;' ||
-		                  fileSystemsSignature === 'newFileSystem(Ljava/nio/file/Path;Ljava/util/Map;Ljava/lang/ClassLoader;)Ljava/nio/file/FileSystem;',
-		                  env = hasEnv ? envOrLoader : null;
-		                if (path === null || (hasEnv && env === null)) {
-		                  thread.throwNewException('Ljava/lang/NullPointerException;', '');
-		                  return;
-		                }
-		                thread.setStatus(ThreadStatus.ASYNC_WAITING);
-		                (<any> path)['toFile()Ljava/io/File;'](thread, [], (fileErr?: JVMTypes.java_lang_Throwable, file?: JVMTypes.java_lang_Object) => {
-		                  if (fileErr) {
-		                    thread.throwException(fileErr);
-		                    return;
-		                  }
-		                  var filepath = (<any> file)['java/io/File/path'].toString();
-		                  if (!fs.existsSync(filepath)) {
-		                    thread.throwNewException('Ljava/nio/file/NoSuchFileException;', filepath);
-		                  } else {
-		                    var stats = fs.statSync(filepath),
-		                      isZipFile = false;
-		                    if (stats.isFile()) {
-		                      var fd = fs.openSync(filepath, 'r');
-		                      try {
-		                        var header = Buffer.alloc(2);
-		                        isZipFile = fs.readSync(fd, header, 0, 2, 0) === 2 && header.toString() === 'PK';
-		                      } finally {
-		                        fs.closeSync(fd);
-		                      }
-		                    }
-		                    if (!isZipFile) {
-		                      thread.throwNewException('Ljava/nio/file/ProviderNotFoundException;', 'Provider not found');
-		                      return;
-		                    }
-		                    thread.getBsCl().initializeClass(thread, 'Ljava/util/Collections;', (collectionsCls: ReferenceClassData<JVMTypes.java_lang_Object>) => {
-		                      if (collectionsCls === null) {
-		                        return;
-		                      }
-		                      var collectionsCons: any = collectionsCls.getConstructor(thread);
-		                      collectionsCons['java/util/Collections/emptyMap()Ljava/util/Map;'](thread, [], (emptyMapErr?: JVMTypes.java_lang_Throwable, emptyMap?: JVMTypes.java_lang_Object) => {
-		                        if (emptyMapErr) {
-		                          thread.throwException(emptyMapErr);
-		                          return;
-		                        }
-		                        thread.getBsCl().initializeClass(thread, 'Lcom/sun/nio/zipfs/ZipFileSystemProvider;', (providerCls: ReferenceClassData<JVMTypes.java_lang_Object>) => {
-		                          if (providerCls === null) {
-		                            return;
-		                          }
-		                          var provider = util.newObjectFromClass<JVMTypes.java_lang_Object>(thread, providerCls);
-		                          (<any> provider)['<init>()V'](thread, [], (providerInitErr?: JVMTypes.java_lang_Throwable) => {
-		                            if (providerInitErr) {
-		                              thread.throwException(providerInitErr);
-		                              return;
-		                            }
-		                            (<any> provider)['newFileSystem(Ljava/nio/file/Path;Ljava/util/Map;)Ljava/nio/file/FileSystem;'](
-		                              thread,
-		                              [path, hasEnv ? env : emptyMap],
-		                              (zipErr?: JVMTypes.java_lang_Throwable, zipFileSystem?: JVMTypes.java_lang_Object) => {
-		                                if (zipErr) {
-		                                  thread.throwException(zipErr);
-		                                } else {
-		                                  thread.asyncReturn(zipFileSystem);
-		                                }
-		                              });
-		                          });
-		                        });
-		                      });
-		                    });
-		                  }
 		                });
 		                return null;
 		              };
@@ -2706,15 +2586,9 @@ export class MethodReference implements IConstantPoolItem {
          this.fullSignature === resolvedBulkBufferFullPrefix + 'flip()' + resolvedBulkBufferClassName ||
          this.fullSignature === resolvedBulkBufferFullPrefix + 'rewind()' + resolvedBulkBufferClassName),
       resolvedNumberFormatCompact = this.fullSignature === 'java/text/NumberFormat/getCompactNumberInstance()Ljava/text/NumberFormat;' ||
-        this.fullSignature === 'java/text/NumberFormat/getCompactNumberInstance(Ljava/util/Locale;Ljava/text/NumberFormat$Style;)Ljava/text/NumberFormat;',
-      resolvedFileSystemsPathNewFileSystem = this.fullSignature === 'java/nio/file/FileSystems/newFileSystem(Ljava/nio/file/Path;)Ljava/nio/file/FileSystem;' ||
-        this.fullSignature === 'java/nio/file/FileSystems/newFileSystem(Ljava/nio/file/Path;Ljava/util/Map;)Ljava/nio/file/FileSystem;' ||
-        this.fullSignature === 'java/nio/file/FileSystems/newFileSystem(Ljava/nio/file/Path;Ljava/lang/ClassLoader;)Ljava/nio/file/FileSystem;' ||
-        this.fullSignature === 'java/nio/file/FileSystems/newFileSystem(Ljava/nio/file/Path;Ljava/util/Map;Ljava/lang/ClassLoader;)Ljava/nio/file/FileSystem;';
-	    if ((this.fullSignature === 'java/lang/Thread/sleep(Ljava/time/Duration;)V' ||
-	        resolvedNumberFormatCompact ||
-	        resolvedFileSystemsPathNewFileSystem)
-	        && (resolvedFileSystemsPathNewFileSystem || typeof this.jsConstructor[this.fullSignature] !== 'function')) {
+        this.fullSignature === 'java/text/NumberFormat/getCompactNumberInstance(Ljava/util/Locale;Ljava/text/NumberFormat$Style;)Ljava/text/NumberFormat;';
+    if ((this.fullSignature === 'java/lang/Thread/sleep(Ljava/time/Duration;)V' ||
+        resolvedNumberFormatCompact) && typeof this.jsConstructor[this.fullSignature] !== 'function') {
 	      var syntheticMethod = this.method;
 	      this.jsConstructor[this.fullSignature] = this.jsConstructor[this.signature] = function(thread: JVMThread, args: any[]): void {
 	        (<any> thread).stack.push(new NativeStackFrame(syntheticMethod, args));
