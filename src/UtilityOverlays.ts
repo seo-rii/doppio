@@ -465,6 +465,43 @@ function loggingMethods(c: Projection, name: string) {
     c.replace('publish', desc, 6, body, {frames: pack(word(2), 9, body.length - 11)});
   }
 }
+const poolName = concurrent + 'ForkJoinPool', taskName = concurrent + 'ForkJoinTask';
+const poolSig = signature(poolName), taskSig = signature(taskName), queueName = poolName + '$WorkQueue';
+const runnableSig = 'Ljava/lang/Runnable;', callableSig = signature(concurrent + 'Callable');
+const unitSig = signature(concurrent + 'TimeUnit'), genericT = '<T:' + object + '>';
+const taskT = 'L' + taskName + '<TT;>;', anyTask = 'L' + taskName + '<*>;';
+
+function joins(c: Projection, name: string) {
+  if (c.owner === taskName) {
+    const timed = '(J' + unitSig + ')Z', helper = concurrent + 'DoppioJoins';
+    c.delegate(0x11, 'quietlyJoin', timed, helper, {exceptions: ['java/lang/InterruptedException']});
+    c.delegate(0x11, 'quietlyJoinUninterruptibly', timed, helper);
+    c.delegate(0x0c, 'pollSubmission', '()' + taskSig, helper, {generic: '()' + anyTask});
+    c.delegate(9, 'adaptInterruptible', '(' + callableSig + ')' + taskSig, helper,
+      {generic: genericT + '(L' + concurrent + 'Callable<+TT;>;)' + taskT});
+    c.delegate(9, 'adaptInterruptible', '(' + runnableSig + object + ')' + taskSig, helper,
+      {generic: genericT + '(' + runnableSig + 'TT;)' + taskT});
+    c.delegate(9, 'adaptInterruptible', '(' + runnableSig + ')' + taskSig, helper,
+      {generic: '(' + runnableSig + ')' + anyTask});
+    return;
+  }
+
+  const group = 'Ljava/lang/ThreadGroup;', queue = signature(queueName);
+  const erase = pack(0x2a, c.virtual(c.owner, 'eraseThreadLocals', '()V'));
+  c.field(2, 'clearAfterTopLevel', 'Z');
+  // The retained work queue invokes afterTopLevelExec after draining local tasks.
+  c.replace('afterTopLevelExec', '()V', 1, pack(0x2a, c.get('clearAfterTopLevel', 'Z'),
+    0x99, word(7), erase, 0xb1), {frames: pack(word(1), 11)});
+  c.method(4, '<init>', '(' + group + poolSig + 'Z)V', 4, pack(
+    0x2a, 0x2b, 1, c.literal('aForkJoinWorkerThread'),
+    c.special('java/lang/Thread', '<init>', '(' + group + runnableSig + text + ')V'),
+    0x2a, 0x1d, 4, 0x82, c.put('clearAfterTopLevel', 'Z'),
+    0x2a, c.virtual(c.owner, 'afterTopLevelExec', '()V'),
+    0x2a, 0x2c, c.put('pool', poolSig), 0x2a, 0x2c, 0x2a,
+    c.virtual(poolName, 'registerWorker', '(' + c.self + ')' + queue), c.put('workQueue', queue), 0xb1));
+  c.method(1, 'getQueuedTaskCount', '()I', 1, pack(0x2a, c.get('workQueue', queue),
+    c.virtual(queueName, 'queueSize', '()I'), 0xac));
+}
 const transforms = new Map<string, (c: Projection, name: string) => void>();
 for (const name of [
   'IntSummaryStatistics',
@@ -506,6 +543,10 @@ for (const name of [
   'logging/LogManager',
   'logging/Logger'
 ]) transforms.set(name, loggingMethods);
+for (const name of [
+  'concurrent/ForkJoinTask',
+  'concurrent/ForkJoinWorkerThread'
+]) transforms.set(name, joins);
 
 export function applyUtilityOverlays(type: string, data: Buffer): Buffer {
   if (!type.startsWith('Ljava/util/')) return data;

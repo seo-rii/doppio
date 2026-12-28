@@ -50,3 +50,7 @@ loader retains its own runtime version policy.
 Run `node ci/java_util_logging_test.mjs` for Java 21 and 25 native, Node and Chromium comparisons. The fixture covers nanosecond timestamps and legacy millisecond writes, 64-bit thread IDs, bundle and throwable dispatch, property merges, listener registration and removal, and actual log file rotation with small and large limits.
 
 Updates install merged properties and refresh existing logger levels. Live replacement of handler graphs and serialization across different JDK versions remain unverified. The long rotation counter tracks bytes written since opening. The retained opener measures pre-existing append files with a 32-bit counter, so starting sizes of 4 GiB or more can wrap. On hosts without a native file-lock implementation, the handler uses its exclusive file creation fallback. Existing lock files are not treated as acquired.
+
+## Fork/join tasks
+
+Run `node ci/java_util_joins_test.mjs`. Timed joins use the retained task's completion protocol, catching cancellation and exceptional completion while preserving the distinction between interruptible and uninterruptible waits. The task adapters implement RunnableFuture and interrupt running computations on cancellation. Custom workers use the supplied thread group and can clear thread locals at creation and after top-level execution. Tests cover running and cancelled work on custom workers, inheritance, timed waits, Java 25 runnable overloads and checked failures. Timing and scheduling can vary across hosts.
