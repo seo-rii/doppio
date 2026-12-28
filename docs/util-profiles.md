@@ -35,3 +35,12 @@ automatic closure. The adapters stage bytes for the retained pako streams,
 so large direct buffers require extra heap space and input must remain
 unchanged until consumption. Compression ratios and exact compressed bytes
 can vary between implementations.
+
+## Multi-release archives
+
+`node ci/java_util_jar_test.mjs` creates archives with and without an active
+Multi-Release attribute, including version-only resources, future versions
+and metadata that must stay hidden. Both editions compare base and explicit
+views, logical and physical entry names, byte access and stream contents.
+Explicit version lookups scan the archive directory. The separate classpath
+loader retains its own runtime version policy.

@@ -12,7 +12,7 @@ const signature = (p: string) => 'L' + p + ';';
 const util = 'java/util/', concurrent = util + 'concurrent/', zip = util + 'zip/', jar = util + 'jar/';
 const logging = util + 'logging/', stream = 'Ljava/util/stream/Stream;', text = 'Ljava/lang/String;';
 const object = 'Ljava/lang/Object;', throwable = 'Ljava/lang/Throwable;', charset = 'Ljava/nio/charset/Charset;';
-const typeList = (s: string) => s.match(/\[*(?:L[^;]+;|[BZCIJSFD])/g) || [];
+const typeList = (s: string): string[] => s.match(/\[*(?:L[^;]+;|[BZCIJSFD])/g) || [];
 const width = (t: string) => t === 'J' || t === 'D' ? 2 : 1;
 const returnOp = (t: string) => t === 'V' ? 0xb1 : t === 'J' ? 0xad : t === 'F' ? 0xae :
   t === 'D' ? 0xaf : t[0] === 'L' || t[0] === '[' ? 0xb0 : 0xac;
@@ -103,6 +103,14 @@ class Projection {
     return member;
   }
   access(name: string, desc: string, flags: number) { this.existing(name, desc).bytes.writeUInt16BE(flags, 0); }
+  body(name: string, desc: string) {
+    const b = this.existing(name, desc).bytes;
+    for (let i = b.readUInt16BE(6), p = 8; i > 0; i--, p += 6 + b.readUInt32BE(p + 2)) {
+      if (this.utf8[b.readUInt16BE(p)] === 'Code')
+        return b.slice(p + 14, p + 14 + b.readUInt32BE(p + 10));
+    }
+    throw new Error('Missing body for ' + this.owner + '.' + name);
+  }
   rename(name: string, desc: string, replacement: string, flags: number) {
     const m = this.existing(name, desc);
     m.name = replacement;
@@ -330,6 +338,48 @@ function zips(c: Projection, name: string) {
   c.delegate(1, operation, '(' + buffer + ')I', helper, inflating ? {exceptions: [format]} : {});
   if (!inflating) c.delegate(1, 'deflate', '(' + buffer + 'I)I', helper);
 }
+function jars(c: Projection, name: string) {
+  if (name === 'jar/Attributes$Name') {
+    c.field(0x19, 'MULTI_RELEASE', c.self);
+    const body = c.body('<clinit>', '()V');
+    if (body.length !== 205 || body[204] !== 0xb1) throw new Error('Unexpected Attributes.Name initializer');
+    c.replace('<clinit>', '()V', 3, pack(body.slice(0, -1), op(0xbb, c.cls(c.owner)), 0x59,
+      c.literal('Multi-Release'), c.special(c.owner, '<init>', '(' + text + ')V'),
+      c.ref(0xb3, c.owner, 'MULTI_RELEASE', c.self), 0xb1));
+    return;
+  }
+  if (name === 'jar/JarEntry') {
+    c.method(1, 'getRealName', '()' + text, 1, pack(0x2a, c.special(zip + 'ZipEntry', 'getName', '()' + text), 0xb0));
+    return;
+  }
+
+  const helper = jar + 'DoppioJar', version = 'Ljava/lang/Runtime$Version;';
+  const entry = 'Ljava/util/zip/ZipEntry;', input = 'Ljava/io/InputStream;', io = {exceptions: ['java/io/IOException']};
+  c.field(2, 'doppioVersion', 'I');
+  const target = pack(0x2a, c.get('doppioVersion', 'I'));
+  c.method(1, '<init>', '(Ljava/io/File;ZI' + version + ')V', 4,
+    pack(0x19, 4, c.call(helper, 'target', '(' + version + ')I'), 0x36, 5,
+      0x2a, 0x2b, 0x1c, 0x1d, c.special(c.owner, '<init>', '(Ljava/io/File;ZI)V'),
+      0x2a, 0x15, 5, c.put('doppioVersion', 'I'), 0xb1), {...io, locals: 6});
+  for (const name of ['baseVersion', 'runtimeVersion']) c.delegate(9, name, '()' + version, helper);
+  const archive = 'Ljava/util/zip/ZipFile;';
+  c.method(0x11, 'isMultiRelease', '()Z', 1, pack(0x2a, c.call(helper, 'isMultiRelease', '(' + archive + ')Z'), 0xac));
+  c.method(0x11, 'getVersion', '()' + version, 2,
+    pack(0x2a, target, c.call(helper, 'getVersion', '(' + archive + 'I)' + version), 0xb0));
+  c.method(1, 'versionedStream', '()' + stream, 2,
+    pack(0x2a, target, c.call(helper, 'versionedStream', '(' + archive + 'I)' + stream), 0xb0),
+    {generic: '()Ljava/util/stream/Stream<Ljava/util/jar/JarEntry;>;'});
+
+  const lookup = '(' + text + ')' + entry, read = '(' + entry + ')' + input;
+  c.rename('getEntry', lookup, 'doppio$rawEntry', 2);
+  c.method(1, 'getEntry', lookup, 4, pack(0x2a, 0x2a, 0x2b, target,
+    c.call(helper, 'physical', '(' + archive + text + 'I)' + text),
+    c.special(c.owner, 'doppio$rawEntry', lookup), 0x2b, c.call(helper, 'view', '(' + entry + text + ')' + entry), 0xb0));
+  // Verification and byte access still use the original archive entry.
+  c.rename('getInputStream', read, 'doppio$readEntry', 2);
+  c.method(0x21, 'getInputStream', read, 2, pack(0x2a, 0x2b, c.call(helper, 'physical', '(' + entry + ')' + entry),
+    c.special(c.owner, 'doppio$readEntry', read), 0xb0), io);
+}
 const transforms = new Map<string, (c: Projection, name: string) => void>();
 for (const name of [
   'IntSummaryStatistics',
@@ -359,6 +409,11 @@ for (const name of [
   'zip/Inflater',
   'zip/ZipEntry'
 ]) transforms.set(name, zips);
+for (const name of [
+  'jar/JarEntry',
+  'jar/JarFile',
+  'jar/Attributes$Name'
+]) transforms.set(name, jars);
 
 export function applyUtilityOverlays(type: string, data: Buffer): Buffer {
   if (!type.startsWith('Ljava/util/')) return data;
