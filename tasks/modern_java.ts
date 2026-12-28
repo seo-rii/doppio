@@ -5016,13 +5016,16 @@ function modernJava(grunt: IGrunt) {
       providerEntry = 'java/util/ServiceLoader$Provider.class',
       providerSource = 'classes/modern_classlib/java/util/ServiceLoader$Provider.java',
       providerCompiled = path.join('classes/modern_classlib/out', providerEntry),
+      compiledEntries = [hiddenOptionEntry, providerEntry, countryEntry, 'java/lang/Enum$EnumDesc.class', ...loggerClasses,
+        'java/lang/Runtime$Version.class', 'java/lang/Thread$Builder.class', 'java/lang/Thread$Builder$OfPlatform.class',
+        'java/lang/Thread$Builder$OfVirtual.class', 'java/text/NumberFormat$Style.class'],
       inputs = [runtimeJar, 'src/ClassLoader.ts', 'src/UnicodeProperties.ts', 'src/UnicodeSubsetData.ts',
         'tasks/modern_java.ts', compiledTransformer,
         ...['PlatformOverlays','NetworkOverlays','UtilityOverlays','DesktopOverlays'].reduce(
           (paths: string[], name: string) => paths.concat('src/' + name + '.ts',
             path.resolve('build/dev-cli/src/' + name + '.js')), [] as string[]),
         hiddenOptionSource, hiddenOptionCompiled, providerSource, providerCompiled, countrySource, countryCompiled,
-        ...loggerSources, ...loggerClasses.map(name => path.join('classes/modern_classlib/out',name))],
+        ...loggerSources, ...compiledEntries.map(name => path.join('classes/modern_classlib/out',name))],
       force = process.env.DOPPIO_FORCE_MODERN_BOOTSTRAP_OVERLAY === '1';
     if (!fs.existsSync(compiledTransformer)) {
       grunt.fail.fatal('Compiled bootstrap overlay transformer is missing: ' + compiledTransformer);
@@ -5087,8 +5090,7 @@ function modernJava(grunt: IGrunt) {
     });
     // Nested API types absent from the stock Java 8 archive must be the
     // same compiled and overlaid bytes used by the runtime.
-    for (const entry of [hiddenOptionEntry, providerEntry, countryEntry, 'java/lang/Enum$EnumDesc.class', ...loggerClasses,
-        'java/lang/Runtime$Version.class', 'java/lang/Thread$Builder.class', 'java/text/NumberFormat$Style.class']) {
+    for (const entry of compiledEntries) {
       const compiled = path.join('classes/modern_classlib/out', entry);
       const bytes = transformer.applyModernBootstrapOverlays(
         'L' + entry.slice(0, -'.class'.length) + ';', fs.readFileSync(compiled));
@@ -5161,6 +5163,8 @@ function modernJava(grunt: IGrunt) {
       'java/lang/System$Logger.class',
       'java/lang/System$LoggerFinder.class',
       'java/lang/System.class',
+      'java/lang/Thread$Builder$OfPlatform.class',
+      'java/lang/Thread$Builder$OfVirtual.class',
       'java/lang/Thread$Builder.class',
       'java/lang/Thread.class',
       'java/lang/instrument/ClassFileTransformer.class',
@@ -5420,12 +5424,83 @@ function modernJava(grunt: IGrunt) {
         expectedTransformedClasses.join('\n') + '\nActual:\n' + transformedClasses.join('\n'));
     }
 
+    // Kotlin resolves a named member class in the same class-path root as
+    // its enclosing binary. Include all retained public/protected member
+    // types of projected owners in the locked Java 21/25 census. Preserve
+    // their original bytes and keep the transformer inventory independent.
+    const companionClasses = [
+      'java/awt/Component$AccessibleAWTComponent$AccessibleAWTComponentHandler.class',
+      'java/awt/Component$AccessibleAWTComponent$AccessibleAWTFocusHandler.class',
+      'java/awt/Component$AccessibleAWTComponent.class',
+      'java/awt/Component$BaselineResizeBehavior.class',
+      'java/awt/Component$BltBufferStrategy.class',
+      'java/awt/Component$FlipBufferStrategy.class',
+      'java/awt/RenderingHints$Key.class',
+      'java/awt/dnd/DropTarget$DropTargetAutoScroller.class',
+      'java/io/ObjectInputStream$GetField.class',
+      'java/lang/Character$Subset.class',
+      'java/lang/ProcessBuilder$Redirect$Type.class',
+      'java/lang/Thread$State.class',
+      'java/lang/Thread$UncaughtExceptionHandler.class',
+      'java/net/Authenticator$RequestorType.class',
+      'java/nio/channels/FileChannel$MapMode.class',
+      'java/security/KeyStore$CallbackHandlerProtection.class',
+      'java/security/KeyStore$Entry$Attribute.class',
+      'java/security/KeyStore$Entry.class',
+      'java/security/KeyStore$LoadStoreParameter.class',
+      'java/security/KeyStore$PasswordProtection.class',
+      'java/security/KeyStore$PrivateKeyEntry.class',
+      'java/security/KeyStore$ProtectionParameter.class',
+      'java/security/KeyStore$SecretKeyEntry.class',
+      'java/security/KeyStore$TrustedCertificateEntry.class',
+      'java/security/Provider$Service.class',
+      'java/util/Formatter$BigDecimalLayoutForm.class',
+      'java/util/Locale$Builder.class',
+      'java/util/Locale$Category.class',
+      'java/util/Locale$FilteringMode.class',
+      'java/util/Locale$LanguageRange.class',
+      'java/util/ResourceBundle$Control.class',
+      'java/util/concurrent/CompletableFuture$AsynchronousCompletionTask.class',
+      'java/util/concurrent/ForkJoinPool$ForkJoinWorkerThreadFactory.class',
+      'java/util/concurrent/ForkJoinPool$ManagedBlocker.class',
+      'java/util/concurrent/locks/AbstractQueuedLongSynchronizer$ConditionObject.class',
+      'javax/net/ssl/SSLEngineResult$Status.class',
+      'javax/swing/JColorChooser$AccessibleJColorChooser.class',
+      'javax/swing/JComponent$AccessibleJComponent$AccessibleContainerHandler.class',
+      'javax/swing/JComponent$AccessibleJComponent$AccessibleFocusHandler.class',
+      'javax/swing/JComponent$AccessibleJComponent.class',
+      'javax/swing/UIManager$LookAndFeelInfo.class',
+      'javax/swing/plaf/basic/BasicTextUI$BasicCaret.class',
+      'javax/swing/plaf/basic/BasicTextUI$BasicHighlighter.class',
+      'javax/swing/text/DefaultEditorKit$BeepAction.class',
+      'javax/swing/text/DefaultEditorKit$CopyAction.class',
+      'javax/swing/text/DefaultEditorKit$CutAction.class',
+      'javax/swing/text/DefaultEditorKit$DefaultKeyTypedAction.class',
+      'javax/swing/text/DefaultEditorKit$InsertBreakAction.class',
+      'javax/swing/text/DefaultEditorKit$InsertContentAction.class',
+      'javax/swing/text/DefaultEditorKit$InsertTabAction.class',
+      'javax/swing/text/DefaultEditorKit$PasteAction.class',
+      'javax/swing/text/JTextComponent$AccessibleJTextComponent.class',
+      'javax/swing/text/JTextComponent$DropLocation.class',
+      'javax/swing/text/JTextComponent$KeyBinding.class'
+    ];
+    const compilerClasses = transformedClasses.concat(companionClasses).sort();
+    for (const entry of companionClasses) {
+      const outer = entry.slice(0, entry.lastIndexOf('$')) + '.class';
+      if (compilerClasses.indexOf(outer) === -1 || transformedClasses.indexOf(entry) !== -1) {
+        grunt.fail.fatal('Invalid compiler bootstrap companion: ' + entry);
+      }
+      const output = path.join(outDir, entry);
+      grunt.file.mkdir(path.dirname(output));
+      fs.writeFileSync(output, fs.readFileSync(path.join(baseDir, entry)));
+    }
+
     var packagingArgs = [
       '--create',
       '--file', path.resolve(artifact),
       '--date=2000-01-01T00:00:00Z',
       '--no-manifest'
-    ].concat(transformedClasses),
+    ].concat(compilerClasses),
       packaging = child_process.spawnSync(
         jarTool, packagingArgs, {cwd: outDir, encoding: 'utf8'});
     if (packaging.status !== 0) {
@@ -5437,7 +5512,7 @@ function modernJava(grunt: IGrunt) {
     fs.writeFileSync(inputHashPath, inputHash + '\n');
     fs.writeFileSync(artifactHashPath, artifactHash + '\n');
     grunt.log.ok('Generated ' + artifact + ' with ' +
-      transformedClasses.length + ' transformed bootstrap classes (' + artifactHash + ').');
+      compilerClasses.length + ' compiler bootstrap classes (' + artifactHash + ').');
   });
 
   grunt.registerTask('javac_modern_multirelease_jar', 'Compile a Java 9 multi-release JAR fixture.', function() {

@@ -27,8 +27,8 @@ fi
 
 entries_output="$(jar tf "$artifact")"
 mapfile -t entries <<<"$entries_output"
-if [ "${#entries[@]}" -ne 314 ]; then
-  echo "Expected 314 compiler bootstrap classes, found ${#entries[@]}." >&2
+if [ "${#entries[@]}" -ne 370 ]; then
+  echo "Expected 370 compiler bootstrap classes, found ${#entries[@]}." >&2
   exit 1
 fi
 for entry in "${entries[@]}"; do
@@ -38,6 +38,7 @@ for entry in "${entries[@]}"; do
   fi
 done
 for required_entry in \
+    'java/nio/channels/FileChannel$MapMode.class' \
     java/util/ArrayDeque.class \
     java/util/ArrayList.class \
     java/util/HashMap.class \

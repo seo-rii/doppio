@@ -60,9 +60,24 @@ before(async () => {
   ({decodeCoreCode} = await import('./java_core_bytecode.mjs'));
   const {applyModernBootstrapOverlays} = require(path.join(runtime, 'src/ClassLoader'));
   const entries = execFileSync('unzip', ['-Z1', artifact], {encoding: 'utf8', timeout: 10000}).trim().split('\n');
-  assert.equal(entries.length, 314, 'Exact complete compiler-facing class-only inventory');
+  assert.equal(entries.length, 370, 'Exact complete compiler-facing class-only inventory');
   assert.ok(entries.every(entry => /^[A-Za-z0-9_$/]+\.class$/.test(entry)));
-  assert.equal(new Set(entries).size, 314, 'No duplicate compiler-facing entries');
+  assert.equal(new Set(entries).size, 370, 'No duplicate compiler-facing entries');
+  // Read through the compiler artifact alone. A later rt.jar entry
+  // cannot supply a nested type to every Kotlin class-path resolver.
+  for (const member of ['java/nio/channels/FileChannel$MapMode', 'java/util/Locale$Builder',
+    'java/util/concurrent/ForkJoinPool$ManagedBlocker', 'java/lang/Thread$Builder$OfPlatform',
+    'java/lang/Thread$Builder$OfVirtual']) {
+    const outer = member.slice(0, member.lastIndexOf('$'));
+    assert.ok(entries.includes(outer + '.class'), outer);
+    const expected = member.startsWith('java/lang/Thread$Builder$')
+      ? fs.readFileSync(path.join(classlib, member + '.class'))
+      : execFileSync('unzip', ['-p', rtJar, member + '.class']);
+    const bytes = execFileSync('unzip', ['-p', artifact, member + '.class']);
+    assert.deepEqual(bytes, applyModernBootstrapOverlays('L' + member + ';', expected));
+    assert.ok(innerEntries({bytes, layout: readStructureLayout(bytes)})
+      .some(entry => entry.inner === member && entry.outer === outer), member);
+  }
   for (const item of ['java/awt/Component$1', 'java/awt/Component', 'javax/swing/Action',
     'javax/swing/JComponent', 'javax/swing/plaf/TextUI', 'javax/swing/plaf/basic/BasicTextUI',
     'javax/swing/plaf/multi/MultiTextUI', 'javax/swing/text/JTextComponent',

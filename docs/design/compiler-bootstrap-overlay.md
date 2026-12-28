@@ -3,10 +3,19 @@
 ## Status
 
 The selected C6 exit covered 44 entries. The current compiler projection
-contains 159 classes. The [build task](../../tasks/modern_java.ts) lists the
+contains 370 classes. The [build task](../../tasks/modern_java.ts) lists the
 exact entries and the [smoke test](../../ci/modern_bootstrap_overlay_smoke.sh)
 checks the inventory and byte-for-byte reproducibility. The counts below
-describe the earlier C6 projection.
+in the C6 history describe that earlier projection.
+
+The generator checks 316 transformed or explicitly compiled API classes.
+It also copies 54 unmodified public or protected member classes from the
+retained SDK. These members come from the Java 21 and 25 exported type
+inventories for owners in the projection, including nested owners. For
+example, Kotlin resolves `FileChannel.MapMode` relative to the JAR providing
+`FileChannel`. Resolving the outer type from the overlay and leaving the
+member in a later class-path entry breaks compilation of the mapped-buffer
+fixture in [Kotlin I/O](../../ci/kotlin_io_smoke.sh).
 
 ## Problem
 
@@ -24,8 +33,8 @@ Scala. That proved the source was valid, but it also exposed host JDK metadata
 that Doppio did not own.
 
 The replacement is a generated, compiler-only JAR containing the Java 8
-bootstrap classes changed by Doppio's parsed-overlay transformer plus the exact
-compiled/overlaid ClassOption enum required by Lookup's public signatures. It
+bootstrap classes changed by Doppio's parsed-overlay transformer, selected compiled
+API classes and the retained member classes of projected owners. It
 presents exactly the metadata Doppio will present at runtime without importing
 a host JDK's API surface.
 
@@ -35,8 +44,8 @@ a host JDK's API surface.
   compiler metadata generation.
 - Generate the overlay from the repository's Java 8
   `vendor/java_home/lib/rt.jar`.
-- Package changed stock entries and the one explicit, hash-bound public
-  ClassOption shim; never copy arbitrary helper or host-JDK classes.
+- Package reviewed stock entries and hash-bound compiled API types. Exclude
+  unrelated helper classes and host-JDK classes.
 - Make clean rebuilds byte-for-byte deterministic and gate stale artifacts by
   content hash rather than modification time.
 - Put the generated JAR before `doppio.jar` and `rt.jar` for Kotlin and Scala
@@ -57,13 +66,11 @@ build/modern-bootstrap-overlay/modern-bootstrap.jar
 
 The artifact is generated build output and is not added to `jdk.json`, release
 runtime listings, `JAVA_HOME`, or the normal Doppio bootstrap classpath. It
-contains no copied resources, unchanged classes, directory entries, manifest,
-host JDK classes, or Doppio helper classes. Helper and shim classes remain in
-`vendor/java_home/lib/doppio.jar`. The sole explicit API-type projection is
-`java/lang/invoke/MethodHandles$Lookup$ClassOption.class`: stock Java 8 lacks it,
-so the artifact includes the genuinely compiled enum after the same runtime
-InnerClasses metadata overlay. It is not a fabricated compiler declaration or
-a copy from a host JDK.
+contains only class files. The bootstrap loader continues to use the
+retained SDK and the modern class library in
+`vendor/java_home/lib/doppio.jar`. The compiler uses their projected bytes
+with the same runtime transformations, including the compiled
+`java/lang/invoke/MethodHandles$Lookup$ClassOption.class` enum.
 
 ## Shared Overlay Dispatch
 
@@ -74,7 +81,7 @@ generator imports the compiled function and calls it for every `.class` entry
 extracted from Java 8 `rt.jar`.
 
 The exported function is the only class-to-transform dispatch. The build task
-does not use its expected 44-entry postcondition as a selection list and does
+does not use its expected transformation inventory as a selection list and does
 not call individual overlay helpers. This keeps runtime metadata and
 compiler-visible metadata synchronized when a parsed overlay is added,
 removed, or reordered.
@@ -84,8 +91,7 @@ The transform has this contract:
 - `typeStr` is a JVM reference descriptor such as
   `Ljava/time/Duration;`, not a binary name or path.
 - for stock descriptors, `data` is the untouched class entry from the configured
-  Java 8 `rt.jar`; the sole ClassOption projection receives the untouched,
-  genuinely compiled shim bytes.
+  Java 8 `rt.jar`. Compiled projections use the class library build output.
 - an ineligible descriptor returns the original bytes unchanged;
 - an eligible descriptor returns the fully transformed class bytes;
 - malformed or unexpected Java 8 class structure is a hard error, not a
@@ -100,11 +106,11 @@ or fail if applied to their own output.
 The generator visits every regular `.class` entry extracted from the pinned
 `rt.jar`, but eligibility remains inside the shared dispatch. For each entry
 `p.class`, it derives `L${p};` after normalizing platform separators to `/`.
-After transformation, an independent expected-set assertion requires the exact
-44 packaged class paths listed by the pinned baseline contract: 43 changed
-stock paths and the separately compiled ClassOption enum.
+An independent expected-set assertion checks the transformed and compiled
+paths before adding unchanged member types. The selected C6 baseline had
+43 changed stock paths and the separately compiled ClassOption enum.
 
-The current pinned Java 8 baseline has these descriptor gates:
+The earlier C6 descriptor gates follow.
 
 | Entry gate | Descriptor gate |
 | --- | --- |
@@ -155,7 +161,7 @@ member must fail the task. Matching only a method name is not sufficient.
 The task performs these steps:
 
 1. Require the configured Java 8 `rt.jar`, compiled shared transformer and
-   genuinely compiled ClassOption shim.
+   compiled API inputs.
 2. Extract `rt.jar` into a fresh private work directory. No host `jmod`,
    `jrt:/` image, or `JAVA_HOME` classes are consulted.
 3. Enumerate every extracted `.class` entry.
@@ -163,9 +169,11 @@ The task performs these steps:
    `applyModernBootstrapOverlays` once with the untouched bytes.
 5. Compare input and output by byte content, not JavaScript object identity.
    Write only non-identical outputs to the staging directory.
-6. Apply the same dispatch to the exact compiled ClassOption input and add that
-   explicit API-type output. Its source and compiled bytes are hashed inputs.
-7. Package the sorted class paths directly, without recursively adding
+6. Apply the same dispatch to the explicitly selected compiled inputs.
+   Hash the bytes of every compiled input, including the thread builders.
+7. Check the transformed inventory. Copy each listed stock companion only
+   when its enclosing type is present and the entry has no transformed copy.
+8. Package the sorted class paths directly, without recursively adding
    staging directories or an automatic manifest.
 
 The changed paths are sorted before the JDK 17 `jar` tool packages them without
@@ -178,9 +186,7 @@ At least `java/lang/Runtime.class`, the selected transformed
 and `java/util/concurrent/TimeUnit.class` are required outputs because the broad
 and focused compiler smokes depend on their direct modern methods.
 `java/lang/invoke/MethodType.class` is also required to bind C6's parsed
-Constable/descriptor projection. More generally, a test records the complete
-46-class expected packaged-entry set for
-the pinned Java 8 baseline. D2 augments the existing Thread projection
+Constable/descriptor projection. The historical 46-class set extended that baseline. D2 augments the existing Thread projection
 and adds ExecutorService and Executors. Their real method bodies call
 the builder and per-task executor classes in the guest library. The
 stock setDaemon body remains available through a private synthetic method.
@@ -199,12 +205,12 @@ again.
 
 `ci/modern_bootstrap_overlay_smoke.sh` performs two independent forced clean
 generations and compares the final JAR SHA-256 values. It then checks the stored
-artifact hash, exact 46-entry count, canonical class-only names, and required
+artifact hash, exact 370-entry count, canonical class-only names, and required
 `Runtime`, `MethodHandle`, `MethodType`, `MethodHandles`,
 `MethodHandles$Lookup`, `Duration`, `Thread`, `ExecutorService`, `Executors`,
 `TimeUnit`, `AbstractStringBuilder`, `StringBuilder`, `StringBuffer`, `String`,
 `Pattern`, `Field` and `MethodHandles$Lookup$ClassOption` entries.
-The generator itself compares the complete sorted 46-class set before
+The generator itself compares the complete sorted transformation set before
 packaging, so an added, removed, or unexpectedly unchanged stock parsed overlay
 requires an intentional contract update. ClassOption is an explicit entry;
 independent metadata tests validate its nested-type/runtime projection.
@@ -292,7 +298,7 @@ contamination, and a missing consumer.
 
 `doppio.jar` follows the overlay because transformed signatures can reference
 modern shim, helper, or marker types supplied there. Java 8 `rt.jar` remains
-last and supplies every unchanged bootstrap class.
+last and supplies remaining stock bootstrap classes.
 
 ## Why Runtime Must Exclude The JAR
 
@@ -320,8 +326,8 @@ new compatibility mechanism:
 - custom reflection-table entries that do not alter class bytes are not
   materialized;
 - arbitrary new class-library classes are not copied from `doppio.jar` into the
-  overlay; the one explicit ClassOption API-type projection uses its exact
-  compiled and hash-bound build input;
+  overlay. Explicit API-type projections use their exact compiled and
+  hash-bound build inputs;
 - runtime behavior and native helpers continue to live in the existing runtime
   and modern class library.
 
