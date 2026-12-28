@@ -27,8 +27,8 @@ fi
 
 entries_output="$(jar tf "$artifact")"
 mapfile -t entries <<<"$entries_output"
-if [ "${#entries[@]}" -ne 145 ]; then
-  echo "Expected 145 compiler bootstrap classes, found ${#entries[@]}." >&2
+if [ "${#entries[@]}" -ne 151 ]; then
+  echo "Expected 151 compiler bootstrap classes, found ${#entries[@]}." >&2
   exit 1
 fi
 for entry in "${entries[@]}"; do
@@ -38,6 +38,8 @@ for entry in "${entries[@]}"; do
   fi
 done
 for required_entry in \
+    java/net/URLClassLoader.class \
+    java/security/SecureClassLoader.class \
     java/lang/reflect/Member.class \
     java/lang/reflect/Parameter.class \
     java/io/Console.class \
@@ -46,6 +48,10 @@ for required_entry in \
     java/io/ObjectInputStream.class \
     java/io/ObjectStreamConstants.class \
     java/io/ObjectStreamException.class \
+    java/io/ByteArrayOutputStream.class \
+    java/io/OutputStreamWriter.class \
+    java/io/PrintStream.class \
+    java/io/PrintWriter.class \
     java/lang/AbstractStringBuilder.class \
     'java/lang/Character$UnicodeBlock.class' \
     'java/lang/Character$UnicodeScript.class' \
@@ -97,10 +103,12 @@ for required_entry in \
     java/time/chrono/IsoChronology.class \
     java/time/chrono/JapaneseChronology.class \
     java/time/chrono/JapaneseEra.class \
+    sun/nio/cs/StreamEncoder.class \
     sun/util/calendar/LocalGregorianCalendar.class \
     java/time/chrono/MinguoChronology.class \
     java/time/chrono/ThaiBuddhistChronology.class \
     java/util/Collections.class \
+    java/util/Formatter.class \
     java/util/LinkedHashMap.class \
     java/util/LinkedHashSet.class \
     java/util/Locale.class \

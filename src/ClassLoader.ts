@@ -5391,6 +5391,154 @@ function addSoftwareCutout(data: Buffer): Buffer {
   return result;
 }
 
+/** Retain the SDK's encoders, buffers, formatting, auto-flush and error
+ * handling. Charset objects must reach the encoder directly, including
+ * application-supplied charsets which have no registered provider. */
+function addOutputOverlays(data: Buffer, typeStr: string): Buffer {
+  const names: {[index: number]: string} = {}, offsets: number[] = [];
+  const cp = constantPoolEnd(data, names, undefined, offsets), self = data.readUInt16BE(cp.offset + 2);
+  const constants: Buffer[] = [], methods: Buffer[] = [], fields: Buffer[] = [];
+  const add = (entry: Buffer) => cp.count + constants.push(entry) - 1;
+  const utf = (s: string) => add(utf8Constant(s));
+  const ref = (tag: number, ...args: number[]) => add(Buffer.concat([Buffer.from([tag]), ...args.map(u2)]));
+  const cls = (type: string) => type === typeStr ? self : ref(7, utf(type.slice(1, -1)));
+  const op = (code: number, index: number) => Buffer.concat([Buffer.from([code]), u2(index)]);
+  const member = (code: number, type: string, name: string, desc: string) =>
+    op(code, ref(code === 0xb4 || code === 0xb5 ? 9 : 10, cls(type), ref(12, utf(name), utf(desc))));
+  const init = (type: string, args: string) => member(0xb7, type, '<init>', '(' + args + ')V');
+  const create = (type: string) => Buffer.concat([op(0xbb, cls(type)), Buffer.from([0x59])]);
+  const codeName = utf('Code');
+  const out = 'Ljava/io/OutputStream;', cs = 'Ljava/nio/charset/Charset;', text = 'Ljava/lang/String;';
+  const file = 'Ljava/io/File;', fileOut = 'Ljava/io/FileOutputStream;', locale = 'Ljava/util/Locale;';
+  const ps = 'Ljava/io/PrintStream;', pw = 'Ljava/io/PrintWriter;', fmt = 'Ljava/util/Formatter;';
+  const osw = 'Ljava/io/OutputStreamWriter;', buffered = 'Ljava/io/BufferedWriter;', writer = 'Ljava/io/Writer;';
+  const ret = Buffer.from([0xb1]), aret = Buffer.from([0xb0]), receiver = Buffer.from([0x2a]);
+
+  function method(name: string, desc: string, stack: number, locals: number, body: Buffer[],
+      flags = 1, throwsIO = false, frame?: {pc: number; locals: Buffer[]}): void {
+    const code = Buffer.concat(body);
+    const nested = frame ? fullFrameStackMapTable(utf('StackMapTable'), [frame]) : Buffer.alloc(0);
+    const exceptions = throwsIO ? Buffer.concat([u2(utf('Exceptions')), u4(4), u2(1),
+      u2(cls('Ljava/io/IOException;'))]) : Buffer.alloc(0);
+    methods.push(Buffer.concat([u2(flags), u2(utf(name)), u2(utf(desc)), u2(throwsIO ? 2 : 1),
+      u2(codeName), u4(12 + code.length + nested.length), u2(stack), u2(locals), u4(code.length),
+      code, u2(0), u2(frame ? 1 : 0), nested, exceptions]));
+  }
+  function replaceConstructor(args: string, stack: number, locals: number, ...body: Buffer[]): void {
+    data = replaceMethodCode(data, cp.offset, '<init>', '(' + args + ')V', codeName,
+      stack, locals, Buffer.concat([...body, ret]));
+  }
+  const inheritedCharset = () => member(0xb8, osw, 'doppioOutputCharset', '(' + out + ')' + cs);
+
+  if (typeStr === 'Ljava/io/ByteArrayOutputStream;' || typeStr === ps) {
+    // Use virtual dispatch even for an empty array. writeBytes deliberately
+    // bypasses an override of the checked write(byte[]) convenience method.
+    const write = [Buffer.from([0x2a, 0x2b, 0x03, 0x2b, 0xbe]), member(0xb6, typeStr, 'write', '([BII)V'), ret];
+    method('writeBytes', '([B)V', 4, 2, write);
+    if (typeStr === ps) method('write', '([B)V', 4, 2, write, 1, true);
+    else method('toString', '(' + cs + ')' + text, 6, 2, [
+      create(text), receiver, member(0xb4, typeStr, 'buf', '[B'), Buffer.from([0x03, 0x2a]),
+      member(0xb4, typeStr, 'count', 'I'), Buffer.from([0x2b]), init(text, '[BII' + cs), aret
+    ], 0x21);
+  }
+
+  if (typeStr === 'Lsun/nio/cs/StreamEncoder;') {
+    // Keep the lock, channel path and all encoder state transitions. On the
+    // stream path, flush after draining and close even when either fails.
+    const charsetEncoder = 'Ljava/nio/charset/CharsetEncoder;';
+    method('doppioClose', '()V', 3, 1, [
+      receiver, receiver, member(0xb4, typeStr, 'out', out),
+      receiver, member(0xb4, typeStr, 'encoder', charsetEncoder),
+      member(0xb8, 'Lsun/nio/cs/DoppioEncoderClose;', 'close', '(' + typeStr + out + charsetEncoder + ')V'), ret
+    ], 0x1002, true);
+    const table = methodsInfo(data, cp.offset);
+    data = Buffer.from(data);
+    const redirect = (name: string, pc: number, owner: string, previous: string, replacement: Buffer): void => {
+      for (let at = table.countOffset + 2; at < table.endOffset; at = skipMember(data, at)) {
+        if (names[data.readUInt16BE(at + 2)] !== name) continue;
+        const attr = at + 8, instruction = attr + 14 + pc;
+        if (names[data.readUInt16BE(attr)] !== 'Code' || pc + 3 > data.readUInt32BE(attr + 10) ||
+            data[instruction] !== 0xb6) break;
+        const target = offsets[data.readUInt16BE(instruction + 1)];
+        if (!target || data[target] !== 10) break;
+        const declaring = offsets[data.readUInt16BE(target + 1)], pair = offsets[data.readUInt16BE(target + 3)];
+        if (names[data.readUInt16BE(declaring + 1)] !== owner.slice(1, -1) ||
+            names[data.readUInt16BE(pair + 1)] !== previous || names[data.readUInt16BE(pair + 3)] !== '()V') break;
+        replacement.copy(data, instruction);
+        return;
+      }
+      throw new Error('Unexpected SDK StreamEncoder.' + name + ' call');
+    };
+    redirect('close', 18, typeStr, 'implClose', member(0xb7, typeStr, 'doppioClose', '()V'));
+    redirect('implClose', 110, out, 'close', member(0xb6, out, 'flush', '()V'));
+  }
+  if (typeStr === osw) {
+    // OutputStreamWriter, PrintWriter and Formatter all inherit the encoding
+    // of a wrapped PrintStream when the caller omits an explicit encoding.
+    method('doppioOutputCharset', '(' + out + ')' + cs, 1, 1, [
+      receiver, op(0xc1, cls(ps)), op(0x99, 11), receiver, op(0xc0, cls(ps)),
+      member(0xb6, ps, 'charset', '()' + cs), aret, member(0xb8, cs, 'defaultCharset', '()' + cs), aret
+    ], 0x1008, false, {pc: 15, locals: [stackMapObject(cls(out))]});
+    replaceConstructor(out, 3, 2, Buffer.from([0x2a, 0x2b, 0x2b]), inheritedCharset(), init(osw, out + cs));
+  }
+  if (typeStr === ps) {
+    // Both the old charset-name constructors and the object overload reach
+    // the same initializer. Keep the selected charset available after close.
+    fields.push(Buffer.concat([u2(0x12), u2(utf('charset')), u2(utf(cs)), u2(0)]));
+    replaceConstructor('Z' + out, 4, 3, Buffer.from([0x2a, 0x1b, 0x2c, 0x2c]),
+      inheritedCharset(), init(ps, 'Z' + out + cs));
+    replaceConstructor('Z' + out + cs, 5, 4,
+      Buffer.from([0x2a, 0x2c]), init('Ljava/io/FilterOutputStream;', out),
+      Buffer.from([0x2a, 0x1b]), member(0xb5, ps, 'autoFlush', 'Z'),
+      Buffer.from([0x2a, 0x2d]), member(0xb5, ps, 'charset', cs),
+      receiver, create(osw), Buffer.from([0x2a, 0x2d]), init(osw, out + cs), member(0xb5, ps, 'charOut', osw),
+      receiver, create(buffered), receiver, member(0xb4, ps, 'charOut', osw),
+      init(buffered, writer), member(0xb5, ps, 'textOut', buffered));
+    method('<init>', '(' + out + 'Z' + cs + ')V', 4, 4,
+      [Buffer.from([0x2a, 0x1c, 0x2b, 0x2d]), init(ps, 'Z' + out + cs), ret]);
+    method('charset', '()' + cs, 1, 1, [receiver, member(0xb4, ps, 'charset', cs), aret]);
+  }
+  if (typeStr === pw || typeStr === fmt) {
+    const buffer = [create(buffered), create(osw), Buffer.from([0x2b, typeStr === pw ? 0x2d : 0x2c]),
+      init(osw, out + cs), init(buffered, writer)];
+    if (typeStr === pw) {
+      // Preserve checkError propagation through a wrapped PrintStream.
+      method('<init>', '(' + out + 'Z' + cs + ')V', 7, 4, [
+        receiver, ...buffer, Buffer.from([0x1c]), init(pw, writer + 'Z'),
+        Buffer.from([0x2b]), op(0xc1, cls(ps)), op(0x99, 11), Buffer.from([0x2a, 0x2b]),
+        op(0xc0, cls(ps)), member(0xb5, pw, 'psOut', ps), ret
+      ], 1, false, {pc: 36, locals: [stackMapObject(self), stackMapObject(cls(out)),
+        Buffer.from([1]), stackMapObject(cls(cs))]});
+    } else {
+      method('<init>', '(' + out + cs + locale + ')V', 8, 4,
+        [Buffer.from([0x2a, 0x2d]), ...buffer, init(fmt, locale + 'Ljava/lang/Appendable;'), ret]);
+    }
+  }
+
+  if (typeStr === ps || typeStr === pw || typeStr === fmt) {
+    // Check the charset before opening or truncating the destination.
+    const checked = [Buffer.from([0x2c]), op(0x13, ref(8, utf('charset'))),
+      member(0xb8, 'Ljava/util/Objects;', 'requireNonNull',
+        '(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;'), op(0xc0, cls(cs))];
+    for (const dest of [file, text]) {
+      const body = typeStr === ps ?
+        [Buffer.from([0x2a, 0x03]), ...checked, create(fileOut), Buffer.from([0x2b]),
+          init(fileOut, dest), init(ps, 'Z' + cs + out), ret] :
+        [receiver, ...checked, ...(typeStr === fmt ? [Buffer.from([0x2d])] : []),
+          ...(dest === text ? [create(file), Buffer.from([0x2b]), init(file, text)] : [Buffer.from([0x2b])]),
+          init(typeStr, cs + (typeStr === fmt ? locale : '') + file), ret];
+      method('<init>', '(' + dest + cs + (typeStr === fmt ? locale : '') + ')V', 6,
+        typeStr === fmt ? 4 : 3, body, 1, true);
+    }
+  }
+  const table = methodsInfo(data, cp.offset);
+  const fieldsAt = cp.offset + 8 + data.readUInt16BE(cp.offset + 6) * 2;
+  return Buffer.concat([data.slice(0, 8), u2(cp.count + constants.length), data.slice(10, cp.offset),
+    ...constants, data.slice(cp.offset, fieldsAt), u2(data.readUInt16BE(fieldsAt) + fields.length),
+    data.slice(fieldsAt + 2, table.countOffset), ...fields, u2(table.count + methods.length),
+    data.slice(table.countOffset + 2, table.endOffset), ...methods, data.slice(table.endOffset)]);
+}
+
 /** Console's stream encoding and formatter belong to the instance. Keep the
  * retained reader, line discipline, locks and password echo restoration. */
 /**
@@ -5756,6 +5904,11 @@ export function applyModernBootstrapOverlays(typeStr: string, data: Buffer, unic
   if (typeStr === 'Ljava/io/ObjectInputStream;' || typeStr === 'Ljava/io/ObjectStreamConstants;' ||
       typeStr === 'Ljava/io/InvalidClassException;' || typeStr === 'Ljava/io/InvalidObjectException;' ||
       typeStr === 'Ljava/io/ObjectStreamException;') data = addStreamFilters(data, typeStr);
+  if (typeStr === 'Ljava/io/ByteArrayOutputStream;' || typeStr === 'Ljava/io/PrintStream;' ||
+      typeStr === 'Ljava/io/OutputStreamWriter;' || typeStr === 'Ljava/io/PrintWriter;' ||
+      typeStr === 'Ljava/util/Formatter;' || typeStr === 'Lsun/nio/cs/StreamEncoder;') {
+    data = addOutputOverlays(data, typeStr);
+  }
   if (typeStr === 'Ljava/io/Console;') data = addConsoleOverlays(data);
   data = addLibraryDelegates(data, typeStr);
   // Keep this last so pre-existing String overlay CP operands do not change.

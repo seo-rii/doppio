@@ -8,6 +8,7 @@ const path = require('node:path');
 const special = new Set(['java/lang/System$Logger.java', 'java/lang/System$DoppioLogger.java',
   'java/lang/System$LoggerFinder.java', 'java/lang/DoppioSystem.java', 'sun/invoke/util/VerifyAccess.java']);
 const supportEntries = [
+  'sun/nio/cs/StreamEncoder.class',
   'javax/naming/NamingException.class', 'javax/naming/Name.class',
   // Desktop signatures and supertypes are supplied by the unchanged SDK.
   'sun/java2d/pipe/Region.class', 'sun/java2d/pipe/SpanIterator.class',

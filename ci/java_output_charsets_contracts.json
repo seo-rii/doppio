@@ -1,0 +1,58 @@
+{
+  "OutputCharsets": {
+    "source": "78a97cc2c86f6ccdc429aa46581f0287f5d31fab2db543de90aa11e01e02aa99",
+    "trees": {
+      "21": "0928d3f574ac83b0560055c1edb212283355dff80e871a48ba5a3ce7a120d244",
+      "25": "5f59004e07518facd05adc9f81364b0af3b7fd689c9e6310732f264669c03b43"
+    },
+    "output": {
+      "21": [
+        "signatures|synchronized|virtual|exceptions",
+        "bytes|virtual|empty|reset|malformed|bounded",
+        "raw|dispatch|autoflush|closed",
+        "stream|alias|split-surrogate|encoded-and-raw|no-autoflush",
+        "writer|buffered|printf-flush|unmappable|malformed|closed",
+        "formatter|buffered|locale|flush|utf16le",
+        "custom|unregistered|identity|encode|decode|null-locale",
+        "wrap|legacy-name|stream|writer|formatter|override|default",
+        "errors|null-charset|invalid-name|null-stream",
+        "errors|wrapped-checkError|formatter-ioException",
+        "close|drain|flush|suppressed"
+      ],
+      "25": [
+        "signatures|synchronized|virtual|exceptions",
+        "bytes|virtual|empty|reset|malformed|bounded",
+        "raw|dispatch|autoflush|closed",
+        "stream|alias|split-surrogate|encoded-and-raw|no-autoflush",
+        "writer|buffered|printf-flush|unmappable|malformed|closed",
+        "formatter|buffered|locale|flush|utf16le",
+        "custom|unregistered|identity|encode|decode|null-locale",
+        "wrap|legacy-name|stream|writer|formatter|override|default",
+        "errors|null-charset|invalid-name|null-stream",
+        "errors|wrapped-checkError|formatter-ioException",
+        "close|drain|flush|suppressed"
+      ]
+    }
+  },
+  "OutputFiles": {
+    "source": "a4d8c3c040b7993206ff92947c17cdac61ebeef985806ecccdbe60308f7d9a96",
+    "trees": {
+      "21": "ebf71e3687d2f5b0c43a97b35d0646c03eb8c9ecf09ff555435b7f98f1427ca0",
+      "25": "31ce73f2ddfe815709e06584aebb41a5e814420b92292c7ce47be56bfa3fa8ff"
+    },
+    "output": {
+      "21": [
+        "file|bom|raw|truncate|close|locale",
+        "path|bom|raw|truncate|close|locale",
+        "files|null-charset|no-truncation",
+        "files|missing-parent|FileNotFoundException"
+      ],
+      "25": [
+        "file|bom|raw|truncate|close|locale",
+        "path|bom|raw|truncate|close|locale",
+        "files|null-charset|no-truncation",
+        "files|missing-parent|FileNotFoundException"
+      ]
+    }
+  }
+}

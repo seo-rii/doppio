@@ -60,19 +60,33 @@ before(async () => {
   ({decodeCoreCode} = await import('./java_core_bytecode.mjs'));
   const {applyModernBootstrapOverlays} = require(path.join(runtime, 'src/ClassLoader'));
   const entries = execFileSync('unzip', ['-Z1', artifact], {encoding: 'utf8', timeout: 10000}).trim().split('\n');
-  assert.equal(entries.length, 145, 'Exact complete compiler-facing class-only inventory');
+  assert.equal(entries.length, 151, 'Exact complete compiler-facing class-only inventory');
   assert.ok(entries.every(entry => /^[A-Za-z0-9_$/]+\.class$/.test(entry)));
-  assert.equal(new Set(entries).size, 145, 'No duplicate compiler-facing entries');
+  assert.equal(new Set(entries).size, 151, 'No duplicate compiler-facing entries');
   for (const item of ['java/awt/Component$1', 'java/awt/Component', 'javax/swing/Action',
     'javax/swing/JComponent', 'javax/swing/plaf/TextUI', 'javax/swing/plaf/basic/BasicTextUI',
     'javax/swing/plaf/multi/MultiTextUI', 'javax/swing/text/JTextComponent',
     'java/lang/Runtime$Version', 'java/lang/Thread$Builder', 'java/text/NumberFormat$Style',
     'java/lang/System$Logger', 'java/lang/System$Logger$Level', 'java/lang/System$LoggerFinder',
-    'java/lang/reflect/Member', 'java/lang/reflect/Parameter', 'java/io/Console', 'java/io/InvalidClassException', 'java/io/InvalidObjectException', 'java/io/ObjectInputStream', 'java/io/ObjectStreamConstants', 'java/io/ObjectStreamException', 'java/lang/Boolean', 'java/lang/Enum', 'java/lang/Enum$EnumDesc', 'java/lang/Byte', 'java/lang/Short', 'java/lang/Character$UnicodeBlock', 'java/lang/Character$UnicodeScript',
+    'java/lang/reflect/Member', 'java/lang/reflect/Parameter', 'java/io/Console',
+    'java/io/InvalidClassException', 'java/io/InvalidObjectException', 'java/io/ObjectInputStream',
+    'java/io/ObjectStreamConstants', 'java/io/ObjectStreamException', 'java/lang/Boolean',
+    'java/lang/Enum', 'java/lang/Enum$EnumDesc', 'java/lang/Byte',
+    'java/lang/Short', 'java/lang/Character$UnicodeBlock', 'java/lang/Character$UnicodeScript',
+    'java/io/ByteArrayOutputStream', 'java/io/OutputStreamWriter', 'java/io/PrintStream',
+    'java/io/PrintWriter', 'java/util/Formatter', 'sun/nio/cs/StreamEncoder',
+    'java/net/URLClassLoader', 'java/security/SecureClassLoader', 'java/util/Random',
+    'java/util/SplittableRandom', 'java/util/concurrent/ThreadLocalRandom',
     'java/util/Collections', 'java/util/ServiceLoader', 'java/util/ServiceLoader$Provider', 'java/util/regex/Matcher', 'java/util/Locale', 'java/util/Locale$IsoCountryCode', 'sun/util/locale/BaseLocale',
     'java/util/LinkedList', 'java/util/LinkedHashMap', 'java/util/LinkedHashSet',
     'java/lang/Thread', 'java/util/concurrent/ExecutorService', 'java/util/concurrent/Executors'])
     assert.ok(entries.includes(item + '.class'), item);
+  for (const output of ['java/io/ByteArrayOutputStream', 'java/io/OutputStreamWriter',
+    'java/io/PrintStream', 'java/io/PrintWriter', 'java/util/Formatter', 'sun/nio/cs/StreamEncoder']) {
+    const original = execFileSync('unzip', ['-p', rtJar, output + '.class']);
+    const packaged = execFileSync('unzip', ['-p', artifact, output + '.class']);
+    assert.deepEqual(applyModernBootstrapOverlays('L' + output + ';', original), packaged, output);
+  }
   for (const [owner, name, expected] of [
     ['java/lang/Runtime', 'Version', 0x0019],
     ['java/lang/Thread', 'Builder', 0x0609],

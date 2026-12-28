@@ -89,7 +89,10 @@ const additions = [
   'java/util/concurrent/atomic/AtomicReference',
   'java/util/concurrent/atomic/AtomicReferenceArray'
 ];
+const outputClasses = ['java/io/ByteArrayOutputStream', 'java/io/OutputStreamWriter',
+  'java/io/PrintStream', 'java/io/PrintWriter', 'java/util/Formatter', 'sun/nio/cs/StreamEncoder'];
 const exactClasses = [
+  ...outputClasses,
   ...additions, ...primitiveOwners, 'java/io/Console', 'java/lang/Enum', 'java/lang/Boolean',
   'java/lang/Thread', 'java/lang/ref/Reference', 'java/lang/Class', 'java/lang/reflect/Executable',
   'java/lang/reflect/Constructor', 'java/lang/reflect/AccessibleObject', 'java/lang/reflect/Field',
@@ -105,7 +108,10 @@ const exactClasses = [
   'java/lang/invoke/MethodHandles$Lookup',
   'java/nio/MappedByteBuffer'
 ];
+const frameKey = (owner, member) => owner + '.' + member.name + (member.name === '<init>' ? member.descriptor : '');
 const expectedFrames = new Map([
+  ['java/io/OutputStreamWriter.doppioOutputCharset', [15]],
+  ['java/io/PrintWriter.<init>(Ljava/io/OutputStream;ZLjava/nio/charset/Charset;)V', [36]],
   ['java/lang/Thread.setDaemon', [19]],
   ['java/lang/ref/Reference.refersTo', [10]],
   ['java/lang/reflect/Executable.getAnnotatedReceiverType', [12]],
@@ -169,6 +175,7 @@ before(async () => {
       name.startsWith('java/lang/reflect/Annotated') && !name.includes('AnnotatedElement') ||
       name.startsWith('sun/reflect/annotation/AnnotatedTypeFactory$Annotated'))).sort();
   const generated = [];
+  const retargeted = [];
   const all = [];
   let unchanged = 0;
   for (const name of selected) {
@@ -357,10 +364,30 @@ before(async () => {
         unchanged++;
         continue;
       }
+      if (className === 'sun/nio/cs/StreamEncoder' && ['close', 'implClose'].includes(member.name)) {
+        // These SDK bodies retain the original branches, exception handlers
+        // and compressed stack maps. Only one invocation changes in each.
+        const outer = member.name === 'close', pc = outer ? 18 : 110;
+        const oldCode = original.subarray(old.code.instructionsOffset, old.code.instructionsOffset + old.code.codeLength);
+        assert.equal(oldCode[pc], 0xb6);
+        const expected = Buffer.from(original.subarray(old.start, old.end));
+        bytes.copy(expected, old.code.instructionsOffset - old.start + pc, pc, pc + 3);
+        assert.deepEqual(overlaid.subarray(member.start, member.end), expected);
+        const target = bytes => {
+          const ref = cls.constantPool.get(bytes.readUInt16BE(pc + 1));
+          return [ref.classInfo.name, ref.nameAndTypeInfo.name, ref.nameAndTypeInfo.descriptor];
+        };
+        const owner = outer ? 'Lsun/nio/cs/StreamEncoder;' : 'Ljava/io/OutputStream;';
+        assert.deepEqual(target(oldCode), [owner, outer ? 'implClose' : 'close', '()V']);
+        assert.equal(bytes[pc], outer ? 0xb7 : 0xb6);
+        assert.deepEqual(target(bytes), [owner, outer ? 'doppioClose' : 'flush', '()V']);
+        retargeted.push(member.name);
+        continue;
+      }
       generated.push(entry);
     }
   }
-  inventory = {selected, generated, all, unchanged};
+  inventory = {selected, generated, all, unchanged, retargeted};
 });
 
 const lifecycleMethods = [
@@ -409,6 +436,41 @@ test('all ten value descriptions call the correct Optional or descriptor factory
     assert.equal(target.classInfo.name, direct ? 'Ljava/util/Optional;' : 'Ljava/lang/DoppioValueConstants;');
     assert.equal(target.nameAndTypeInfo.name, direct ? 'of' : 'describe');
     assert.equal(target.nameAndTypeInfo.descriptor, '(L' + (direct ? 'java/lang/Object' : className) + ';)Ljava/util/Optional;');
+  }
+});
+
+test('output constructors, virtual bulk writes and one synchronized decoder use exact signatures', () => {
+  const cs = 'Ljava/nio/charset/Charset;', out = 'Ljava/io/OutputStream;', text = 'Ljava/lang/String;';
+  const locale = 'Ljava/util/Locale;', stream = '(' + out + 'Z' + cs + ')V';
+  const files = suffix => ['Ljava/io/File;', text].map(dest => ['<init>', '(' + dest + cs + suffix + ')V', 1]);
+  const bulk = ['writeBytes', '([B)V', 1];
+  const expected = {
+    'java/io/ByteArrayOutputStream': [bulk, ['toString', '(' + cs + ')' + text, 0x21]],
+    'java/io/OutputStreamWriter': [
+      ['<init>', '(' + out + ')V', 1], ['doppioOutputCharset', '(' + out + ')' + cs, 0x1008]
+    ],
+    'java/io/PrintStream': [
+      ['<init>', '(Z' + out + ')V', 2], ['<init>', '(Z' + out + cs + ')V', 2],
+      bulk, ['write', '([B)V', 1], ['<init>', stream, 1], ['charset', '()' + cs, 1], ...files('')
+    ],
+    'java/io/PrintWriter': [['<init>', stream, 1], ...files('')],
+    'java/util/Formatter': [['<init>', '(' + out + cs + locale + ')V', 1], ...files(locale)],
+    'sun/nio/cs/StreamEncoder': [['doppioClose', '()V', 0x1002]]
+  };
+  assert.deepEqual(Object.keys(expected), outputClasses);
+  assert.deepEqual(inventory.retargeted, ['close', 'implClose']);
+  for (const className of outputClasses) {
+    const entries = inventory.generated.filter(e => e.className === className);
+    assert.deepEqual(entries.map(({member}) => [member.name, member.descriptor, member.flags]), expected[className]);
+    for (const {member, input} of entries) {
+      if (member.name !== 'write' && member.name !== 'writeBytes') continue;
+      const instructions = decodeMethodCode(input).instructions;
+      assert.deepEqual(instructions.map(instr => instr.opcode), [0x2a, 0x2b, 0x03, 0x2b, 0xbe, 0xb6, 0xb1]);
+      const target = input.constantPool.get(instructions.at(-2).cpIndex);
+      assert.equal(target.classInfo.name, 'L' + className + ';');
+      assert.equal(target.nameAndTypeInfo.name, 'write');
+      assert.equal(target.nameAndTypeInfo.descriptor, '([BII)V');
+    }
   }
 });
 
@@ -526,9 +588,9 @@ test('Class loader constructors, metadata and resource methods have exact declar
 });
 
 test('E1 and ServiceLoader add 19 delegates while preserving the 152 D4 and earlier overlay bodies', () => {
-  assert.equal(inventory.selected.length, 76);
-  assert.equal(inventory.generated.length, 589);
-  assert.equal(inventory.unchanged, 2683);
+  assert.equal(inventory.selected.length, 82);
+  assert.equal(inventory.generated.length, 608);
+  assert.equal(inventory.unchanged, 2869);
   assert.equal(inventory.generated.filter(entry => isNominalConstantDelegate(entry.className, entry.member.name)).length, 3);
   assert.equal(nominalDescriptorAliases.length, 1, 'Only the held-type descriptor native redirects a stock MethodType method');
   assert.equal(inventory.generated.filter(entry => isHiddenClassDelegate(entry.className, entry.member.name)).length, 15);
@@ -546,7 +608,8 @@ test('E1 and ServiceLoader add 19 delegates while preserving the 152 D4 and earl
     !isLoaderApi(owner, name, descriptor) &&
     name !== 'accessFlags' && !unitMethod(owner,name,descriptor) &&
     !(owner === 'java/time/Duration' && name === 'truncatedTo' && descriptor === '(Ljava/time/temporal/TemporalUnit;)Ljava/time/Duration;') &&
-    owner !== 'java/io/Console' && !valueDescriptor(owner,name) && !regexMethod(owner,name) && !numericMethod(owner,name,descriptor) && !coreLibraryMethod(owner,name,descriptor));
+    !outputClasses.includes(owner) && owner !== 'java/io/Console' && !valueDescriptor(owner,name) &&
+    !regexMethod(owner,name) && !numericMethod(owner,name,descriptor) && !coreLibraryMethod(owner,name,descriptor));
   assert.equal(beforeCore.length, 483);
   const earlier = beforeCore.filter(([owner,name]) => !additions.includes(owner) &&
     !(owner === 'java/nio/MappedByteBuffer' && name !== 'force'));
@@ -909,14 +972,14 @@ test('the package-private stock filterArgument helper and all its metadata remai
     entry.member.name === 'filterArgument'), 'stock helper is not redirected or regenerated');
 });
 
-test('fourteen branchful overlays declare all 50 full frames at exact instruction boundaries', () => {
+test('sixteen branchful overlays declare all 52 full frames at exact instruction boundaries', () => {
   const found = new Map();
   let frameCount = 0;
   for (const entry of inventory.generated) {
     const decoded = decodeMethodCode(entry.input);
     const branchful = decoded.instructions.some(instruction => instruction.branchTargets.length > 0);
     if (!branchful) continue;
-    const id = entry.className + '.' + entry.member.name;
+    const id = frameKey(entry.className, entry.member);
     const pcs = decoded.stackMapFrames.map(frame => frame.pc);
     found.set(id, pcs);
     frameCount += pcs.length;
@@ -926,13 +989,13 @@ test('fourteen branchful overlays declare all 50 full frames at exact instructio
     }
   }
   assert.deepEqual(found, expectedFrames);
-  assert.equal(frameCount, 50);
+  assert.equal(frameCount, 52);
 });
 
 test('removing overlay frames is rejected for every branchful bootstrap method', () => {
   let rejected = 0;
   for (const {className, member, input} of inventory.generated) {
-    if (!expectedFrames.has(className + '.' + member.name)) continue;
+    if (!expectedFrames.has(frameKey(className, member))) continue;
     const original = input.declaredCode;
     const withoutFrames = {...input, declaredCode: new Code(original.getMaxStack(), original.getMaxLocals(),
       original.exceptionHandlers.slice(), [], Buffer.from(original.getCode()))};
@@ -941,7 +1004,7 @@ test('removing overlay frames is rejected for every branchful bootstrap method',
       className + '.' + member.name);
     rejected++;
   }
-  assert.equal(rejected, 14, 'bootstrap identity must not exempt missing frames');
+  assert.equal(rejected, 16, 'bootstrap identity must not exempt missing frames');
 });
 
 function verifyAll(entries) {
@@ -964,12 +1027,12 @@ test('every generated overlay body passes pure decoding and type checking withou
   const {failures, obligations} = verifyAll(inventory.generated);
   assert.deepEqual(failures, []);
   assert.ok(obligations > 0, 'symbolic obligations are retained, not bypassed or claimed discharged');
-  t.diagnostic('589 generated methods checked; ' + obligations + ' metadata obligations remain for linking');
+  t.diagnostic('608 generated methods checked; ' + obligations + ' metadata obligations remain for linking');
 });
 
 test('all original and generated Code methods in transformed bootstrap classes pass pure verification', t => {
-  assert.equal(inventory.all.length, 3272);
+  assert.equal(inventory.all.length, 3479);
   const {failures, obligations} = verifyAll(inventory.all);
   assert.deepEqual(failures, []);
-  t.diagnostic('3272 methods checked; ' + obligations + ' metadata obligations remain for linking');
+  t.diagnostic('3479 methods checked; ' + obligations + ' metadata obligations remain for linking');
 });
