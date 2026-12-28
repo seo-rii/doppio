@@ -231,6 +231,34 @@ jobs:
           node ci/component_policies.mjs
           test -s build/component-policies-*/results.json
 
+      - name: Check reflective nest entry points, thread identity and fences
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node ci/java_mirror_entries_test.mjs
+          test -s build/java-mirror-entries-results.json
+
+      - name: Check Swing view coordinates and tooltips
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node ci/swing_coordinates.mjs
+          test -s build/swing-coordinates-*/results.json
+
+      - name: Check console overloads and terminal behavior
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node ci/java_console_test.mjs
+          test -s build/java-console-results.json
+
+      - name: Check time unit conversions and timeout semantics
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node ci/java_time_unit_test.mjs
+          test -s build/java-time-unit-results.json
+
       # Reuse one runtime and retain independent failures without hiding them.
       - name: Check weak reference registration and mapping ownership
         if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
@@ -397,6 +425,10 @@ jobs:
             build/java-value-descriptors-results.json
             build/java-time-values-results.json
             build/component-policies-*/results.json
+            build/java-mirror-entries-results.json
+            build/swing-coordinates-*/results.json
+            build/java-console-results.json
+            build/java-time-unit-results.json
             build/java-reference-collection-results.json
             build/java-soft-reference-results.json
             build/java-library-extensions-results.json
