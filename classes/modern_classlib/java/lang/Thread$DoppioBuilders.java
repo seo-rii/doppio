@@ -14,6 +14,18 @@ public final class Thread$DoppioBuilders {
   public static ThreadFactory virtualFactory() { return ofVirtual().factory(); }
   public static Thread startVirtualThread(Runnable task) { return ofVirtual().start(task); }
 
+  public static void sleep(Duration duration) throws InterruptedException {
+    if (duration.isNegative()) return;
+    long seconds = TimeUnit.SECONDS.toMillis(duration.getSeconds());
+    long fraction = duration.getNano() / 1000000;
+    if (seconds >= Long.MAX_VALUE - fraction) Thread.sleep(Long.MAX_VALUE);
+    else Thread.sleep(seconds + fraction, duration.getNano() % 1000000);
+  }
+
+  static void inherit(Thread thread, boolean inherit) {
+    if (!inherit) thread.inheritableThreadLocals = null;
+  }
+
   public static boolean join(Thread thread, Duration duration) throws InterruptedException {
     Objects.requireNonNull(duration);
     Thread.State state = thread.getState();

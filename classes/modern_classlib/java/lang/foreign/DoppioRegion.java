@@ -1,6 +1,6 @@
 package java.lang.foreign;
 
-import java.nio.ByteOrder;
+import java.nio.*;
 
 /** An owning allocation or a live view of a primitive array. */
 final class DoppioRegion {
@@ -8,6 +8,14 @@ final class DoppioRegion {
   final Object array;
   final int width;
   final long address;
+  ByteBuffer buffer;
+
+  DoppioRegion(ByteBuffer bytes) {
+    array = null;
+    width = 1;
+    buffer = bytes;
+    address = DoppioSegmentBuffer.baseAddress(bytes);
+  }
 
   java.util.Map<Integer, DoppioSegment.Pointer> pointers;
   DoppioRegion(long rawAddress) {
@@ -44,12 +52,14 @@ final class DoppioRegion {
   }
 
   byte get(int index) {
+    if (buffer != null) return buffer.get(index);
     if (array == null) return read0(index);
     if (array instanceof byte[]) return ((byte[])array)[index];
     return (byte)(word(index / width) >>> shift(index));
   }
 
   void put(int index, byte value) {
+    if (buffer != null) { buffer.put(index,value); return; }
     if (array == null) {
       write0(index, value);
       return;

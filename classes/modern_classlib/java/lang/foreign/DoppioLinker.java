@@ -71,8 +71,21 @@ public final class DoppioLinker implements Linker, SymbolLookup {
   }
 
   private static String signature(FunctionDescriptor descriptor, Option[] options) {
-    for (Option option : options) Objects.requireNonNull(option);
-    if (options.length != 0 || descriptor.argumentLayouts().size() > 32)
+    int seen = 0;
+    for (Option option : options) {
+      DoppioOption setting = (DoppioOption)Objects.requireNonNull(option);
+      int bit = 1 << setting.kind;
+      if ((seen & bit) != 0) throw new IllegalArgumentException("Duplicate linker option");
+      seen |= bit;
+      if (setting.kind == 2) {
+        if (setting.value > descriptor.argumentLayouts().size()) throw new IllegalArgumentException("Invalid variadic index");
+        for (int i = setting.value; i < descriptor.argumentLayouts().size(); i++) {
+          if ("IJD".indexOf(kind(descriptor.argumentLayouts().get(i))) < 0)
+            throw new IllegalArgumentException("Variadic arguments must be promoted");
+        }
+      }
+    }
+    if ((seen & 3) == 3 || descriptor.argumentLayouts().size() > 32)
       throw new IllegalArgumentException("Unsupported WebAssembly call shape");
     StringBuilder result = new StringBuilder();
     result.append(descriptor.returnLayout().isPresent() ? kind(descriptor.returnLayout().get()) : 'V');
@@ -82,6 +95,7 @@ public final class DoppioLinker implements Linker, SymbolLookup {
 
   public MemorySegment upcallStub(MethodHandle target, FunctionDescriptor descriptor, Arena arena, Option... options) {
     String abi = signature(descriptor, options);
+    if (options.length != 0) throw new IllegalArgumentException("Downcall options cannot be used for callbacks");
     if (!target.type().equals(descriptor.toMethodType())) throw new IllegalArgumentException("Wrong callback type");
     DoppioSegment stub = (DoppioSegment)arena.allocate(0);
     stub.function = new Function(null, abi, target.asFixedArity());
@@ -96,11 +110,19 @@ public final class DoppioLinker implements Linker, SymbolLookup {
   public MethodHandle downcallHandle(FunctionDescriptor descriptor, Option... options) {
     String abi = signature(descriptor, options);
     try {
-      MethodHandle adapter = MethodHandles.publicLookup().findStatic(DoppioLinker.class, "invoke",
-          MethodType.methodType(Object.class, String.class, MemorySegment.class, Object[].class));
+      DoppioOption capture = null;
+      for (Option option : options) if (((DoppioOption)option).kind == 0) capture = (DoppioOption)option;
+      MethodHandle adapter = capture == null ?
+          MethodHandles.publicLookup().findStatic(DoppioLinker.class, "invoke",
+              MethodType.methodType(Object.class, String.class, MemorySegment.class, Object[].class)) :
+          MethodHandles.publicLookup().findStatic(DoppioLinker.class, "invokeCaptured",
+              MethodType.methodType(Object.class, boolean.class, String.class, MemorySegment.class,
+                  MemorySegment.class, Object[].class));
+      if (capture != null) adapter = MethodHandles.insertArguments(adapter,0,capture.value != 0);
       MethodType type = descriptor.toMethodType();
       return adapter.bindTo(abi).asCollector(Object[].class, type.parameterCount())
-          .asType(type.insertParameterTypes(0, MemorySegment.class));
+          .asType(capture == null ? type.insertParameterTypes(0, MemorySegment.class) :
+              type.insertParameterTypes(0,MemorySegment.class,MemorySegment.class));
     } catch (ReflectiveOperationException e) {
       throw new AssertionError(e);
     }
@@ -138,6 +160,15 @@ public final class DoppioLinker implements Linker, SymbolLookup {
       case 'D': return Double.longBitsToDouble(value);
       default: throw new IllegalArgumentException();
     }
+  }
+
+  public static Object invokeCaptured(boolean errno, String abi, MemorySegment address,
+                                      MemorySegment state, Object[] arguments) {
+    ((DoppioSegment)state).check(0,4,4,true);
+    Object result = invoke(abi,address,arguments);
+    // The WebAssembly scalar exports have no host C runtime or errno.
+    if (errno) state.set(ValueLayout.JAVA_INT,0,0);
+    return result;
   }
 
   public static Object invoke(String abi, MemorySegment address, Object[] arguments) {

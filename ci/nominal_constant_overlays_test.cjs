@@ -93,7 +93,12 @@ for (const type of ['MethodHandle', 'MethodType']) {
         continue;
       }
       const retained = method(unit, entry.name, entry.descriptor);
-      assert.deepEqual(bytes.subarray(retained.start, retained.end), original.subarray(entry.start, entry.end));
+      const expected = Buffer.from(original.subarray(entry.start, entry.end));
+      if (type === 'MethodHandle' && entry.name === 'asType' && entry.descriptor === '(Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/MethodHandle;')
+        expected.writeUInt16BE(17,0);
+      if (type === 'MethodType' && entry.name === 'lastParameterType' && entry.descriptor === '()Ljava/lang/Class;')
+        expected.writeUInt16BE(1,0);
+      assert.deepEqual(bytes.subarray(retained.start, retained.end), expected);
     }
     assert.deepEqual(interfaces(unit), [...interfaces(unit, stockLayout, original), constable]);
     assert.equal(interfaces(unit).filter(name => name === constable).length, 1);

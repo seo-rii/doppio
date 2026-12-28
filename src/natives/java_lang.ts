@@ -1919,6 +1919,8 @@ export default function (): any {
               sourceFile = srcAttr !== null ? srcAttr.filename : null;
               lineNumber = table !== null ? table.getLineNumber(sf.pc) : -1;
             }
+            (<any> frame)['java/lang/StackWalker$StackFrameImpl/dropMethodInfo'] =
+              (<any> javaThis)['java/lang/StackWalker/dropMethodInfo'];
             (<any> frame)['java/lang/StackWalker$StackFrameImpl/retainClassRef'] = retainClassRef ? 1 : 0;
             (<any> frame)['java/lang/StackWalker$StackFrameImpl/className'] = util.initString(bsCl, util.ext_classname(internalName));
             (<any> frame)['java/lang/StackWalker$StackFrameImpl/methodName'] = util.initString(bsCl, method.name != null ? method.name : 'unknown');

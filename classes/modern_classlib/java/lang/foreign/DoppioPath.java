@@ -21,6 +21,9 @@ final class DoppioPath implements MemoryLayout.PathElement {
     this.index = index;
     this.step = step;
   }
+  private static final DoppioPath POINTER = new DoppioPath(false,null,-2,0);
+  static DoppioPath dereference() { return POINTER; }
+
   static DoppioPath range(long start, long step) {
     if (start < 0 || step == 0) throw new IllegalArgumentException();
     return new DoppioPath(false, null, start, step);
@@ -49,6 +52,9 @@ final class DoppioPath implements MemoryLayout.PathElement {
 
   public static final class Location {
     final MemoryLayout root;
+    private Location indirect;
+    int dimensionCount() { return dimensions.size() + (indirect == null ? 0 : indirect.dimensionCount()); }
+    private MemoryLayout leaf() { return indirect == null ? layout : indirect.leaf(); }
     final List<Dimension> dimensions = new ArrayList<>();
     MemoryLayout layout;
     long offset;
@@ -62,15 +68,21 @@ final class DoppioPath implements MemoryLayout.PathElement {
     }
 
     public MemorySegment slice(MemorySegment segment, long base, long[] indices) {
+      if (indirect != null) {
+        int count = dimensions.size();
+        long displacement = byteOffset(0,java.util.Arrays.copyOf(indices,count));
+        MemorySegment nested = segment.asSlice(base,root).get((AddressLayout)layout,displacement);
+        return indirect.slice(nested,0,java.util.Arrays.copyOfRange(indices,count,indices.length));
+      }
       long relative = byteOffset(0, indices);
       // Check the full enclosing layout, even when the selected member fits.
       return segment.asSlice(base, root).asSlice(relative, layout);
     }
 
     java.lang.invoke.VarHandle variable(boolean array) {
-      if (!(layout instanceof ValueLayout)) throw new IllegalArgumentException("Path must select a value");
-      ValueLayout value = (ValueLayout)layout;
-      Class<?>[] types = new Class<?>[dimensions.size() + (array ? 3 : 2)];
+      if (!(leaf() instanceof ValueLayout)) throw new IllegalArgumentException("Path must select a value");
+      ValueLayout value = (ValueLayout)leaf();
+      Class<?>[] types = new Class<?>[dimensionCount() + (array ? 3 : 2)];
       types[0] = MemorySegment.class;
       java.util.Arrays.fill(types, 1, types.length, long.class);
       try {
@@ -87,9 +99,9 @@ final class DoppioPath implements MemoryLayout.PathElement {
       long base = (Long)args[1];
       int cursor = 2;
       if (array) base = root.scale(base, (Long)args[cursor++]);
-      long[] indices = new long[dimensions.size()];
+      long[] indices = new long[dimensionCount()];
       for (int i = 0; i < indices.length; i++) indices[i] = (Long)args[cursor++];
-      ValueLayout value = (ValueLayout)layout;
+      ValueLayout value = (ValueLayout)leaf();
       synchronized (segment.arena) {
         DoppioSegment target = (DoppioSegment)slice(segment, base, indices);
         if (family == 1) {
@@ -159,12 +171,23 @@ final class DoppioPath implements MemoryLayout.PathElement {
     }
   }
 
-  enum Operation { SELECT, FIXED, HANDLE }
+  enum Operation { SELECT, FIXED, HANDLE, VARIABLE }
 
   static Location resolve(MemoryLayout start, Operation operation, MemoryLayout.PathElement[] elements) {
     Location target = new Location(start);
-    for (MemoryLayout.PathElement element : elements)
-      ((DoppioPath)Objects.requireNonNull(element)).follow(target, operation);
+    Location current = target;
+    for (MemoryLayout.PathElement element : elements) {
+      if (element == POINTER) {
+        if (operation != Operation.VARIABLE || !(current.layout instanceof AddressLayout))
+          throw new IllegalArgumentException("Expected a dereferenceable address");
+        MemoryLayout pointee = ((AddressLayout)current.layout).targetLayout().orElseThrow(IllegalArgumentException::new);
+        current.indirect = new Location(pointee);
+        current = current.indirect;
+      } else {
+        ((DoppioPath)Objects.requireNonNull(element)).follow(current,
+            operation == Operation.VARIABLE ? Operation.HANDLE : operation);
+      }
+    }
     return target;
   }
 

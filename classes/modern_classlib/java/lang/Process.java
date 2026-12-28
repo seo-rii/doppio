@@ -1,6 +1,13 @@
 package java.lang;
 
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
+import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
 import java.io.InputStream;
+import java.nio.charset.Charset;
+import java.time.Duration;
+import java.util.Objects;
 import java.io.OutputStream;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -14,6 +21,59 @@ public abstract class Process {
   public abstract int waitFor() throws InterruptedException;
   public abstract int exitValue();
   public abstract void destroy();
+
+  private BufferedReader input, error;
+  private BufferedWriter output;
+  private Charset inputCharset, errorCharset, outputCharset;
+
+  private static Charset nativeCharset() {
+    String name = System.getProperty("native.encoding");
+    return name != null && Charset.isSupported(name) ? Charset.forName(name) : Charset.defaultCharset();
+  }
+
+  public final BufferedReader inputReader() { return inputReader(nativeCharset()); }
+  public final BufferedReader errorReader() { return errorReader(nativeCharset()); }
+  public final BufferedWriter outputWriter() { return outputWriter(nativeCharset()); }
+
+  public final BufferedReader inputReader(Charset charset) {
+    Objects.requireNonNull(charset);
+    synchronized (this) {
+      if (input == null) {
+        input = new BufferedReader(new InputStreamReader(getInputStream(),charset));
+        inputCharset = charset;
+      } else if (!inputCharset.equals(charset)) throw new IllegalStateException("Input charset already set");
+      return input;
+    }
+  }
+
+  public final BufferedReader errorReader(Charset charset) {
+    Objects.requireNonNull(charset);
+    synchronized (this) {
+      if (error == null) {
+        error = new BufferedReader(new InputStreamReader(getErrorStream(),charset));
+        errorCharset = charset;
+      } else if (!errorCharset.equals(charset)) throw new IllegalStateException("Error charset already set");
+      return error;
+    }
+  }
+
+  public final BufferedWriter outputWriter(Charset charset) {
+    Objects.requireNonNull(charset);
+    synchronized (this) {
+      if (output == null) {
+        output = new BufferedWriter(new OutputStreamWriter(getOutputStream(),charset));
+        outputCharset = charset;
+      } else if (!outputCharset.equals(charset)) throw new IllegalStateException("Output charset already set");
+      return output;
+    }
+  }
+
+  public boolean waitFor(Duration timeout) throws InterruptedException {
+    long nanos;
+    try { nanos = timeout.toNanos(); }
+    catch (ArithmeticException overflow) { nanos = timeout.isNegative() ? Long.MIN_VALUE : Long.MAX_VALUE; }
+    return waitFor(nanos, TimeUnit.NANOSECONDS);
+  }
 
   public boolean waitFor(long timeout, TimeUnit unit) throws InterruptedException {
     long start = System.nanoTime(), nanos = unit.toNanos(timeout);

@@ -292,8 +292,13 @@ before(async () => {
         const member = afterLayout.methods.entries.find(candidate => candidate.name === old.name &&
           candidate.descriptor === old.descriptor);
         assert.ok(member, 'retain every stock ' + className + ' method');
-        assert.deepEqual(overlaid.subarray(member.start, member.end), original.subarray(old.start, old.end),
-          'preserve the whole stock ' + className + ' method and all its metadata');
+        const expected = Buffer.from(original.subarray(old.start,old.end));
+        if (className === 'java/lang/invoke/MethodHandle' && old.name === 'asType' &&
+            old.descriptor === '(Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/MethodHandle;') expected.writeUInt16BE(17,0);
+        if (className === 'java/lang/invoke/MethodType' && old.name === 'lastParameterType' &&
+            old.descriptor === '()Ljava/lang/Class;') expected.writeUInt16BE(1,0);
+        assert.deepEqual(overlaid.subarray(member.start,member.end),expected,
+          'preserve stock bodies and metadata except the two specified access changes');
       }
     }
     for (const member of afterLayout.methods.entries) {
@@ -631,7 +636,7 @@ test('Class loader constructors, metadata and resource methods have exact declar
 
 test('E1 and ServiceLoader add 19 delegates while preserving the 152 D4 and earlier overlay bodies', () => {
   assert.equal(inventory.selected.length, 82);
-  assert.equal(inventory.generated.length, 613);
+  assert.equal(inventory.generated.length, 627);
   assert.equal(inventory.unchanged, 2869);
   assert.equal(inventory.generated.filter(entry => isNominalConstantDelegate(entry.className, entry.member.name)).length, 3);
   assert.equal(nominalDescriptorAliases.length, 1, 'Only the held-type descriptor native redirects a stock MethodType method');
@@ -646,7 +651,14 @@ test('E1 and ServiceLoader add 19 delegates while preserving the 152 D4 and earl
     'java/lang/Class', 'java/lang/reflect/Executable', 'java/lang/reflect/Field'
   ]);
   assert.ok(flags.every(([, , desc, access]) => desc === '()Ljava/util/Set;' && access === 1));
-  const beforeCore = identity.filter(([owner,name,descriptor]) =>
+  const platform = identity.filter(([owner,name,descriptor]) =>
+    (owner === 'java/lang/Thread' && (name === 'sleep' && descriptor === '(Ljava/time/Duration;)V' ||
+      name === '<init>' && descriptor === '(Ljava/lang/ThreadGroup;Ljava/lang/Runnable;Ljava/lang/String;JZ)V')) ||
+    (['java/lang/StringBuffer','java/lang/StringBuilder'].includes(owner) && name === 'compareTo') ||
+    (owner === 'java/lang/invoke/MethodHandles' && ['byteArrayViewVarHandle','byteBufferViewVarHandle',
+      'filterValue','filterCoordinates','insertCoordinates','dropCoordinates','permuteCoordinates','collectCoordinates'].includes(name)));
+  assert.equal(platform.length,14);
+  const beforeCore = identity.filter(row => !platform.includes(row)).filter(([owner,name,descriptor]) =>
     !mirrorApi(owner, name, descriptor) &&
     !isLoaderApi(owner, name, descriptor) &&
     name !== 'accessFlags' && !unitMethod(owner,name,descriptor) &&
@@ -1070,12 +1082,12 @@ test('every generated overlay body passes pure decoding and type checking withou
   const {failures, obligations} = verifyAll(inventory.generated);
   assert.deepEqual(failures, []);
   assert.ok(obligations > 0, 'symbolic obligations are retained, not bypassed or claimed discharged');
-  t.diagnostic('613 generated methods checked; ' + obligations + ' metadata obligations remain for linking');
+  t.diagnostic('627 generated methods checked; ' + obligations + ' metadata obligations remain for linking');
 });
 
 test('all original and generated Code methods in transformed bootstrap classes pass pure verification', t => {
-  assert.equal(inventory.all.length, 3484);
+  assert.equal(inventory.all.length, 3498);
   const {failures, obligations} = verifyAll(inventory.all);
   assert.deepEqual(failures, []);
-  t.diagnostic('3484 methods checked; ' + obligations + ' metadata obligations remain for linking');
+  t.diagnostic('3498 methods checked; ' + obligations + ' metadata obligations remain for linking');
 });

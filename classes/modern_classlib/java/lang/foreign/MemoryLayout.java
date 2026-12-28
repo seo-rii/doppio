@@ -33,14 +33,15 @@ public interface MemoryLayout {
   }
 
   default java.lang.invoke.VarHandle varHandle(PathElement... path) {
-    return DoppioPath.resolve(this, DoppioPath.Operation.HANDLE, path).variable(false);
+    return DoppioPath.resolve(this, DoppioPath.Operation.VARIABLE, path).variable(false);
   }
 
   default java.lang.invoke.VarHandle arrayElementVarHandle(PathElement... path) {
-    return DoppioPath.resolve(this, DoppioPath.Operation.HANDLE, path).variable(true);
+    return DoppioPath.resolve(this, DoppioPath.Operation.VARIABLE, path).variable(true);
   }
 
   interface PathElement {
+    static PathElement dereferenceElement() { return DoppioPath.dereference(); }
     static PathElement sequenceElement(long start, long step) { return DoppioPath.range(start, step); }
     static PathElement groupElement(String name) { return new DoppioPath(true, Objects.requireNonNull(name), 0); }
     static PathElement groupElement(long index) { return new DoppioPath(true, null, index); }

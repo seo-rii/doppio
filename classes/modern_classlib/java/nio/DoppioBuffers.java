@@ -13,11 +13,31 @@ final class DoppioBuffers {
 
     private static Buffer view(Buffer b, int start, int length) {
         check(start, length, b.limit());
-        return b.duplicate().limit(start + length).position(start);
+        return duplicate(b).limit(start + length).position(start);
+    }
+
+    // The retained SDK declares these operations on each typed buffer.
+    private static Buffer duplicate(Buffer b) {
+        if (b instanceof ByteBuffer) return ((ByteBuffer)b).duplicate();
+        if (b instanceof CharBuffer) return ((CharBuffer)b).duplicate();
+        if (b instanceof ShortBuffer) return ((ShortBuffer)b).duplicate();
+        if (b instanceof IntBuffer) return ((IntBuffer)b).duplicate();
+        if (b instanceof LongBuffer) return ((LongBuffer)b).duplicate();
+        if (b instanceof FloatBuffer) return ((FloatBuffer)b).duplicate();
+        if (b instanceof DoubleBuffer) return ((DoubleBuffer)b).duplicate();
+        throw new IllegalArgumentException("Unknown buffer type");
     }
 
     static Buffer slice(Buffer b, int start, int length) {
-        return view(b, start, length).slice();
+        b = view(b, start, length);
+        if (b instanceof ByteBuffer) return ((ByteBuffer)b).slice();
+        if (b instanceof CharBuffer) return ((CharBuffer)b).slice();
+        if (b instanceof ShortBuffer) return ((ShortBuffer)b).slice();
+        if (b instanceof IntBuffer) return ((IntBuffer)b).slice();
+        if (b instanceof LongBuffer) return ((LongBuffer)b).slice();
+        if (b instanceof FloatBuffer) return ((FloatBuffer)b).slice();
+        if (b instanceof DoubleBuffer) return ((DoubleBuffer)b).slice();
+        throw new IllegalArgumentException("Unknown buffer type");
     }
 
     static Buffer get(Buffer b, int start, Object a) {

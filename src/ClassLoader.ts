@@ -1,3 +1,4 @@
+import {patchPlatform} from './PlatformOverlays';
 import {moduleGraph} from './ModuleGraph';
 import {unicodeSubset} from './UnicodeProperties';
 import {ClassData, ReferenceClassData, ArrayClassData, PrimitiveClassData, ClassFileVersionError} from './ClassData';
@@ -6026,7 +6027,7 @@ export function applyModernBootstrapOverlays(typeStr: string, data: Buffer, unic
     data = addNestedTypeMetadata(data, 'java/text/NumberFormat', 'Style', 0x4019);
   }
   if (hasAccessFlags(typeStr)) data = addLibraryOverlays(data, typeStr, javaRelease);
-  return data;
+  return patchPlatform(typeStr, data, javaRelease, {u2, u4, utf8Constant, constantPoolEnd, skipMember});
 }
 
 export type ClassDerivationPath = Set<ReferenceClassData<JVMTypes.java_lang_Object>>;
@@ -6662,7 +6663,7 @@ export class BootstrapClassLoader extends ClassLoader {
       if (pItem) {
         const unicode21 = typeStr.startsWith('Ljava/lang/Character$Unicode') && thread &&
           thread.getJVM().getSystemProperty('doppio.unicode.release') === '21';
-        const java21 = (typeStr === 'Ljava/lang/Class;' || becameFinalAfter21(typeStr)) && thread &&
+        const java21 = thread &&
           thread.getJVM().getSystemProperty('doppio.java.release') === '21';
         clsData = applyModernBootstrapOverlays(typeStr, clsData, unicode21 ? 21 : 25, java21 ? 21 : 25);
         this.defineClass(thread, typeStr, clsData, null, cls => {

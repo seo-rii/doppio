@@ -4,6 +4,11 @@ import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 
 public interface MemorySegment {
+  static MemorySegment ofBuffer(java.nio.Buffer buffer) { return DoppioSegment.ofBuffer(buffer); }
+  java.nio.ByteBuffer asByteBuffer();
+  MemorySegment reinterpret(long newSize);
+  MemorySegment reinterpret(Arena arena, java.util.function.Consumer<MemorySegment> cleanup);
+  MemorySegment reinterpret(long newSize, Arena arena, java.util.function.Consumer<MemorySegment> cleanup);
   interface Scope { boolean isAlive(); }
   MemorySegment NULL = ofAddress(0);
   static MemorySegment ofAddress(long address) {

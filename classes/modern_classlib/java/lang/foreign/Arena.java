@@ -18,7 +18,12 @@ final class DoppioArena implements Arena, MemorySegment.Scope {
   private static final class Auto { static final Cleaner CLEANER = Cleaner.create(); }
   private static final class Allocations implements Runnable {
     final ArrayList<DoppioRegion> regions = new ArrayList<>();
+    final ArrayList<Runnable> cleanup = new ArrayList<>();
     public void run() {
+      for (int i = cleanup.size()-1; i >= 0; i--) {
+        try { cleanup.get(i).run(); } catch (Throwable ignored) { /* continue releasing allocations */ }
+      }
+      cleanup.clear();
       for (DoppioRegion region : regions) region.release();
       regions.clear();
     }
@@ -45,6 +50,10 @@ final class DoppioArena implements Arena, MemorySegment.Scope {
     DoppioRegion region = new DoppioRegion((int)bytes, (int)alignment);
     allocations.regions.add(region);
     return new DoppioSegment(this, region, 0, (int)bytes, false);
+  }
+  synchronized void onClose(Runnable action) {
+    check();
+    if (this != GLOBAL) allocations.cleanup.add(action);
   }
   private int activeCalls;
   synchronized void acquire() {

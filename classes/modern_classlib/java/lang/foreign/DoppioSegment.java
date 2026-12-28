@@ -1,6 +1,6 @@
 package java.lang.foreign;
 
-import java.nio.ByteOrder;
+import java.nio.*;
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import java.util.Optional;
@@ -20,6 +20,57 @@ final class DoppioSegment implements MemorySegment {
     this.length = length;
     this.readOnly = readOnly;
   }
+  static MemorySegment ofBuffer(Buffer source) {
+    java.util.Objects.requireNonNull(source);
+    if (source instanceof DoppioSegmentBuffer) return ((DoppioSegmentBuffer)source).remainingSegment();
+    Object array = DoppioSegmentBuffer.backing(source);
+    if (array != null) {
+      int width = source instanceof ByteBuffer ? 1 : source instanceof CharBuffer || source instanceof ShortBuffer ? 2 :
+          source instanceof FloatBuffer || source instanceof IntBuffer ? 4 : 8;
+      int start = Math.multiplyExact(DoppioSegmentBuffer.displacement(source)+source.position(),width);
+      return new DoppioSegment(DoppioArena.GLOBAL,new DoppioRegion(array,width),start,
+          Math.multiplyExact(source.remaining(),width),source.isReadOnly());
+    }
+    if (source instanceof ByteBuffer) {
+      ByteBuffer view = ((ByteBuffer)source).slice();
+      return new DoppioSegment(DoppioArena.GLOBAL,new DoppioRegion(view),0,view.remaining(),view.isReadOnly());
+    }
+    throw new IllegalArgumentException("Non-contiguous buffer");
+  }
+
+  public ByteBuffer asByteBuffer() {
+    arena.check();
+    ByteBuffer buffer;
+    if (region.array instanceof byte[]) buffer = ByteBuffer.wrap((byte[])region.array,start,length).slice();
+    else if (region.array != null) throw new UnsupportedOperationException("Not a byte array");
+    else if (region.buffer != null && arena == DoppioArena.GLOBAL) {
+      buffer = region.buffer.duplicate();
+      buffer.position(start);
+      buffer.limit(Math.addExact(start,length));
+      buffer = buffer.slice();
+    } else buffer = new DoppioSegmentBuffer(this);
+    return readOnly ? buffer.asReadOnlyBuffer() : buffer;
+  }
+
+  public MemorySegment reinterpret(long size) { return reinterpret(size,arena,null); }
+  public MemorySegment reinterpret(Arena scope, java.util.function.Consumer<MemorySegment> cleanup) {
+    return reinterpret(length,scope,cleanup);
+  }
+  public MemorySegment reinterpret(long size, Arena scope, java.util.function.Consumer<MemorySegment> cleanup) {
+    DoppioArena destination = (DoppioArena)java.util.Objects.requireNonNull(scope);
+    if (!isNative()) throw new UnsupportedOperationException("Heap segment");
+    if (size < 0 || size > Integer.MAX_VALUE-start) throw new IllegalArgumentException("Invalid size");
+    arena.check();
+    destination.check();
+    DoppioSegment copy = new DoppioSegment(destination,region,start,(int)size,readOnly);
+    copy.function = function;
+    if (cleanup != null) {
+      DoppioSegment actionView = new DoppioSegment(DoppioArena.GLOBAL,region,start,(int)size,false);
+      destination.onClose(() -> cleanup.accept(actionView));
+    }
+    return copy;
+  }
+
   static DoppioSegment ofArray(Object array, int width) {
     int length = Math.multiplyExact(java.lang.reflect.Array.getLength(array), width);
     return new DoppioSegment(DoppioArena.GLOBAL, new DoppioRegion(array, width), 0, length, false);

@@ -871,10 +871,7 @@ export class MethodReference implements IConstantPoolItem {
         return;
       }
       var method = cls.methodLookup(this.signature);
-      if (method === null || (cls.getInternalName() === 'Ljava/lang/StackTraceElement;' &&
-          (this.signature === 'toString()Ljava/lang/String;' ||
-           this.signature === 'equals(Ljava/lang/Object;)Z' ||
-           this.signature === 'hashCode()I')) ||
+      if (method === null ||
 	          (cls.getInternalName() === 'Ljava/nio/file/FileSystems;' &&
 	          (this.signature === 'newFileSystem(Ljava/nio/file/Path;Ljava/lang/ClassLoader;)Ljava/nio/file/FileSystem;' ||
 	           this.signature === 'newFileSystem(Ljava/nio/file/Path;Ljava/util/Map;Ljava/lang/ClassLoader;)Ljava/nio/file/FileSystem;')) ||
@@ -904,204 +901,7 @@ export class MethodReference implements IConstantPoolItem {
              this.signature === 'clear()' + syntheticCls.getInternalName() ||
              this.signature === 'flip()' + syntheticCls.getInternalName() ||
              this.signature === 'rewind()' + syntheticCls.getInternalName());
-        if (syntheticCls.getInternalName() === 'Ljava/lang/Thread;' && this.signature === 'sleep(Ljava/time/Duration;)V') {
-          syntheticMethod = {
-            cls: syntheticCls,
-            slot: -1,
-            accessFlags: syntheticAccessFlags,
-            name: this.nameAndTypeInfo.name,
-            rawDescriptor: this.nameAndTypeInfo.descriptor,
-            attrs: [],
-            signature: this.signature,
-            fullSignature: syntheticFullSignature,
-            parameterTypes: ['Ljava/time/Duration;'],
-            returnType: 'V',
-            getParamWordSize: function(): number {
-              return 1;
-            },
-            convertArgs: function(thread: JVMThread, params: any[]): any[] {
-              return [thread, params[0]];
-            },
-            getNativeFunction: function(): Function {
-              return function(thread: JVMThread, duration: JVMTypes.java_lang_Object): void {
-                if (duration === null) {
-                  thread.throwNewException('Ljava/lang/NullPointerException;', 'duration');
-                  return;
-                }
-                const seconds = <gLong> (<any> duration)['java/time/Duration/seconds'],
-                  nanos = <number> (<any> duration)['java/time/Duration/nanos'];
-                // Negative durations do nothing. Zero still checks interruption.
-                if (!seconds.isNegative()) thread.sleep(durationSleepMillis(seconds, nanos));
-              };
-            },
-            isSignaturePolymorphic: function(): boolean {
-              return false;
-            },
-            isHidden: function(): boolean {
-              return false;
-            },
-            isCallerSensitive: function(): boolean {
-              return false;
-            },
-            getFullSignature: function(): string {
-              return syntheticCls.getExternalName() + '.' + this.signature;
-            }
-          };
-          method = <Method> syntheticMethod;
-        } else if (syntheticCls.getInternalName() === 'Ljava/lang/StackTraceElement;' &&
-            (this.signature === '<init>(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)V' ||
-             this.signature === 'getClassLoaderName()Ljava/lang/String;' ||
-             this.signature === 'getModuleName()Ljava/lang/String;' ||
-             this.signature === 'getModuleVersion()Ljava/lang/String;' ||
-             this.signature === 'toString()Ljava/lang/String;' ||
-             this.signature === 'equals(Ljava/lang/Object;)Z' ||
-             this.signature === 'hashCode()I')) {
-          syntheticMethod = {
-            cls: syntheticCls,
-            slot: -1,
-            accessFlags: new util.Flags(util.FlagMasks.PUBLIC | util.FlagMasks.NATIVE),
-            name: this.nameAndTypeInfo.name,
-            rawDescriptor: this.nameAndTypeInfo.descriptor,
-            attrs: [],
-            signature: this.signature,
-            fullSignature: syntheticFullSignature,
-            parameterTypes: this.signature === '<init>(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)V' ?
-              ['Ljava/lang/String;', 'Ljava/lang/String;', 'Ljava/lang/String;', 'Ljava/lang/String;', 'Ljava/lang/String;', 'Ljava/lang/String;', 'I'] :
-              this.signature === 'equals(Ljava/lang/Object;)Z' ? ['Ljava/lang/Object;'] : [],
-            returnType: this.signature === '<init>(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)V' ? 'V' :
-              this.signature === 'equals(Ljava/lang/Object;)Z' ? 'Z' :
-              this.signature === 'hashCode()I' ? 'I' :
-              'Ljava/lang/String;',
-            getParamWordSize: function(): number {
-              return this.parameterTypes.length;
-            },
-            convertArgs: function(thread: JVMThread, params: any[]): any[] {
-              return [thread].concat(params);
-            },
-            getNativeFunction: function(): Function {
-              var stackTraceElementSignature = this.signature;
-              function stackTraceField(obj: JVMTypes.java_lang_Object, name: string): any {
-                var value = (<any> obj)[name];
-                return value === undefined ? null : value;
-              }
-              function stackTraceString(value: any): string {
-                return value === null ? null : value.toString();
-              }
-              function stackTraceEqualString(left: any, right: any): boolean {
-                if (left === null || right === null) {
-                  return left === right;
-                }
-                return left.toString() === right.toString();
-              }
-              function stackTraceStringHash(value: any): number {
-                if (value === null) {
-                  return 0;
-                }
-                var text = value.toString(),
-                  hash = 0;
-                for (var i = 0; i < text.length; i++) {
-                  hash = ((31 * hash) + text.charCodeAt(i)) | 0;
-                }
-                return hash;
-              }
-              function stackTraceHash(obj: JVMTypes.java_lang_Object): number {
-                var hash = stackTraceStringHash(stackTraceField(obj, 'java/lang/StackTraceElement/classLoaderName'));
-                hash = ((31 * hash) + stackTraceStringHash(stackTraceField(obj, 'java/lang/StackTraceElement/moduleName'))) | 0;
-                hash = ((31 * hash) + stackTraceStringHash(stackTraceField(obj, 'java/lang/StackTraceElement/moduleVersion'))) | 0;
-                hash = ((31 * hash) + stackTraceStringHash(stackTraceField(obj, 'java/lang/StackTraceElement/declaringClass'))) | 0;
-                hash = ((31 * hash) + stackTraceStringHash(stackTraceField(obj, 'java/lang/StackTraceElement/methodName'))) | 0;
-                hash = ((31 * hash) + stackTraceStringHash(stackTraceField(obj, 'java/lang/StackTraceElement/fileName'))) | 0;
-                hash = ((31 * hash) + ((<any> obj)['java/lang/StackTraceElement/lineNumber'] | 0)) | 0;
-                return hash;
-              }
-              function stackTraceEquals(left: JVMTypes.java_lang_Object, right: JVMTypes.java_lang_Object): boolean {
-                return stackTraceEqualString(stackTraceField(left, 'java/lang/StackTraceElement/classLoaderName'), stackTraceField(right, 'java/lang/StackTraceElement/classLoaderName')) &&
-                  stackTraceEqualString(stackTraceField(left, 'java/lang/StackTraceElement/moduleName'), stackTraceField(right, 'java/lang/StackTraceElement/moduleName')) &&
-                  stackTraceEqualString(stackTraceField(left, 'java/lang/StackTraceElement/moduleVersion'), stackTraceField(right, 'java/lang/StackTraceElement/moduleVersion')) &&
-                  stackTraceEqualString(stackTraceField(left, 'java/lang/StackTraceElement/declaringClass'), stackTraceField(right, 'java/lang/StackTraceElement/declaringClass')) &&
-                  stackTraceEqualString(stackTraceField(left, 'java/lang/StackTraceElement/methodName'), stackTraceField(right, 'java/lang/StackTraceElement/methodName')) &&
-                  stackTraceEqualString(stackTraceField(left, 'java/lang/StackTraceElement/fileName'), stackTraceField(right, 'java/lang/StackTraceElement/fileName')) &&
-                  (<any> left)['java/lang/StackTraceElement/lineNumber'] === (<any> right)['java/lang/StackTraceElement/lineNumber'];
-              }
-              function stackTraceToText(obj: JVMTypes.java_lang_Object): string {
-                var classLoaderName = stackTraceString(stackTraceField(obj, 'java/lang/StackTraceElement/classLoaderName')),
-                  moduleName = stackTraceString(stackTraceField(obj, 'java/lang/StackTraceElement/moduleName')),
-                  moduleVersion = stackTraceString(stackTraceField(obj, 'java/lang/StackTraceElement/moduleVersion')),
-                  declaringClass = stackTraceString(stackTraceField(obj, 'java/lang/StackTraceElement/declaringClass')),
-                  methodName = stackTraceString(stackTraceField(obj, 'java/lang/StackTraceElement/methodName')),
-                  fileName = stackTraceString(stackTraceField(obj, 'java/lang/StackTraceElement/fileName')),
-                  lineNumber = (<any> obj)['java/lang/StackTraceElement/lineNumber'],
-                  prefix = '';
-                if (classLoaderName !== null) {
-                  prefix += classLoaderName + '/';
-                }
-                if (moduleName !== null) {
-                  prefix += moduleName;
-                  if (moduleVersion !== null) {
-                    prefix += '@' + moduleVersion;
-                  }
-                  prefix += '/';
-                }
-                var source = 'Unknown Source';
-                if (lineNumber === -2) {
-                  source = 'Native Method';
-                } else if (fileName !== null) {
-                  source = lineNumber >= 0 ? fileName + ':' + lineNumber : fileName;
-                }
-                return prefix + declaringClass + '.' + methodName + '(' + source + ')';
-              }
-              return function(thread: JVMThread,
-                  javaThis: JVMTypes.java_lang_Object,
-                  classLoaderName?: JVMTypes.java_lang_String,
-                  moduleName?: JVMTypes.java_lang_String,
-                  moduleVersion?: JVMTypes.java_lang_String,
-                  declaringClass?: JVMTypes.java_lang_String,
-                  methodName?: JVMTypes.java_lang_String,
-                  fileName?: JVMTypes.java_lang_String,
-                  lineNumber?: number): any {
-                if (stackTraceElementSignature === '<init>(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)V') {
-                  (<any> javaThis)['java/lang/StackTraceElement/classLoaderName'] = classLoaderName;
-                  (<any> javaThis)['java/lang/StackTraceElement/moduleName'] = moduleName;
-                  (<any> javaThis)['java/lang/StackTraceElement/moduleVersion'] = moduleVersion;
-                  (<any> javaThis)['java/lang/StackTraceElement/declaringClass'] = declaringClass;
-                  (<any> javaThis)['java/lang/StackTraceElement/methodName'] = methodName;
-                  (<any> javaThis)['java/lang/StackTraceElement/fileName'] = fileName;
-                  (<any> javaThis)['java/lang/StackTraceElement/lineNumber'] = lineNumber;
-                  return;
-                }
-                if (stackTraceElementSignature === 'toString()Ljava/lang/String;') {
-                  return util.initString(thread.getBsCl(), stackTraceToText(javaThis));
-                }
-                if (stackTraceElementSignature === 'equals(Ljava/lang/Object;)Z') {
-                  var other = <JVMTypes.java_lang_Object> <any> classLoaderName;
-                  return other !== null && typeof (<any> other).getClass === 'function' &&
-                    (<any> other).getClass().isCastable(syntheticCls) && stackTraceEquals(javaThis, other) ? 1 : 0;
-                }
-                if (stackTraceElementSignature === 'hashCode()I') {
-                  return stackTraceHash(javaThis);
-                }
-                var fieldName = stackTraceElementSignature === 'getClassLoaderName()Ljava/lang/String;' ? 'java/lang/StackTraceElement/classLoaderName' :
-                  stackTraceElementSignature === 'getModuleName()Ljava/lang/String;' ? 'java/lang/StackTraceElement/moduleName' :
-                  'java/lang/StackTraceElement/moduleVersion',
-                  value = (<any> javaThis)[fieldName];
-                return value === undefined ? null : value;
-              };
-            },
-            isSignaturePolymorphic: function(): boolean {
-              return false;
-            },
-            isHidden: function(): boolean {
-              return false;
-            },
-            isCallerSensitive: function(): boolean {
-              return false;
-            },
-            getFullSignature: function(): string {
-              return syntheticCls.getExternalName() + '.' + this.signature;
-            }
-          };
-          method = <Method> syntheticMethod;
-	        } else if (syntheticCls.getInternalName() === 'Ljava/util/regex/Pattern;' &&
+        if (syntheticCls.getInternalName() === 'Ljava/util/regex/Pattern;' &&
 		            this.signature === 'asMatchPredicate()Ljava/util/function/Predicate;') {
 		          syntheticMethod = {
 		            cls: syntheticCls,
@@ -1488,97 +1288,7 @@ export class MethodReference implements IConstantPoolItem {
 		            }
 		          };
 		          method = <Method> syntheticMethod;
-		        } else if (syntheticCls.getInternalName() === 'Ljava/text/NumberFormat;' &&
-		            (this.signature === 'getCompactNumberInstance()Ljava/text/NumberFormat;' ||
-		             this.signature === 'getCompactNumberInstance(Ljava/util/Locale;Ljava/text/NumberFormat$Style;)Ljava/text/NumberFormat;')) {
-		          syntheticMethod = {
-		            cls: syntheticCls,
-		            slot: -1,
-		            accessFlags: syntheticAccessFlags,
-		            name: this.nameAndTypeInfo.name,
-		            rawDescriptor: this.nameAndTypeInfo.descriptor,
-		            attrs: [],
-		            signature: this.signature,
-		            fullSignature: syntheticFullSignature,
-		            parameterTypes: this.signature === 'getCompactNumberInstance()Ljava/text/NumberFormat;' ? [] :
-		              ['Ljava/util/Locale;', 'Ljava/text/NumberFormat$Style;'],
-		            returnType: 'Ljava/text/NumberFormat;',
-		            getParamWordSize: function(): number {
-		              return this.parameterTypes.length;
-		            },
-		            convertArgs: function(thread: JVMThread, params: any[]): any[] {
-		              return [thread].concat(params);
-		            },
-		            getNativeFunction: function(): Function {
-		              var numberFormatSignature = this.signature;
-		              return function(thread: JVMThread, locale?: JVMTypes.java_lang_Object, style?: JVMTypes.java_lang_Object): any {
-		                if (numberFormatSignature !== 'getCompactNumberInstance()Ljava/text/NumberFormat;' &&
-		                    (locale === null || style === null)) {
-		                  thread.throwNewException('Ljava/lang/NullPointerException;', '');
-		                  return null;
-		                }
-		                var styleName = numberFormatSignature === 'getCompactNumberInstance()Ljava/text/NumberFormat;' ?
-		                  'SHORT' : (<any> style)['java/lang/Enum/name'].toString(),
-		                  patternsData = styleName === 'LONG' ?
-		                    ['', '', '', '0 thousand', '00 thousand', '000 thousand', '0 million', '00 million', '000 million', '0 billion', '00 billion', '000 billion', '0 trillion', '00 trillion', '000 trillion'] :
-		                    ['', '', '', '0K', '00K', '000K', '0M', '00M', '000M', '0B', '00B', '000B', '0T', '00T', '000T'];
-		                thread.setStatus(ThreadStatus.ASYNC_WAITING);
-		                thread.getBsCl().initializeClass(thread, 'Ljava/text/DecimalFormatSymbols;', (symbolsCls: ReferenceClassData<JVMTypes.java_lang_Object>) => {
-		                  if (symbolsCls === null) {
-		                    return;
-		                  }
-		                  var symbolsCons = <any> symbolsCls.getConstructor(thread),
-		                    symbolsSignature = numberFormatSignature === 'getCompactNumberInstance()Ljava/text/NumberFormat;' ?
-		                      'java/text/DecimalFormatSymbols/getInstance()Ljava/text/DecimalFormatSymbols;' :
-		                      'java/text/DecimalFormatSymbols/getInstance(Ljava/util/Locale;)Ljava/text/DecimalFormatSymbols;',
-		                    symbolsArgs = numberFormatSignature === 'getCompactNumberInstance()Ljava/text/NumberFormat;' ? [] : [locale];
-		                  symbolsCons[symbolsSignature](thread, symbolsArgs, (symbolsErr?: JVMTypes.java_lang_Throwable, symbols?: JVMTypes.java_lang_Object) => {
-		                    if (symbolsErr) {
-		                      thread.throwException(symbolsErr);
-		                      return;
-		                    }
-		                    thread.getBsCl().initializeClass(thread, 'Ljava/text/CompactNumberFormat;', (compactCls: ReferenceClassData<JVMTypes.java_lang_Object>) => {
-		                      if (compactCls === null) {
-		                        return;
-		                      }
-		                      var compact = util.newObjectFromClass<JVMTypes.java_lang_Object>(thread, compactCls),
-		                        patternStrings: JVMTypes.java_lang_String[] = [],
-		                        i: number;
-		                      for (i = 0; i < patternsData.length; i++) {
-		                        patternStrings.push(util.initString(thread.getBsCl(), patternsData[i]));
-		                      }
-		                      (<any> compact)['<init>(Ljava/lang/String;Ljava/text/DecimalFormatSymbols;[Ljava/lang/String;)V'](thread, [
-		                        util.initString(thread.getBsCl(), '#,##0'),
-		                        symbols,
-		                        util.newArrayFromData<JVMTypes.java_lang_String>(thread, thread.getBsCl(), '[Ljava/lang/String;', patternStrings)
-		                      ], (compactErr?: JVMTypes.java_lang_Throwable) => {
-		                        if (compactErr) {
-		                          thread.throwException(compactErr);
-		                        } else {
-		                          thread.asyncReturn(compact);
-		                        }
-		                      });
-		                    });
-		                  });
-		                });
-		                return null;
-		              };
-		            },
-		            isSignaturePolymorphic: function(): boolean {
-		              return false;
-		            },
-		            isHidden: function(): boolean {
-		              return false;
-		            },
-		            isCallerSensitive: function(): boolean {
-		              return false;
-		            },
-		            getFullSignature: function(): string {
-		              return syntheticCls.getExternalName() + '.' + this.signature;
-		            }
-		          };
-		          method = <Method> syntheticMethod;
-		        } else if (syntheticCls.getInternalName() === 'Ljava/nio/file/FileSystems;' &&
+			        } else if (syntheticCls.getInternalName() === 'Ljava/nio/file/FileSystems;' &&
 		            (this.signature === 'newFileSystem(Ljava/nio/file/Path;)Ljava/nio/file/FileSystem;' ||
 		             this.signature === 'newFileSystem(Ljava/nio/file/Path;Ljava/util/Map;)Ljava/nio/file/FileSystem;' ||
 		             this.signature === 'newFileSystem(Ljava/nio/file/Path;Ljava/lang/ClassLoader;)Ljava/nio/file/FileSystem;' ||
@@ -2705,16 +2415,11 @@ export class MethodReference implements IConstantPoolItem {
          this.fullSignature === resolvedBulkBufferFullPrefix + 'clear()' + resolvedBulkBufferClassName ||
          this.fullSignature === resolvedBulkBufferFullPrefix + 'flip()' + resolvedBulkBufferClassName ||
          this.fullSignature === resolvedBulkBufferFullPrefix + 'rewind()' + resolvedBulkBufferClassName),
-      resolvedNumberFormatCompact = this.fullSignature === 'java/text/NumberFormat/getCompactNumberInstance()Ljava/text/NumberFormat;' ||
-        this.fullSignature === 'java/text/NumberFormat/getCompactNumberInstance(Ljava/util/Locale;Ljava/text/NumberFormat$Style;)Ljava/text/NumberFormat;',
       resolvedFileSystemsPathNewFileSystem = this.fullSignature === 'java/nio/file/FileSystems/newFileSystem(Ljava/nio/file/Path;)Ljava/nio/file/FileSystem;' ||
         this.fullSignature === 'java/nio/file/FileSystems/newFileSystem(Ljava/nio/file/Path;Ljava/util/Map;)Ljava/nio/file/FileSystem;' ||
         this.fullSignature === 'java/nio/file/FileSystems/newFileSystem(Ljava/nio/file/Path;Ljava/lang/ClassLoader;)Ljava/nio/file/FileSystem;' ||
         this.fullSignature === 'java/nio/file/FileSystems/newFileSystem(Ljava/nio/file/Path;Ljava/util/Map;Ljava/lang/ClassLoader;)Ljava/nio/file/FileSystem;';
-	    if ((this.fullSignature === 'java/lang/Thread/sleep(Ljava/time/Duration;)V' ||
-	        resolvedNumberFormatCompact ||
-	        resolvedFileSystemsPathNewFileSystem)
-	        && (resolvedFileSystemsPathNewFileSystem || typeof this.jsConstructor[this.fullSignature] !== 'function')) {
+	    if (resolvedFileSystemsPathNewFileSystem) {
 	      var syntheticMethod = this.method;
 	      this.jsConstructor[this.fullSignature] = this.jsConstructor[this.signature] = function(thread: JVMThread, args: any[]): void {
 	        (<any> thread).stack.push(new NativeStackFrame(syntheticMethod, args));
@@ -2742,26 +2447,6 @@ export class MethodReference implements IConstantPoolItem {
 	          (<any> thread).stack.push(new InternalStackFrame(cb));
 	        }
 	        (<any> thread).stack.push(new NativeStackFrame(syntheticMatcherMethod, [this].concat(args)));
-	        thread.setStatus(ThreadStatus.RUNNABLE);
-	      };
-	    } else if ((this.fullSignature === 'java/lang/StackTraceElement/<init>(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)V' ||
-	        this.fullSignature === 'java/lang/StackTraceElement/getClassLoaderName()Ljava/lang/String;' ||
-	        this.fullSignature === 'java/lang/StackTraceElement/getModuleName()Ljava/lang/String;' ||
-	        this.fullSignature === 'java/lang/StackTraceElement/getModuleVersion()Ljava/lang/String;' ||
-	        this.fullSignature === 'java/lang/StackTraceElement/toString()Ljava/lang/String;' ||
-	        this.fullSignature === 'java/lang/StackTraceElement/equals(Ljava/lang/Object;)Z' ||
-	        this.fullSignature === 'java/lang/StackTraceElement/hashCode()I')
-	        && (this.method.cls.getInternalName() === 'Ljava/lang/StackTraceElement;' &&
-	          (this.fullSignature === 'java/lang/StackTraceElement/toString()Ljava/lang/String;' ||
-	           this.fullSignature === 'java/lang/StackTraceElement/equals(Ljava/lang/Object;)Z' ||
-	           this.fullSignature === 'java/lang/StackTraceElement/hashCode()I') ||
-	          typeof this.jsConstructor.prototype[this.fullSignature] !== 'function')) {
-	      var syntheticStackTraceElementMethod = this.method;
-	      this.jsConstructor.prototype[this.fullSignature] = this.jsConstructor.prototype[this.signature] = function(thread: JVMThread, args: any[], cb?: (e?: JVMTypes.java_lang_Throwable, rv?: any) => void): void {
-	        if (typeof cb === 'function') {
-	          (<any> thread).stack.push(new InternalStackFrame(cb));
-	        }
-	        (<any> thread).stack.push(new NativeStackFrame(syntheticStackTraceElementMethod, [this].concat(args)));
 	        thread.setStatus(ThreadStatus.RUNNABLE);
 	      };
 	    } else if ((this.fullSignature === 'java/util/Scanner/<init>(Ljava/io/InputStream;Ljava/nio/charset/Charset;)V' ||

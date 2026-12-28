@@ -1,0 +1,261 @@
+{
+  "CoreDeclarations": {
+    "source": "ce88e4051441ff3c085e9f7e745d26141f182c25afbd4ae757b10ad556338d3b",
+    "trees": {
+      "21": "cc657de5bfb556746d801d06e21f519d2c9a93257616134f8277f1c1192cea6c",
+      "25": "ef5e5ac817499eb2454b02afa972ffc857c0e37f70625a60369cef4b8eb8bec0"
+    },
+    "output": {
+      "21": [
+        "-1|1",
+        "Index out of range: 42|Index out of range: -100000000000|bad",
+        "loader/module@1.2/p.C.f(C.java:42)|loader|module|1.2|false|-213434408",
+        "app//C.g(Native Method)",
+        "65|66|true",
+        "charset locked",
+        "0|WRITE",
+        "worker",
+        "true",
+        "[1, 2, 3]|9223372036854775807",
+        "void",
+        "[1152921504606846976, 327]|2305843009213693952",
+        "-214|65322",
+        "1.414213562373095048801688724209698",
+        "2|1|2|1|2|1|2|inexact",
+        "3|2|3|2|3|2|2|inexact",
+        "4E-26|3E-26|4E-26|3E-26|3E-26|3E-26|3E-26|inexact",
+        "1E+2|9E+1|1E+2|9E+1|1E+2|1E+2|1E+2|inexact",
+        "0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.0",
+        "2|1|2|1|1|1|1|inexact",
+        "3E-162|2E-162|3E-162|2E-162|2E-162|2E-162|2E-162|inexact",
+        "0.20",
+        "42"
+      ],
+      "25": [
+        "-1|1",
+        "Index out of range: 42|Index out of range: -100000000000|bad",
+        "loader/module@1.2/p.C.f(C.java:42)|loader|module|1.2|false|-213434408",
+        "app//C.g(Native Method)",
+        "65|66|true",
+        "charset locked",
+        "0|WRITE",
+        "worker",
+        "true",
+        "[1, 2, 3]|9223372036854775807",
+        "void",
+        "[1152921504606846976, 327]|2305843009213693952",
+        "-214|65322",
+        "1.414213562373095048801688724209698",
+        "2|1|2|1|2|1|2|inexact",
+        "3|2|3|2|3|2|2|inexact",
+        "4E-26|3E-26|4E-26|3E-26|3E-26|3E-26|3E-26|inexact",
+        "1E+2|9E+1|1E+2|9E+1|1E+2|1E+2|1E+2|inexact",
+        "0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.0",
+        "2|1|2|1|1|1|1|inexact",
+        "3E-162|2E-162|3E-162|2E-162|2E-162|2E-162|2E-162|inexact",
+        "0.20",
+        "42"
+      ]
+    }
+  },
+  "ServiceDeclarations": {
+    "source": "03d1976494a530c7a6be13d89568afbfb38361c3250bd1aa1dde5fd077f9005b",
+    "trees": {
+      "21": "934cab454b5b508db00cb934b98e9157a998756dd390b3d87b71eadc4ad46969",
+      "25": "977c5494291daa557b3bb9e96abda5c1e4f6ecc3232786d394c6fdf740692848"
+    },
+    "output": {
+      "21": [
+        "true",
+        "true|true|true",
+        "checked|true",
+        "example",
+        "true|false",
+        "3.14.15-beta|3.14|3.14.15-beta|true",
+        "configure",
+        "Probe|true|true",
+        "next|true|2",
+        "reseed|false|true",
+        "reseed|true|false",
+        "null",
+        "java.rmi.Remote",
+        "java.lang.String"
+      ],
+      "25": [
+        "true",
+        "true|true|true",
+        "checked|true",
+        "example",
+        "true|false",
+        "3.14.15-beta|3.14|3.14.15-beta|true",
+        "configure",
+        "Probe|true|true",
+        "next|true|2",
+        "reseed|false|true",
+        "reseed|true|false",
+        "null",
+        "java.rmi.Remote",
+        "java.lang.String"
+      ]
+    }
+  },
+  "ViewHandles": {
+    "source": "9fae7398049a53345dea68a901e06c5e83acb9865bd1a349fc4b2858abe15bf9",
+    "trees": {
+      "21": "952cad7d37e0526ea3c8152bdb26af9a0221ff2f72857d0dc86668bd28d08c58",
+      "25": "562c8489343941b7b897a1a32d157164ee31de8a3887d9212829d9127dbea99b"
+    },
+    "output": {
+      "21": [
+        "[S|1111111100000000000000000000000|1111111100000000000000000000000",
+        "[I|1111111111111111111111111111111|1111111111111111111111111111111",
+        "[F|1111111111111111111000000000000|1111111111111111111000000000000",
+        "[J|1111111111111111111111111111111|1111111111111111111111111111111",
+        "[0, 4, 3, 2, 16, 0, 0, 0]|268567300",
+        "67306000|0",
+        "262914",
+        "java.lang.IllegalStateException",
+        "java.lang.ArrayIndexOutOfBoundsException",
+        "java.nio.ReadOnlyBufferException",
+        "true|41|42"
+      ],
+      "25": [
+        "[S|1100000000000000000000000000000|1111111100000000000000000000000",
+        "[I|1100000000000000000000000000000|1111111111111111111111111111111",
+        "[F|1100000000000000000000000000000|1111111111111111111000000000000",
+        "[J|1100000000000000000000000000000|1111111111111111111111111111111",
+        "[0, 4, 3, 2, 16, 0, 0, 0]|268567300",
+        "67306000|0",
+        "java.lang.IllegalStateException",
+        "java.lang.UnsupportedOperationException",
+        "java.lang.ArrayIndexOutOfBoundsException",
+        "java.nio.ReadOnlyBufferException",
+        "true|41|42"
+      ]
+    }
+  },
+  "CoordinateHandles": {
+    "source": "8364e213e0f0f0bf2e1b685655d634a009b8c4c47ac4b5659f95514c88de80e7",
+    "trees": {
+      "25": "336b7db7408ff18c523d59d94efe5056d82f1be37e480a649ad2e41da13759cc"
+    },
+    "output": {
+      "25": [
+        "2|5",
+        "[class java.lang.String, int]|19",
+        "true|20",
+        "11",
+        "20",
+        "20|true|33",
+        "true|(int)String",
+        "[11, 5, 33, 5]",
+        "bad filter"
+      ]
+    }
+  },
+  "FormatDeclarations": {
+    "source": "3610d8406d89d2ae7f78c4c13ad54bccfbacf57572d2665e42ded64ddc18e9fa",
+    "trees": {
+      "21": "445ee6126100b9d14b50aa559374bb95319d0f9c69a1823c34438e5b4bc16b84",
+      "25": "b857112fb9b91b3a59959b86240f5dd3cfdf3957b985b976bf2cce796376208a"
+    },
+    "output": {
+      "21": [
+        "en_US|,",
+        ",|_",
+        "java.text.NumberFormat$Field(prefix)|java.text.NumberFormat$Field(suffix)",
+        "123|123",
+        "1K|1000",
+        "2K|2000",
+        "10K|10000",
+        "1M|1000000",
+        "123|123",
+        "1 thousand|1000",
+        "2 thousand|2000",
+        "10 thousand|10000",
+        "1 million|1000000",
+        "yMd|M/d/y|3/9/2024",
+        "yMMMd|MMM d, y|Mar 9, 2024",
+        "yMMMMd|MMM d, y|Mar 9, 2024",
+        "yMMMEd|E, MMM d, y|Sat, Mar 9, 2024",
+        "Md|M/d|3/9",
+        "Hm|HH:mm|14:03",
+        "Hms|HH:mm:ss|14:03:06",
+        "hm|h:mm a|2:03 PM",
+        "hms|h:mm:ss a|2:03:06 PM",
+        "yMdHm|M/d/y, HH:mm|3/9/2024, 14:03",
+        "Japanese",
+        "midnight",
+        "at night",
+        "in the morning",
+        "noon",
+        "in the afternoon",
+        "in the evening",
+        "at night",
+        "Pacific Time"
+      ],
+      "25": [
+        "en_US|,",
+        ",|_",
+        "java.text.NumberFormat$Field(prefix)|java.text.NumberFormat$Field(suffix)",
+        "123|123",
+        "1K|1000",
+        "2K|2000",
+        "10K|10000",
+        "1M|1000000",
+        "123|123",
+        "1 thousand|1000",
+        "2 thousand|2000",
+        "10 thousand|10000",
+        "1 million|1000000",
+        "yMd|M/d/y|3/9/2024",
+        "yMMMd|MMM d, y|Mar 9, 2024",
+        "yMMMMd|MMM d, y|Mar 9, 2024",
+        "yMMMEd|E, MMM d, y|Sat, Mar 9, 2024",
+        "Md|M/d|3/9",
+        "Hm|HH:mm|14:03",
+        "Hms|HH:mm:ss|14:03:06",
+        "hm|h:mm a|2:03 PM",
+        "hms|h:mm:ss a|2:03:06 PM",
+        "yMdHm|M/d/y, HH:mm|3/9/2024, 14:03",
+        "Japanese",
+        "midnight",
+        "in the morning",
+        "in the morning",
+        "noon",
+        "in the afternoon",
+        "in the evening",
+        "at night",
+        "Pacific Time"
+      ]
+    }
+  },
+  "StrictFormat": {
+    "source": "ecb0d198db85f055cf82c4556aadfdbd20cab8de11b3ac6327ca82dd0aedb5fa",
+    "trees": {
+      "25": "493face25c2e7fbd3084b959fd482b6ee395c5ab0a93283c7a7aa6c6e08dba0c"
+    },
+    "output": {
+      "25": [
+        "false",
+        "true",
+        "1234|null|0|3",
+        "1,234|1234|5|-1",
+        "1,23|null|0|3",
+        "12,34,567|null|0|5",
+        "12,345.67|12345.67|9|-1",
+        "1.2x|null|0|3",
+        "1234,567|null|0|3",
+        ",123|null|0|0",
+        "1,,234|null|0|2",
+        "1,234,|null|0|5",
+        "-1,000|-1000|6|-1",
+        "1234.5.6|null|0|3",
+        "true|2000|null",
+        "choice",
+        "classes.modern_test.StrictFormat",
+        "dropped"
+      ]
+    }
+  }
+}

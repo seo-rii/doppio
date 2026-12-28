@@ -12,6 +12,14 @@ public final class CompactNumberFormat extends NumberFormat {
   private final String[] compactPatterns;
   private final DecimalFormat decimalFormat;
   private boolean parseBigDecimal;
+  private boolean strict;
+
+  public boolean isStrict() { return strict; }
+  public void setStrict(boolean strict) { this.strict = strict; }
+  public int getMaximumFractionDigits() { return decimalFormat.getMaximumFractionDigits(); }
+  public int getMinimumFractionDigits() { return decimalFormat.getMinimumFractionDigits(); }
+  public int getMaximumIntegerDigits() { return decimalFormat.getMaximumIntegerDigits(); }
+  public int getMinimumIntegerDigits() { return decimalFormat.getMinimumIntegerDigits(); }
   private RoundingMode roundingMode = RoundingMode.HALF_EVEN;
 
   public CompactNumberFormat(
@@ -48,7 +56,7 @@ public final class CompactNumberFormat extends NumberFormat {
     if (Double.isNaN(number) || Double.isInfinite(number)) {
       return decimalFormat.format(number, result, fieldPosition);
     }
-    return formatLong((long) number, result, fieldPosition);
+    return formatDecimal(java.math.BigDecimal.valueOf(number), result, fieldPosition);
   }
 
   public StringBuffer format(long number, StringBuffer result, FieldPosition fieldPosition) {
@@ -79,7 +87,16 @@ public final class CompactNumberFormat extends NumberFormat {
       if (parsed == null) {
         position.setErrorIndex(start);
       }
+      if (strict && position.getIndex() != text.length()) {
+        position.setErrorIndex(position.getIndex());
+        position.setIndex(start);
+        return null;
+      }
       return parsed;
+    }
+    if (strict && best.endIndex != text.length()) {
+      position.setErrorIndex(best.endIndex);
+      return null;
     }
     position.setIndex(best.endIndex);
     return best.value;
@@ -162,35 +179,27 @@ public final class CompactNumberFormat extends NumberFormat {
     CompactNumberFormat copy = new CompactNumberFormat(decimalPattern, symbols, compactPatterns);
     copy.parseBigDecimal = parseBigDecimal;
     copy.roundingMode = roundingMode;
+    copy.strict = strict;
     return copy;
   }
 
   private StringBuffer formatLong(long number, StringBuffer result, FieldPosition fieldPosition) {
-    long abs = number < 0L ? -number : number;
-    int index = compactIndex(abs);
-    if (index < 0) {
-      return decimalFormat.format(number, result, fieldPosition);
-    }
-    long divisor = divisorFor(index);
-    long scaled = abs / divisor;
-    if (number < 0L) {
-      result.append('-');
-    }
-    result.append(scaled);
-    result.append(suffixFor(index));
-    return result;
+    return formatDecimal(java.math.BigDecimal.valueOf(number),result,fieldPosition);
   }
 
-  private int compactIndex(long abs) {
-    if (abs < 1000L) {
-      return -1;
+  private StringBuffer formatDecimal(java.math.BigDecimal number, StringBuffer result, FieldPosition pos) {
+    int index = Math.min(number.precision() - number.scale() - 1, compactPatterns.length-1);
+    if (index < 0 || suffixFor(index).isEmpty()) return decimalFormat.format(number,result,pos);
+    long divisor = divisorFor(index);
+    java.math.BigDecimal value = number.divide(java.math.BigDecimal.valueOf(divisor),
+        decimalFormat.getMaximumFractionDigits(),roundingMode);
+    if (index+1 < compactPatterns.length && divisorFor(index+1) > divisor &&
+        value.abs().compareTo(java.math.BigDecimal.valueOf(divisorFor(index+1)/divisor)) >= 0) {
+      divisor = divisorFor(++index);
+      value = number.divide(java.math.BigDecimal.valueOf(divisor),decimalFormat.getMaximumFractionDigits(),roundingMode);
     }
-    int digits = Long.toString(abs).length();
-    int index = digits - 1;
-    if (index >= compactPatterns.length || suffixFor(index).length() == 0) {
-      return -1;
-    }
-    return index;
+    decimalFormat.format(value,result,pos);
+    return result.append(suffixFor(index));
   }
 
   private String suffixFor(int index) {
@@ -201,7 +210,9 @@ public final class CompactNumberFormat extends NumberFormat {
 
   private long divisorFor(int index) {
     long value = 1L;
-    int exponent = index - (index % 3);
+    String pattern = compactPatterns[index];
+    int first = pattern.indexOf('0'), last = pattern.lastIndexOf('0');
+    int exponent = first < 0 ? index - (index % 3) : index - (last-first);
     for (int i = 0; i < exponent; i++) {
       value *= 10L;
     }

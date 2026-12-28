@@ -15,9 +15,9 @@ import java.util.stream.Stream;
 /** One host-owned child, three pipes and one daemon to publish the exit. */
 final class UNIXProcess extends Process {
   private static final List<ProcessHandle> live = new ArrayList<>();
-  private final InputStream stdout = new PipeInput(false);
-  private final InputStream stderr = new PipeInput(true);
-  private final OutputStream stdin = new PipeOutput();
+  private InputStream stdout = new PipeInput(false);
+  private InputStream stderr = new PipeInput(true);
+  private OutputStream stdin = new PipeOutput();
   private final CompletableFuture<Process> completion = new CompletableFuture<>();
   private final Handle handle;
   private volatile int status = -1;
@@ -78,6 +78,16 @@ final class UNIXProcess extends Process {
   public CompletableFuture<Process> onExit() { return completion.thenApply(p -> p); }
   public void destroy() { destroyProcess(false); }
   public Process destroyForcibly() { destroyProcess(true); return this; }
+  private static final InputStream EMPTY = new InputStream() {
+    public int read() { return -1; }
+  };
+  private static final OutputStream CLOSED = new OutputStream() {
+    public void write(int b) throws IOException { throw new IOException("Stream closed"); }
+  };
+  InputStream takeOutput() { InputStream pipe = stdout; stdout = EMPTY; return pipe; }
+  InputStream takeError() { InputStream pipe = stderr; stderr = EMPTY; return pipe; }
+  OutputStream takeInput() { OutputStream pipe = stdin; stdin = CLOSED; return pipe; }
+
   public InputStream getInputStream() { return stdout; }
   public InputStream getErrorStream() { return stderr; }
   public OutputStream getOutputStream() { return stdin; }
