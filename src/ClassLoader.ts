@@ -4912,6 +4912,12 @@ export function applyModernBootstrapOverlays(typeStr: string, data: Buffer, unic
   if (typeStr === 'Ljava/lang/System;') {
     data = addJavaLangSystemModernOverlays(data);
   }
+  if (typeStr === 'Ljava/lang/System;' || typeStr === 'Ljava/lang/System$Logger;') {
+    data = addNestedTypeMetadata(data, 'java/lang/System', 'Logger', 0x0609);
+  }
+  if (typeStr === 'Ljava/lang/System;' || typeStr === 'Ljava/lang/System$LoggerFinder;') {
+    data = addNestedTypeMetadata(data, 'java/lang/System', 'LoggerFinder', 0x0409);
+  }
   if (typeStr === 'Ljava/lang/Runtime;') {
     data = addJavaLangRuntimeModernOverlays(data);
   }

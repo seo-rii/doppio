@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const special = new Set(['java/lang/System$Logger.java', 'java/lang/System$DoppioLogger.java',
-  'sun/invoke/util/VerifyAccess.java']);
+  'java/lang/System$LoggerFinder.java', 'java/lang/DoppioSystem.java', 'sun/invoke/util/VerifyAccess.java']);
 const supportEntries = [
   'javax/naming/NamingException.class', 'javax/naming/Name.class',
   // Desktop signatures and supertypes are supplied by the unchanged SDK.
@@ -64,7 +64,7 @@ function facadeFile(output, relative, prefix = 'java/lang/classfile') {
     path.join(output, prefix, relative + '.class');
 }
 
-/** Shared production and diagnostic compiler. Tests omit the three host-only declarations. */
+/** Shared production and diagnostic compiler. Tests omit the host-only declarations. */
 function compileClassFileMetadata({root, classlib, output, support, inputs, checked, includeSpecial = false}) {
   const relative = file => slash(path.relative(classlib, file));
   const expected = sourceFiles(classlib).filter(file => includeSpecial || !special.has(relative(file)));
@@ -89,9 +89,13 @@ function compileClassFileMetadata({root, classlib, output, support, inputs, chec
     {command: 'javac', arguments: ['-J-Dfile.encoding=UTF8', '--release', '17', '-implicit:none',
       '--patch-module', 'java.desktop=' + classlib, '-d', output, ...print], cwd: root}
   ];
+  // Isolate the binary-named System members from the host JDK's nested types.
+  // Only this compilation reads the logging module for the built-in adapter.
   if (includeSpecial) operations.push({command: 'javac', arguments: [
     '-J-Dfile.encoding=UTF8', '-source', '9', '-target', '9', '-implicit:none',
-    '--patch-module', 'java.base=' + classlib, '-d', output, ...host], cwd: root});
+    '--add-modules', 'java.logging', '--add-reads', 'java.base=java.logging',
+    '--patch-module', 'java.base=' + [path.join(classlib, 'java/lang'), path.join(classlib, 'sun/invoke/util')].join(path.delimiter),
+    '-d', output, ...host], cwd: root});
   for (const operation of operations) checked(operation.command, operation.arguments, operation.cwd);
   assert.deepEqual(inputs.map(file => [file, sha(fs.readFileSync(file))]), sourceHashes,
     'Source declarations were not rewritten to force a compiler ABI');

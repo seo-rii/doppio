@@ -43,7 +43,8 @@ before(async () => {
   fs.chmodSync(temporary, 0o700);
   const output = path.join(temporary, 'metadata'), support = path.join(temporary, 'compile-support');
   fs.mkdirSync(output); fs.mkdirSync(support);
-  const excluded = new Set(['java/lang/System$Logger.java', 'java/lang/System$DoppioLogger.java', 'sun/invoke/util/VerifyAccess.java']);
+  const excluded = new Set(['java/lang/System$Logger.java', 'java/lang/System$DoppioLogger.java',
+    'java/lang/System$LoggerFinder.java', 'java/lang/DoppioSystem.java', 'sun/invoke/util/VerifyAccess.java']);
   const inputs = sources(classlib).filter(filename => !excluded.has(slash(path.relative(classlib, filename))));
   const original = inputs.map(filename => [filename, sha(fs.readFileSync(filename))]);
   const runtime = path.join(root, 'vendor/java_home/lib/rt.jar');

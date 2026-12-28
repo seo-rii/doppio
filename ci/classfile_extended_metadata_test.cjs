@@ -23,7 +23,8 @@ before(async()=>{
   ({decodeCoreCode}=await import('./java_core_bytecode.mjs'));
   temporary=fs.mkdtempSync(path.join(os.tmpdir(),'doppio-classfile-extended-metadata-'));fs.chmodSync(temporary,0o700);
   const output=path.join(temporary,'compiled'),support=path.join(temporary,'support');fs.mkdirSync(output);fs.mkdirSync(support);
-  const excluded=new Set(['java/lang/System$Logger.java','java/lang/System$DoppioLogger.java','sun/invoke/util/VerifyAccess.java']);
+  const excluded=new Set(['java/lang/System$Logger.java','java/lang/System$DoppioLogger.java',
+    'java/lang/System$LoggerFinder.java', 'java/lang/DoppioSystem.java', 'sun/invoke/util/VerifyAccess.java']);
   const inputs=sources(classlib).filter(file=>!excluded.has(path.relative(classlib,file).split(path.sep).join('/')));
   const original=inputs.map(file=>[file,sha(fs.readFileSync(file))]),runtime=path.join(root,'vendor/java_home/lib/rt.jar'),runtimeHash=sha(fs.readFileSync(runtime));
   compileClassFileMetadata({root,classlib,output,support,inputs,checked});

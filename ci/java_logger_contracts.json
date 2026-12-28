@@ -1,0 +1,40 @@
+{
+  "LoggerBridge": {
+    "source": "5b41961a3ad83eabac8de22a7eba6686e5d808af76eee1cdd40fcc49c4006180",
+    "trees": {
+      "21": "bd7ed9dfedd13c3c7613f0e1494dd450168478a1b83eed2fcf952208a187311e",
+      "25": "2d02a371ec5db69253b7a50230f03a88d6844a1550940e25a4cb553580d28b1f"
+    },
+    "output": {
+      "21": [
+        "finder|singleton|members|name|null",
+        "jul|ALL|FINER|FINE|INFO|WARNING|SEVERE|OFF",
+        "localized|formatted|thrown|supplier|explicit"
+      ],
+      "25": [
+        "finder|singleton|members|name|null",
+        "jul|ALL|FINER|FINE|INFO|WARNING|SEVERE|OFF",
+        "localized|formatted|thrown|supplier|explicit"
+      ]
+    }
+  },
+  "LoggerProvider": {
+    "source": "36e2088b3f484d4f8c4be9ee048086277b388da37b95ec2aac9912f37c952073",
+    "trees": {
+      "21": "49ca5b59416225b75a01a28f69e97eb46ea9aa7d03ccda495e7712867b01f9f7",
+      "25": "0784ab64217b1f41872f8b166db3ec2b849622aa6175807e6a634e49bab30cbb"
+    },
+    "output": {
+      "21": [
+        "service|provider|caller|direct",
+        "localized|format|throwable|object",
+        "reflection|module|reuse"
+      ],
+      "25": [
+        "service|provider|caller|direct",
+        "localized|format|throwable|object",
+        "reflection|module|reuse"
+      ]
+    }
+  }
+}

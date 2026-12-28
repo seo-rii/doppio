@@ -632,11 +632,10 @@ The two Java 9 `System.getLogger` overloads reuse the caller-sensitive path:
   `ResourceBundle` descriptors. Both delegate to package-private
   `DoppioSystem`, carry the exact runtime-visible `CallerSensitive` marker, and
   replace the old slot-less constant-pool/native-frame implementations.
-- `DoppioSystem` preserves the existing minimal no-op logger behavior and
-  tested null validation, with HotSpot's bundle-first check in the two-argument
-  path. Full `LoggerFinder` provider lookup,
-  caller-module selection, resource-bundle localization, privileged access,
-  and `SecurityManager` behavior are not claimed.
+- `DoppioSystem` validates the requested name and resource bundle and
+  passes the application caller's module to the [system logger finder](../system-logger.md).
+  The finder uses the system loader to discover a class-path service or
+  falls back to the retained Java logging framework.
 - `Java9SystemGetLoggerReflection` compares both overloads with HotSpot through
   declared/public lookup, exact modifiers, parameters, return and annotation
   metadata, declared-method enumeration, direct calls, `Method.invoke`, null

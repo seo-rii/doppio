@@ -12,7 +12,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const runner = path.join(root,'build/release-cli/console/runner.js');
 
 /** Compile original Java, then compare the same immutable class tree across all hosts. */
-export async function compareLibrary({name, phase, inventory, only25, summary, javaRelease = false}) {
+export async function compareLibrary({name, phase, inventory, only25, summary, services = {}, javaRelease = false}) {
   const ledgerFile = path.join(root,'build',name+'-results.json');
   const contract = path.join(root,'ci',name.replaceAll('-','_')+'_contracts.json');
   const sha = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
@@ -72,6 +72,15 @@ export async function compareLibrary({name, phase, inventory, only25, summary, j
         save();
         check(compiled.result,javac,[]);
         compiled.files = inspectClassFiles(classesPath,release,mainClass);
+        // Class-path service descriptors are part of the same locked, read-only
+        // tree as the javac outputs for all three executions.
+        for (const [service,provider] of Object.entries(services[name] || {})) {
+          for (const type of [service,provider]) assert.match(type,/^[a-zA-Z_$][\w$]*(?:\.[a-zA-Z_$][\w$]*)*$/);
+          assert.ok(compiled.files.some(file => file.path === provider.replaceAll('.', '/') + '.class'));
+          const directory = path.join(classesPath,'META-INF','services');
+          fs.mkdirSync(directory,{recursive:true});
+          fs.writeFileSync(path.join(directory,service),provider+'\n',{flag:'wx'});
+        }
         compiled.treeSha256 = treeDigest(classesPath);
         assert.equal(compiled.treeSha256,plan.trees[release]);
         const profile = ['-Ddoppio.unicode.release='+release];

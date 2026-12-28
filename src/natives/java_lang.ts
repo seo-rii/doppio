@@ -1,6 +1,7 @@
 import {referenceHandler} from '../ReferenceProcessing';
 import {ProcessHost} from '../ProcessHost';
 import {namedModule, moduleClass, moduleMethods, layerMethods, serviceMethods, providerMethods} from '../ModuleRuntime';
+import {moduleCaller} from '../ModuleAccess';
 import {moduleGraph, moduleAccess} from '../ModuleGraph';
 import CleanerQueue from '../CleanerQueue';
 import hostGlobal from '../global';
@@ -961,41 +962,15 @@ export default function (): any {
 
   }
 
-  function createDoppioSystemLogger(thread: JVMThread, name: JVMTypes.java_lang_String): void {
-    thread.setStatus(ThreadStatus.ASYNC_WAITING);
-    thread.getBsCl().initializeClass(thread, 'Ljava/lang/System$DoppioLogger;', (loggerCls: ReferenceClassData<JVMTypes.java_lang_Object>) => {
-      if (loggerCls === null) {
-        return;
-      }
-      var logger = util.newObjectFromClass<JVMTypes.java_lang_Object>(thread, loggerCls);
-      (<any> logger)['<init>(Ljava/lang/String;)V'](thread, [name], (e?: JVMTypes.java_lang_Throwable) => {
-        if (e) {
-          thread.throwException(e);
-        } else {
-          thread.asyncReturn(logger);
-        }
-      });
-    });
-  }
-
   class java_lang_DoppioSystem {
-
-    public static 'getLogger(Ljava/lang/String;)Ljava/lang/Object;'(thread: JVMThread, name: JVMTypes.java_lang_String): void {
-      if (name === null) {
-        thread.throwNewException('Ljava/lang/NullPointerException;', '');
-        return;
+    public static 'loggerCaller()Ljava/lang/Class;'(thread: JVMThread): JVMTypes.java_lang_Class {
+      const caller = moduleCaller(thread, 'Ljava/lang/System;', 'Ljava/lang/DoppioSystem;');
+      if (!caller) {
+        thread.throwNewException('Ljava/lang/IllegalCallerException;', 'No caller for System.getLogger');
+        return null;
       }
-      createDoppioSystemLogger(thread, name);
+      return caller.getClassObject(thread);
     }
-
-    public static 'getLogger(Ljava/lang/String;Ljava/util/ResourceBundle;)Ljava/lang/Object;'(thread: JVMThread, name: JVMTypes.java_lang_String, bundle: JVMTypes.java_lang_Object): void {
-      if (bundle === null || name === null) {
-        thread.throwNewException('Ljava/lang/NullPointerException;', '');
-        return;
-      }
-      createDoppioSystemLogger(thread, name);
-    }
-
   }
 
   // Fun Note: The bootstrap classloader object is represented by null.

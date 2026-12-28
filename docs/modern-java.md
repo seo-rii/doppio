@@ -1777,10 +1777,10 @@ expanded.
   `System.getLogger` overloads are parsed public static Java 9 methods with
   HotSpot-compatible `CallerSensitive` metadata, reflective lookup and
   enumeration, `Method.invoke`, and caller-sensitive `Lookup.unreflect`
-  invocation. They return a minimal no-op `System.Logger` shim for the tested
-  name/type, null-argument, and returned-logger null-level validation paths.
-  LoggerFinder provider discovery, module-specific selection, resource-bundle
-  localization, and legacy `SecurityManager` behavior remain unsupported.
+  invocation. The [system logger finder](system-logger.md) supports class-path
+  service discovery, caller-module selection, localized dispatch and a
+  built-in adapter to java.util.logging. Named-module service discovery
+  and legacy security-manager behavior remain unverified.
 - Selected `java.lang.StrictMath` native hooks are covered by Java 17 parity
   fixtures for `cbrt`, `cosh`, `expm1`, `hypot`, `log10`, `log1p`, `sinh`,
   and `tanh`. The shim delegates to host JavaScript `Math` functions for these

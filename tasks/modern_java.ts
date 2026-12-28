@@ -5008,6 +5008,8 @@ function modernJava(grunt: IGrunt) {
       hiddenOptionEntry = 'java/lang/invoke/MethodHandles$Lookup$ClassOption.class',
       hiddenOptionSource = 'classes/modern_classlib/java/lang/invoke/MethodHandles$Lookup$ClassOption.java',
       hiddenOptionCompiled = path.join('classes/modern_classlib/out', hiddenOptionEntry),
+      loggerClasses = ['System$Logger', 'System$Logger$Level', 'System$LoggerFinder'].map(name => 'java/lang/' + name + '.class'),
+      loggerSources = ['System$Logger', 'System$LoggerFinder'].map(name => 'classes/modern_classlib/java/lang/' + name + '.java'),
       countryEntry = 'java/util/Locale$IsoCountryCode.class',
       countrySource = 'classes/modern_classlib/java/util/Locale$IsoCountryCode.java',
       countryCompiled = path.join('classes/modern_classlib/out', countryEntry),
@@ -5016,7 +5018,8 @@ function modernJava(grunt: IGrunt) {
       providerCompiled = path.join('classes/modern_classlib/out', providerEntry),
       inputs = [runtimeJar, 'src/ClassLoader.ts', 'src/UnicodeProperties.ts', 'src/UnicodeSubsetData.ts',
         'tasks/modern_java.ts', compiledTransformer,
-        hiddenOptionSource, hiddenOptionCompiled, providerSource, providerCompiled, countrySource, countryCompiled],
+        hiddenOptionSource, hiddenOptionCompiled, providerSource, providerCompiled, countrySource, countryCompiled,
+        ...loggerSources, ...loggerClasses.map(name => path.join('classes/modern_classlib/out',name))],
       force = process.env.DOPPIO_FORCE_MODERN_BOOTSTRAP_OVERLAY === '1';
     if (!fs.existsSync(compiledTransformer)) {
       grunt.fail.fatal('Compiled bootstrap overlay transformer is missing: ' + compiledTransformer);
@@ -5081,7 +5084,7 @@ function modernJava(grunt: IGrunt) {
     });
     // Nested API types absent from the stock Java 8 archive must be the
     // same compiled and overlaid bytes used by the runtime.
-    for (const entry of [hiddenOptionEntry, providerEntry, countryEntry]) {
+    for (const entry of [hiddenOptionEntry, providerEntry, countryEntry, ...loggerClasses]) {
       const compiled = path.join('classes/modern_classlib/out', entry);
       const bytes = transformer.applyModernBootstrapOverlays(
         'L' + entry.slice(0, -'.class'.length) + ';', fs.readFileSync(compiled));
@@ -5112,6 +5115,9 @@ function modernJava(grunt: IGrunt) {
       'java/lang/String.class',
       'java/lang/StringBuffer.class',
       'java/lang/StringBuilder.class',
+      'java/lang/System$Logger$Level.class',
+      'java/lang/System$Logger.class',
+      'java/lang/System$LoggerFinder.class',
       'java/lang/System.class',
       'java/lang/Thread.class',
       'java/lang/invoke/MethodHandle.class',
