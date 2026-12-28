@@ -73,6 +73,10 @@ class Desktop {
   cls(name: string): Buffer {
     return name === this.name ? u2(this.owner) : this.cp(bytes([7, this.utf(name)]));
   }
+  integer(n: number): Buffer { return this.cp(bytes([3, u4(n)])); }
+  remove(name: string, desc: string): void {
+    this.methods.splice(this.methods.indexOf(this.find(name, desc)), 1);
+  }
   string(s: string): Buffer { return this.cp(bytes([8, this.utf(s)])); }
   ref(name: string, descriptor: string, owner = this.name, tag = 10): Buffer {
     const target = this.cls(owner), pair = this.cp(bytes([12, this.utf(name), this.utf(descriptor)]));
@@ -214,7 +218,67 @@ function accessible(c: Desktop, isSlider: boolean): void {
     0xb8, c.ref('adjust', '(' + slider + 'II)Z', swing), 0xac]);
 }
 
+const geometry = 'java/awt/geom/DoppioGeometry';
+function curve(c: Desktop): void {
+  c.delegate('getBounds2D', '()Ljava/awt/geom/Rectangle2D;', 1, geometry, {receiver: 'java/awt/Shape'});
+}
+function path(c: Desktop): void {
+  c.delegate('getBounds2D', '()Ljava/awt/geom/Rectangle2D;', 0x31, geometry,
+    {receiver: 'java/awt/Shape', replace: true});
+  c.delegate('trimToSize', '()V', 0x11, geometry);
+}
+function inheritBounds(c: Desktop): void {
+  c.remove('getBounds2D', '()Ljava/awt/geom/Rectangle2D;');
+}
+
+function resolutionHints(c: Desktop): void {
+  const sdk = 'sun/awt/SunHints', key = 'KEY_RESOLUTION_VARIANT', keyType = 'Ljava/awt/RenderingHints$Key;';
+  const object = 'Ljava/lang/Object;', sdkKey = 'Lsun/awt/SunHints$Key;', sdkValue = 'sun/awt/SunHints$Value';
+  const readKey = c.fieldRef(key, sdkKey, sdk);
+  c.field(key, keyType, 0x19);
+  const init: Code = [0xb2, readKey, 0xb3, c.fieldRef(key, keyType)];
+  const old = ['DEFAULT', 'OFF', 'ON'];
+  ['DEFAULT', 'BASE', 'SIZE_FIT', 'DPI_FIT'].forEach((name, i) => {
+    const prefix = 'VALUE_RESOLUTION_VARIANT_';
+    c.field(prefix + name, object, 0x19);
+    if (i < old.length) init.push(0xb2, c.fieldRef(prefix + old[i], object, sdk));
+    else init.push(0xbb, c.cls(sdkValue), 0x59, 0xb2, readKey, 0x06, 0x13,
+      c.string('Choose image resolutions based only on the DPI of the screen'),
+      0xb7, c.ref('<init>', '(' + sdkKey + 'ILjava/lang/String;)V', sdkValue));
+    init.push(0xb3, c.fieldRef(prefix + name, object));
+  });
+  c.initialize(init);
+}
+
+function shapingRanges(c: Desktop): void {
+  const range = 'L' + c.name + ';', values = c.fieldRef('$VALUES', '[' + range);
+  const init: Code = [];
+  function add(name: string, ordinal: number, zero: number, start: number, end: number): void {
+    c.field(name, range, 0x4019);
+    init.push(0xbb, c.cls(c.name), 0x59, 0x13, c.string(name), 0x10, ordinal,
+      0x13, c.integer(zero), 0x13, c.integer(start), 0x13, c.integer(end),
+      0xb7, c.ref('<init>', '(Ljava/lang/String;IIII)V'), 0xb3, c.fieldRef(name, range));
+  }
+  add('SINHALA', 35, 0x0de6, 0x0d80, 0x0e00);
+  add('MYANMAR_TAI_LAING', 36, 0xa9f0, 0xa9e0, 0xaa00);
+  init.push(0xb2, values, 0x10, 37, 0xb8, c.ref('copyOf', '([Ljava/lang/Object;I)[Ljava/lang/Object;', 'java/util/Arrays'),
+    0xc0, c.cls('[' + range), 0x59, 0x10, 35, 0xb2, c.fieldRef('SINHALA', range), 0x53,
+    0x59, 0x10, 36, 0xb2, c.fieldRef('MYANMAR_TAI_LAING', range), 0x53, 0xb3, values);
+  c.initialize(init);
+}
+
 const overlays: {[name: string]: (c: Desktop) => void} = {
+  'java/awt/geom/Path2D': c => c.method('trimToSize', '()V', 0x401, null),
+  'java/awt/geom/Path2D$Float': path,
+  'java/awt/geom/Path2D$Double': path,
+  'java/awt/geom/QuadCurve2D': curve,
+  'java/awt/geom/QuadCurve2D$Float': inheritBounds,
+  'java/awt/geom/QuadCurve2D$Double': inheritBounds,
+  'java/awt/geom/CubicCurve2D': curve,
+  'java/awt/geom/CubicCurve2D$Float': inheritBounds,
+  'java/awt/geom/CubicCurve2D$Double': inheritBounds,
+  'java/awt/RenderingHints': resolutionHints,
+  'java/awt/font/NumericShaper$Range': shapingRanges,
   'java/awt/Toolkit': c => {
     const graphics = 'java/awt/GraphicsEnvironment';
     c.method('getMenuShortcutKeyMaskEx', '()I', 1, [
