@@ -4456,6 +4456,36 @@ function addReferenceIdentityOverlay(data: Buffer): Buffer {
     Buffer.concat([clear.slice(0, 5), enqueue]));
 }
 
+/** Retain every stock field, appending new compile-time constants only. */
+function addNumberFields(data: Buffer, type: string): Buffer {
+  const pool = constantPoolEnd(data), fieldsAt = pool.offset + 8 + 2 * data.readUInt16BE(pool.offset + 6);
+  const constants: Buffer[] = [], fields: Buffer[] = [];
+  let count = pool.count;
+  function append(value: Buffer, width = 1): number {
+    constants.push(value);
+    const index = count;
+    count += width;
+    return index;
+  }
+  const attribute = append(utf8Constant('ConstantValue'));
+  function field(name: string, descriptor: string, value: number): void {
+    const bytes = Buffer.alloc(descriptor === 'D' ? 9 : 5);
+    bytes[0] = descriptor === 'D' ? 6 : 3;
+    if (descriptor === 'D') bytes.writeDoubleBE(value, 1);
+    else bytes.writeInt32BE(value, 1);
+    fields.push(Buffer.concat([u2(0x19), u2(append(utf8Constant(name))), u2(append(utf8Constant(descriptor))),
+      u2(1), u2(attribute), u4(2), u2(append(bytes, descriptor === 'D' ? 2 : 1))]));
+  }
+  if (type === 'Float' || type === 'Double') field('PRECISION', 'I', type === 'Float' ? 24 : 53);
+  else if (type === 'Character') {
+    ['LEFT_TO_RIGHT', 'RIGHT_TO_LEFT', 'FIRST_STRONG', 'POP_DIRECTIONAL'].forEach((name, i) =>
+      field('DIRECTIONALITY_' + name + '_ISOLATE', 'B', 19 + i));
+  } else field('TAU', 'D', 2 * Math.PI);
+  return Buffer.concat([data.slice(0, 8), u2(count), data.slice(10, pool.offset), ...constants,
+    data.slice(pool.offset, fieldsAt), u2(data.readUInt16BE(fieldsAt) + fields.length),
+    ...fields, data.slice(fieldsAt + 2)]);
+}
+
 /**
  * Publish complete method_info entries for the compiler, reflection and
  * ordinary JVM linkage. Delegates use erased helper descriptors internally.
@@ -4464,7 +4494,8 @@ function addLibraryDelegates(data: Buffer, typeStr: string): Buffer {
   const atomic = /^Ljava\/util\/concurrent\/atomic\/Atomic(Boolean|Integer|Long|Reference)(Array)?;$/.exec(typeStr);
   const buffer = /^Ljava\/nio\/(Byte|Char|Double|Float|Int|Long|Short|MappedByte)?Buffer;$/.exec(typeStr);
   const future = 'Ljava/util/concurrent/CompletableFuture;', stage = 'Ljava/util/concurrent/CompletionStage;';
-  if (!atomic && !buffer && typeStr !== future && typeStr !== stage && typeStr !== 'Ljava/util/Arrays;') return data;
+  const numeric = /^Ljava\/lang\/(Byte|Short|Integer|Long|Float|StrictMath);$/.exec(typeStr);
+  if (!numeric && !atomic && !buffer && typeStr !== future && typeStr !== stage && typeStr !== 'Ljava/util/Arrays;') return data;
 
   const names: {[index: number]: string} = {}, pool = constantPoolEnd(data, names);
   const table = methodsInfo(data, pool.offset), constants: Buffer[] = [], methods: Buffer[] = [];
@@ -4507,14 +4538,14 @@ function addLibraryDelegates(data: Buffer, typeStr: string): Buffer {
     let slots = 0;
     const params = (flags & 8 ? '' : typeStr) + args;
     for (const p of params.match(/\[*(?:L[^;]+;|[BCDFIJSZ])/g) || []) {
-      loads.push(p === 'J' ? 0x16 : p[0] === 'L' || p[0] === '[' ? 0x19 : 0x15, slots);
+      loads.push(p === 'J' ? 0x16 : p === 'F' ? 0x17 : p[0] === 'L' || p[0] === '[' ? 0x19 : 0x15, slots);
       slots += p === 'J' ? 2 : 1;
     }
     const body = [Buffer.from(loads.concat([virtual ? 0xb6 : 0xb8])), u2(ref(target, targetName, targetDesc))];
     if (result[0] === 'L' && targetDesc.slice(targetDesc.indexOf(')') + 1) !== result) {
       body.push(Buffer.from([0xc0]), u2(cls(result)));
     }
-    body.push(Buffer.from([result === 'V' ? 0xb1 : result === 'J' ? 0xad : result[0] === 'L' ? 0xb0 : 0xac]));
+    body.push(Buffer.from([result === 'V' ? 0xb1 : result === 'J' ? 0xad : result === 'F' ? 0xae : result[0] === 'L' ? 0xb0 : 0xac]));
     const code = Buffer.concat(body);
     const attrs = signature ? [u2(utf('Signature')), u4(2), u2(utf(signature))] : [];
     methods.push(Buffer.concat([u2(flags), u2(utf(name)), u2(utf(desc)), u2(signature ? 2 : 1),
@@ -4523,7 +4554,25 @@ function addLibraryDelegates(data: Buffer, typeStr: string): Buffer {
   }
 
   const object = 'Ljava/lang/Object;';
-  if (typeStr === future || typeStr === stage) {
+  if (numeric) {
+    const type = numeric[1];
+    const forward = (name: string, args: string, result: string, target = 'Ljava/lang/DoppioNumbers;') =>
+      method(9, name, args, result, target, name, '(' + args + ')' + result);
+    if (type === 'StrictMath') {
+      for (const name of ['incrementExact', 'decrementExact', 'negateExact']) {
+        for (const arg of ['I', 'J']) forward(name, arg, arg, 'Ljava/lang/Math;');
+      }
+    } else if (type === 'Float') {
+      forward('float16ToFloat', 'S', 'F');
+      forward('floatToFloat16', 'F', 'S');
+    } else if (type === 'Byte' || type === 'Short') {
+      forward('compareUnsigned', type === 'Byte' ? 'BB' : 'SS', 'I');
+    } else {
+      const arg = type === 'Integer' ? 'I' : 'J', suffix = type === 'Integer' ? 'Int' : 'Long';
+      for (const name of ['compress', 'expand']) forward(name, arg + arg, arg);
+      for (const prefix of ['parse', 'parseUnsigned']) forward(prefix + suffix, 'Ljava/lang/CharSequence;III', arg);
+    }
+  } else if (typeStr === future || typeStr === stage) {
     const impl = 'Ljava/util/concurrent/CompletableFuture$DoppioFactories;';
     const executor = 'Ljava/util/concurrent/Executor;', unit = 'Ljava/util/concurrent/TimeUnit;';
     const supplier = 'Ljava/util/function/Supplier;', fn = 'Ljava/util/function/Function;';
@@ -4860,6 +4909,8 @@ export function applyModernBootstrapOverlays(typeStr: string, data: Buffer, unic
   if (typeStr === 'Ljava/nio/MappedByteBuffer;') {
     data = addJavaNioMappedByteBufferModernOverlays(data);
   }
+  const numeric = /^Ljava\/lang\/(Math|StrictMath|Character|Float|Double);$/.exec(typeStr);
+  if (numeric) data = addNumberFields(data, numeric[1]);
   data = addLibraryDelegates(data, typeStr);
   // Keep this last so pre-existing String overlay CP operands do not change.
   if (typeStr === 'Ljava/lang/Integer;' || typeStr === 'Ljava/lang/Long;' ||

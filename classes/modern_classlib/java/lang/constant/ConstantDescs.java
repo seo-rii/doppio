@@ -3,6 +3,8 @@ package java.lang.constant;
 import java.util.Objects;
 
 public final class ConstantDescs {
+  public static final String INIT_NAME = "<init>";
+  public static final String CLASS_INIT_NAME = "<clinit>";
   public static final String DEFAULT_NAME = "_";
 
   public static final ClassDesc CD_Object = ClassDesc.of("java.lang.Object");
@@ -107,6 +109,11 @@ public final class ConstantDescs {
   public static final ClassDesc CD_char = ClassDesc.ofDescriptor("C");
   public static final ClassDesc CD_boolean = ClassDesc.ofDescriptor("Z");
   public static final ClassDesc CD_void = ClassDesc.ofDescriptor("V");
+  public static final MethodTypeDesc MTD_void = MethodTypeDesc.of(CD_void);
+  public static final DirectMethodHandleDesc BSM_CLASS_DATA =
+    ofConstantBootstrap(CD_MethodHandles, "classData", CD_Object);
+  public static final DirectMethodHandleDesc BSM_CLASS_DATA_AT =
+    ofConstantBootstrap(CD_MethodHandles, "classDataAt", CD_Object, CD_int);
 
   public static final ConstantDesc NULL =
     new ResolvedDynamicConstantDesc<Object>(BSM_NULL_CONSTANT, DEFAULT_NAME, CD_Object, null);

@@ -5094,6 +5094,8 @@ function modernJava(grunt: IGrunt) {
       'java/lang/AbstractStringBuilder.class',
       'java/lang/Character$UnicodeBlock.class',
       'java/lang/Character$UnicodeScript.class',
+      'java/lang/Byte.class',
+      'java/lang/Short.class',
       'java/lang/Character.class',
       'java/lang/Class.class',
       'java/lang/ClassLoader.class',
