@@ -119,6 +119,7 @@ final class DoppioNetwork {
 
   static String decode(String input, Charset charset) {
     Objects.requireNonNull(charset);
+    boolean legacy = "21".equals(System.getProperty("doppio.java.release"));
     byte[] bytes = null;
     StringBuilder out = new StringBuilder(input.length());
     boolean changed = false;
@@ -129,9 +130,14 @@ final class DoppioNetwork {
         int size = 0;
         do {
           if (i + 2 >= input.length()) throw new IllegalArgumentException("Incomplete trailing escape pattern");
-          int hi = Character.digit(input.charAt(i+1),16);
-          int lo = Character.digit(input.charAt(i+2),16);
-          if (hi < 0 || lo < 0) throw new IllegalArgumentException("Illegal form escape");
+          // Java 21 used signed radix parsing, including Unicode digits.
+          // Current form escapes require exactly two ASCII hex digits.
+          char a = input.charAt(i+1), b = input.charAt(i+2);
+          int hi = Character.digit(a,16), lo = Character.digit(b,16);
+          if (legacy && (a == '+' || (a == '-' && lo == 0))) hi = 0;
+          if (hi < 0 || lo < 0 || (!legacy && (a > 127 || b > 127))) {
+            throw new IllegalArgumentException("Illegal form escape");
+          }
           bytes[size++] = (byte)((hi << 4) | lo);
           i += 3;
         } while (i < input.length() && input.charAt(i) == '%');

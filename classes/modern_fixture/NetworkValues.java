@@ -105,6 +105,15 @@ public final class NetworkValues {
     error(NullPointerException.class, () -> URLEncoder.encode("a",(Charset)null));
     check(URLDecoder.decode("%fF",StandardCharsets.UTF_8).equals("\uFFFD"));
 
+    for (String escaped : new String[]{"%+1","%-0","%１２"}) {
+      try {
+        String decoded = URLDecoder.decode(escaped,StandardCharsets.ISO_8859_1);
+        System.out.println("escape=" + escaped + "/" + (int)decoded.charAt(0));
+      } catch (IllegalArgumentException invalid) {
+        System.out.println("escape=" + escaped + "/invalid");
+      }
+    }
+
     List<NetworkInterface> all = NetworkInterface.networkInterfaces().toList();
     check(!all.isEmpty() && all.size() == Collections.list(NetworkInterface.getNetworkInterfaces()).size());
     for (NetworkInterface device : all) {
