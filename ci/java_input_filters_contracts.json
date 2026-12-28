@@ -1,0 +1,29 @@
+{
+  "InputFilters": {
+    "source": "69ba9f44e508cc294859d9f499bba61367124767e2ae5f8494862c12be41a6a2",
+    "trees": {
+      "21": "f919e0e93895b33ac031e134f9e21a14a738433f9638657062de4ba77de6f095",
+      "25": "312c47d829ae8b21eec99de83a73a0e0e539678e6e0b82898e23b71379f27345"
+    },
+    "output": {
+      "21": [
+        "patterns=1836017660",
+        "limits=boundaries|array|depth|refs|bytes|negative",
+        "errors=patterns|limit|overflow|null",
+        "predicates=allow|reject|null|primitive",
+        "merge=9|priority|order|short-circuit|identity",
+        "undecided=leaf|counters|primitive|rejection",
+        "configuration=default|custom|identity|one-shot"
+      ],
+      "25": [
+        "patterns=1836017660",
+        "limits=boundaries|array|depth|refs|bytes|negative",
+        "errors=patterns|limit|overflow|null",
+        "predicates=allow|reject|null|primitive",
+        "merge=9|priority|order|short-circuit|identity",
+        "undecided=leaf|counters|primitive|rejection",
+        "configuration=default|custom|identity|one-shot"
+      ]
+    }
+  }
+}
