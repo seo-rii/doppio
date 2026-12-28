@@ -1,4 +1,5 @@
 import test from 'node:test';
+import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import {assess, indexDescriptors, summarize, fingerprint, checkEdition} from './java_se_linkage.mjs';
 
@@ -90,4 +91,17 @@ test('inherited source views require the native shadow, owner and path', () => {
   image.get('B').interfaces = [];
   image.get('I').members.set('method:size',new Map([['()I',1025]]));
   assert.equal(compare(view).state,'added-final');
+});
+
+test('each locked Java SE view is present and the missing identity set is empty', () => {
+  const lock = JSON.parse(fs.readFileSync(new URL('java_se_linkage.lock.json',import.meta.url)));
+  assert.deepEqual(lock.map(e => e.edition),[21,25]);
+  for (const {edition,rows,totals,gapsSha256} of lock) {
+    const [types,declared,inherited] = edition === 21 ? [4017,46192,117972] : [4284,48328,122275];
+    assert.equal(rows,types+declared+inherited);
+    assert.deepEqual(totals,{
+      types:{'shape-present':types},declared:{'shape-present':declared},inherited:{'shape-present':inherited}
+    });
+    assert.equal(gapsSha256,fingerprint([]));
+  }
 });

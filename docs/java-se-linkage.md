@@ -56,30 +56,71 @@ The normal CI run only reads this lock.
   gap. Host-generated classes and VM intrinsics need separate checks.
 - The shared image contains some APIs from later releases. The check asks
   which required declarations are available for each release. It does not
-  reject every extra declaration. A green job can still have outstanding
-  gaps. No product certification or complete Java SE verdict follows.
+  reject every extra declaration. A clean result establishes the measured
+  declaration profile. Java SE conformance also requires language, VM,
+  runtime behavior and host integration evidence.
 
-## Current declaration differences
+## Current declaration comparison
 
-In the [locked comparison](../ci/java_se_linkage.lock.json), every
-required type has the expected binary name, kind and checked flags. The
-remaining differences are member views. An inherited view counts once per
-exposing type and may repeat the same underlying declaration.
+The [locked comparison](../ci/java_se_linkage.lock.json) covers each
+exported source view separately, including the same inherited member exposed
+by several types. The type, declared member and inherited member counts
+sum to the full denominator for each edition.
 
-| Reference | Type matches | Views checked | Declared gaps | Inherited gaps | Total gaps |
+| Reference | Types | Declared | Inherited | Total checked | Differences |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Java 21 | 4,017 | 168,181 | 324 | 116 | 440 |
-| Java 25 | 4,284 | 174,887 | 383 | 126 | 509 |
+| Java 21 | 4,017 | 46,192 | 117,972 | 168,181 | 0 |
+| Java 25 | 4,284 | 48,328 | 122,275 | 174,887 | 0 |
 
-For example, the outstanding declarations include socket options,
-scheduled fork/join operations in Java 25 and Swing text rendering. The
-ledger also records visibility and modifier differences. Inspect the
-specific entries before choosing a compatibility fix.
+The previous image at [3b0bd677](https://github.com/seo-rii/doppio/commit/3b0bd677f3a8e88a8c436ee63e6d892b7d52f5c4)
+had 440 differences on Java 21 and 509 on Java 25. Of those, 24 per
+edition arose from inherited views where javac lists an interface member
+or a visible ancestor and a class-chain lookup reaches a different
+declaration. For example, `StandardProtocolFamily.name()` also has a
+`ProtocolFamily` view, while the actual implementation is final on
+`Enum`. A private field can similarly hide a public interface field.
+
+The checker reads the pinned JDK's class resources without class initialization.
+For these cases it requires the same lookup result, intervening owner and
+flags in the reference and guest, and verifies that the original owner is
+reachable with the same declared descriptor and flags. Both identities
+remain in the ledger as `foundOn` and `nativeShadow`. Removing an interface,
+deleting its declaration or changing the intervening flags fails the
+[negative controls](../ci/java_se_linkage_test.mjs). The census and
+descriptor digests are unchanged.
+
+To list any direct member differences in a new build, run
 
 ```sh
 gzip -dc build/java-se-linkage/jdk25.jsonl.gz |
   jq -r 'select(.group == "declared" and .state != "shape-present") | [.owner, .id, .descriptor, .state] | @tsv'
 ```
+
+## Tests for the remaining member groups
+
+The [platform comparisons](../ci/java_platform_members_test.mjs) use the
+same pinned class files on each reference JVM, Node and Chromium. They
+cover integer and decimal roots, stack metadata, process readers, class
+transformers, default proxy methods, provider dispatch, scoped subjects,
+byte views, coordinate combinators and localized parsing. The
+[format data extractor](../ci/locale_formats.mjs) verifies the generated
+templates, day periods and compact affixes against the two SDKs. The
+data covers a fixed set of templates, hourly samples, noon and midnight.
+Additional skeletons, grammatical forms and regional time-zone preferences
+need separate tests.
+
+The [foreign view probe](../ci/foreign_views.mjs) checks buffer aliasing,
+typed pointer paths, cleanup, scope expiration and linker options.
+The VM exposes registered WebAssembly exports. A raw number cannot grant
+access to arbitrary host memory, and loading arbitrary native libraries
+is outside the supported host interface. The scalar calling convention
+does not implement general C aggregate or variadic ABI lowering.
+
+See the [utility checks](util-profiles.md), [network and NIO checks](network-nio.md)
+and [headless checks](headless-desktop.md) for host and provider boundaries.
+The new [desktop comparison](../ci/desktop_compatibility.mjs) exercises
+offscreen painting, models and focus behavior. It cannot establish native
+window system, hardware input or display equivalence.
 
 ## Behavioral coverage
 
