@@ -12,6 +12,15 @@ import java.util.Optional;
 
 /** Selected field/array execution; memory-order conformance is tracked separately. */
 public abstract class VarHandle implements Constable {
+  // A common monitor orders guest memory accesses across cooperative threads.
+  // Use the stronger full fence for the directional modes as well.
+  private static final Object FENCE = new Object();
+  public static void fullFence() { synchronized (FENCE) {} }
+  public static void acquireFence() { fullFence(); }
+  public static void releaseFence() { fullFence(); }
+  public static void loadLoadFence() { fullFence(); }
+  public static void storeStoreFence() { fullFence(); }
+
   final Class<?> valueType;
   final List<Class<?>> coordinates;
   final boolean readOnly;

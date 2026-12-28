@@ -27,7 +27,7 @@ import ClassLoader = Doppio.VM.ClassFile.ClassLoader;
 import * as JVMTypes from '../../includes/JVMTypes';
 import {setImmediate} from 'browserfs';
 import {refreshMemberNameMethodTarget} from '../method_handles';
-import {getKnownNestHost, resolveNestHost, registerHiddenNestHost, isVirtualMachineError} from '../ClassAccess';
+import {accessClassNest, getKnownNestHost, resolveNestHost, registerHiddenNestHost, isVirtualMachineError} from '../ClassAccess';
 import varHandleNatives from './java_lang_invoke';
 import nominalConstantNatives from './java_lang_constant';
 
@@ -253,6 +253,22 @@ export default function (): any {
   }
 
   class java_lang_Class {
+    public static 'getNestHost()Ljava/lang/Class;'(thread: JVMThread, self: JVMTypes.java_lang_Class): any {
+      return accessClassNest('getNestHost()Ljava/lang/Class;', thread, self);
+    }
+
+    public static 'getNestMembers()[Ljava/lang/Class;'(thread: JVMThread, self: JVMTypes.java_lang_Class): any {
+      return accessClassNest('getNestMembers()[Ljava/lang/Class;', thread, self);
+    }
+
+    public static 'isNestmateOf(Ljava/lang/Class;)Z'(thread: JVMThread, self: JVMTypes.java_lang_Class, other: JVMTypes.java_lang_Class): any {
+      return accessClassNest('isNestmateOf(Ljava/lang/Class;)Z', thread, self, other);
+    }
+
+    public static 'forPrimitiveName(Ljava/lang/String;)Ljava/lang/Class;'(thread: JVMThread, name: JVMTypes.java_lang_String): JVMTypes.java_lang_Class {
+      if (!isNotNull(thread, name) || !/^(boolean|byte|char|short|int|float|long|double|void)$/.test(name.toString())) return null;
+      return java_lang_Class['getPrimitiveClass(Ljava/lang/String;)Ljava/lang/Class;'](thread, name);
+    }
     public static 'forName(Ljava/lang/Module;Ljava/lang/String;)Ljava/lang/Class;' = moduleClass;
 
     public static 'forName0(Ljava/lang/String;ZLjava/lang/ClassLoader;Ljava/lang/Class;)Ljava/lang/Class;'(thread: JVMThread, jvmStr: JVMTypes.java_lang_String, initialize: number, jclo: JVMTypes.java_lang_ClassLoader, caller: JVMTypes.java_lang_Class): void {
@@ -2070,6 +2086,10 @@ export default function (): any {
   }
 
   class java_lang_Thread {
+    public static 'threadId()J'(thread: JVMThread, self: JVMTypes.java_lang_Thread): Long {
+      const id = (<any>self)['java/lang/Thread/tid'];
+      return id == null ? Long.fromNumber(self.$thread.getRef()) : id;
+    }
 
     public static 'currentThread()Ljava/lang/Thread;'(thread: JVMThread): JVMTypes.java_lang_Thread {
       return thread.getJVMObject();

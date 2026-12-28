@@ -1,7 +1,8 @@
 import {ClassData, ReferenceClassData, ArrayClassData} from './ClassData';
 import {JVMThread} from './threading';
 import {moduleAccess} from './ModuleGraph';
-import {Flags} from './util';
+import {Flags, newArrayFromData} from './util';
+import {setImmediate} from 'browserfs';
 import {ThreadStatus} from './enums';
 import * as JVMTypes from '../includes/JVMTypes';
 
@@ -218,4 +219,47 @@ export function resolveMemberAccess(thread: JVMThread, caller: ReferenceClass,
     resolveNestHost(thread, declaring, declaringHost =>
       callback(declaringHost === null ? null : callerHost === declaringHost));
   });
+}
+
+/** Nest resolution is shared by reflection and legacy synthetic calls. */
+export function accessClassNest(classNestSignature: string, thread: JVMThread, javaThis: JVMTypes.java_lang_Class,
+    otherClass?: JVMTypes.java_lang_Class): any {
+  var cls = javaThis.$cls;
+  if (classNestSignature === 'getNestHost()Ljava/lang/Class;') {
+    if (!(cls instanceof ReferenceClassData)) {
+      return javaThis;
+    }
+    var knownHost = getKnownNestHost(cls);
+    if (knownHost !== null) return knownHost.getClassObject(thread);
+    thread.setStatus(ThreadStatus.ASYNC_WAITING);
+    setImmediate(() => resolveNestHost(thread, <ReferenceClassData<JVMTypes.java_lang_Object>> cls, nestHost => {
+      if (nestHost !== null) thread.asyncReturn(nestHost.getClassObject(thread));
+    }));
+    return null;
+  }
+  if (classNestSignature === 'isNestmateOf(Ljava/lang/Class;)Z') {
+    if (otherClass === null) {
+      thread.throwNewException('Ljava/lang/NullPointerException;', '');
+      return null;
+    }
+    if (cls === otherClass.$cls) return 1;
+    if (!(cls instanceof ReferenceClassData) || !(otherClass.$cls instanceof ReferenceClassData)) return 0;
+    var leftHost = getKnownNestHost(cls), rightHost = getKnownNestHost(otherClass.$cls);
+    if (leftHost !== null && rightHost !== null) return leftHost === rightHost ? 1 : 0;
+    thread.setStatus(ThreadStatus.ASYNC_WAITING);
+    setImmediate(() => resolveNestHost(thread, <ReferenceClassData<JVMTypes.java_lang_Object>> cls, nestHost => {
+      if (nestHost !== null) resolveNestHost(thread, <ReferenceClassData<JVMTypes.java_lang_Object>> otherClass.$cls,
+        otherHost => { if (otherHost !== null) thread.asyncReturn(nestHost === otherHost ? 1 : 0); });
+    }));
+    return null;
+  }
+  if (!(cls instanceof ReferenceClassData)) {
+    return newArrayFromData<JVMTypes.java_lang_Class>(thread, thread.getBsCl(), '[Ljava/lang/Class;', [javaThis]);
+  }
+  thread.setStatus(ThreadStatus.ASYNC_WAITING);
+  setImmediate(() => resolveNestMembers(thread, <ReferenceClassData<JVMTypes.java_lang_Object>> cls, members => {
+    if (members !== null) thread.asyncReturn(newArrayFromData<JVMTypes.java_lang_Class>(
+      thread, thread.getBsCl(), '[Ljava/lang/Class;', members.map(member => member.getClassObject(thread))));
+  }));
+  return null;
 }

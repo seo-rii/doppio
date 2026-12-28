@@ -1446,12 +1446,12 @@ function addStaticNoopModernOverlay(data: Buffer, name: string, descriptor: stri
 
 /** Named-module operations added to retained bootstrap classes. Keep
  * existing methods and Code intact, including the classpath service loader. */
-function addModuleNative(data: Buffer, name: string, descriptor: string, signature: string): Buffer {
+function addBootstrapNative(data: Buffer, name: string, descriptor: string, signature: string, flags = 0x0109): Buffer {
   const pool = constantPoolEnd(data), table = methodsInfo(data, pool.offset);
   return Buffer.concat([data.slice(0, 8), u2(pool.count + 4), data.slice(10, pool.offset),
     utf8Constant(name), utf8Constant(descriptor), utf8Constant('Signature'), utf8Constant(signature),
     data.slice(pool.offset, table.countOffset), u2(table.count + 1),
-    data.slice(table.countOffset + 2, table.endOffset), u2(0x0109), u2(pool.count), u2(pool.count + 1),
+    data.slice(table.countOffset + 2, table.endOffset), u2(flags), u2(pool.count), u2(pool.count + 1),
     u2(1), u2(pool.count + 2), u4(2), u2(pool.count + 3), data.slice(table.endOffset)]);
 }
 
@@ -5133,7 +5133,7 @@ export function applyModernBootstrapOverlays(typeStr: string, data: Buffer, unic
     data = addJavaLangClassModernOverlays(data);
   }
   if (typeStr === 'Ljava/util/ServiceLoader;') {
-    data = addModuleNative(data, 'load', '(Ljava/lang/ModuleLayer;Ljava/lang/Class;)Ljava/util/ServiceLoader;',
+    data = addBootstrapNative(data, 'load', '(Ljava/lang/ModuleLayer;Ljava/lang/Class;)Ljava/util/ServiceLoader;',
       '<S:Ljava/lang/Object;>(Ljava/lang/ModuleLayer;Ljava/lang/Class<TS;>;)Ljava/util/ServiceLoader<TS;>;');
     data = addLibraryOverlays(data, typeStr);
   }
@@ -5258,8 +5258,18 @@ export function applyModernBootstrapOverlays(typeStr: string, data: Buffer, unic
   }
   if (typeStr === 'Ljava/lang/Class;') {
     data = addHiddenCanonicalNameOverlay(data);
-    data = addModuleNative(data, 'forName', '(Ljava/lang/Module;Ljava/lang/String;)Ljava/lang/Class;',
+    data = addBootstrapNative(data, 'forName', '(Ljava/lang/Module;Ljava/lang/String;)Ljava/lang/Class;',
       '(Ljava/lang/Module;Ljava/lang/String;)Ljava/lang/Class<*>;');
+  }
+  if (typeStr === 'Ljava/lang/Class;') {
+    data = addBootstrapNative(data, 'getNestHost', '()Ljava/lang/Class;', '()Ljava/lang/Class<*>;', 0x0101);
+    data = addBootstrapNative(data, 'getNestMembers', '()[Ljava/lang/Class;', '()[Ljava/lang/Class<*>;', 0x0101);
+    data = addBootstrapNative(data, 'isNestmateOf', '(Ljava/lang/Class;)Z', '(Ljava/lang/Class<*>;)Z', 0x0101);
+    data = addBootstrapNative(data, 'forPrimitiveName', '(Ljava/lang/String;)Ljava/lang/Class;',
+      '(Ljava/lang/String;)Ljava/lang/Class<*>;');
+  }
+  if (typeStr === 'Ljava/lang/Thread;') {
+    data = addBootstrapNative(data, 'threadId', '()J', '()J', 0x0111);
   }
   if (typeStr === 'Ljava/lang/Runtime;' || typeStr === 'Ljava/lang/Runtime$Version;') {
     data = addNestedTypeMetadata(data, 'java/lang/Runtime', 'Version', 0x0019);

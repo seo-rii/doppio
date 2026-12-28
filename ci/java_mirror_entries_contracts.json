@@ -1,0 +1,32 @@
+{
+  "MirrorEntries": {
+    "source": "a5e4a8bd3c6696b921985c9ac21160b86901686adc2fe681a0f5b9df52764a3e",
+    "trees": {
+      "21": "052775c0dd2eae879ff5549beb0089311a9e14c7b89b6d0819ca98ec775981a4",
+      "25": "afa1e7a032a6d2179b997718580060d1a3b695314b3d40d2eebe34f0100e58a7"
+    },
+    "output": {
+      "21": [
+        "nests=direct|reflect|array|primitive",
+        "thread=identity|final",
+        "fence=full|acquire|store|load|release"
+      ],
+      "25": [
+        "nests=direct|reflect|array|primitive",
+        "thread=identity|final",
+        "fence=full|acquire|store|load|release"
+      ]
+    }
+  },
+  "PrimitiveNames": {
+    "source": "d6120ab09b6fba495be2c2c1566ce8c7b47a3d95ddcc1a771d3d44ffb37774e5",
+    "trees": {
+      "25": "c6ce0b37b20e36e1a3205e2680af046d6e4f582edf1f741a1e921258a7b434ad"
+    },
+    "output": {
+      "25": [
+        "primitive=name|unknown|null"
+      ]
+    }
+  }
+}
