@@ -2133,6 +2133,9 @@ expanded.
 
 ## Known NIO File Gaps
 
+See [Network, TLS and NIO compatibility](network-nio.md) for the provider,
+charset, selector, mapped-segment and HTTP comparisons on Java 21 and 25.
+
 - `java.nio.file.Path` preserves the existing Doppio Java 8-era abstract
   interface surface and adds the tested Java 11 static factories
   `Path.of(String, String...)` and `Path.of(URI)`.
