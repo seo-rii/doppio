@@ -439,10 +439,45 @@ test('core text and arithmetic methods retain their API flags and exact helper b
   }
 });
 
+const unitOwner = 'java/util/concurrent/TimeUnit';
+const conversions = ['toNanos', 'toMicros', 'toMillis', 'toSeconds', 'toMinutes', 'toHours', 'toDays'];
+const unitBodies = new Set([...conversions.map(name => name + '(J)J'), 'convert(JL' + unitOwner + ';)J',
+  'excessNanos(JJ)I', '<clinit>()V']);
+const unitMethod = (owner, name, desc) => owner === unitOwner && unitBodies.has(name + desc);
+
+test('the concrete TimeUnit delegates cover every unit, primitive conversion and timeout remainder', () => {
+  const actual = new Set();
+  for (const {className, member, input} of inventory.generated) {
+    if (!unitMethod(className, member.name, member.descriptor)) continue;
+    actual.add(member.name + member.descriptor);
+    const instructions = decodeMethodCode(input).instructions;
+    if (member.name === '<clinit>') {
+      const initializers = instructions.filter(i => i.opcode === 0xb7);
+      assert.equal(initializers.length, 7);
+      for (const op of initializers) {
+        const target = input.constantPool.get(op.cpIndex);
+        assert.equal(target.classInfo.name, 'L' + unitOwner + ';');
+        assert.equal(target.nameAndTypeInfo.name, '<init>');
+        assert.equal(target.nameAndTypeInfo.descriptor, '(Ljava/lang/String;I)V');
+      }
+      continue;
+    }
+    const invoke = instructions.at(-2);
+    assert.equal(invoke.opcode, 0xb8);
+    const target = input.constantPool.get(invoke.cpIndex);
+    assert.equal(target.classInfo.name, 'Ljava/util/concurrent/DoppioTimeScales;');
+    const conversion = conversions.includes(member.name);
+    assert.equal(target.nameAndTypeInfo.name, conversion ? 'toUnit' : member.name);
+    assert.equal(target.nameAndTypeInfo.descriptor,
+      '(L' + unitOwner + ';' + (conversion ? 'JI)J' : member.descriptor.slice(1)));
+  }
+  assert.deepEqual(actual, unitBodies);
+});
+
 test('E1 and ServiceLoader add 19 delegates while preserving the 152 D4 and earlier overlay bodies', () => {
   assert.equal(inventory.selected.length, 73);
-  assert.equal(inventory.generated.length, 560);
-  assert.equal(inventory.unchanged, 2638);
+  assert.equal(inventory.generated.length, 570);
+  assert.equal(inventory.unchanged, 2628);
   assert.equal(inventory.generated.filter(entry => isNominalConstantDelegate(entry.className, entry.member.name)).length, 3);
   assert.equal(nominalDescriptorAliases.length, 1, 'Only the held-type descriptor native redirects a stock MethodType method');
   assert.equal(inventory.generated.filter(entry => isHiddenClassDelegate(entry.className, entry.member.name)).length, 15);
@@ -452,6 +487,7 @@ test('E1 and ServiceLoader add 19 delegates while preserving the 152 D4 and earl
     [className, member.name, member.descriptor, member.flags, member.code.maxStack, member.code.maxLocals,
       bytes.toString('hex')]);
   const beforeCore = identity.filter(([owner,name,descriptor]) =>
+    !unitMethod(owner,name,descriptor) &&
     !(owner === 'java/time/Duration' && name === 'truncatedTo' && descriptor === '(Ljava/time/temporal/TemporalUnit;)Ljava/time/Duration;') &&
     !valueDescriptor(owner,name) && !regexMethod(owner,name) && !numericMethod(owner,name,descriptor) && !coreLibraryMethod(owner,name,descriptor));
   assert.equal(beforeCore.length, 483);
@@ -871,7 +907,7 @@ test('every generated overlay body passes pure decoding and type checking withou
   const {failures, obligations} = verifyAll(inventory.generated);
   assert.deepEqual(failures, []);
   assert.ok(obligations > 0, 'symbolic obligations are retained, not bypassed or claimed discharged');
-  t.diagnostic('560 generated methods checked; ' + obligations + ' metadata obligations remain for linking');
+  t.diagnostic('570 generated methods checked; ' + obligations + ' metadata obligations remain for linking');
 });
 
 test('all original and generated Code methods in transformed bootstrap classes pass pure verification', t => {

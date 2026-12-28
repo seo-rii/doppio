@@ -2771,6 +2771,84 @@ function addJavaLangMathModernOverlays(data: Buffer): Buffer {
   ]);
 }
 
+/**
+ * The SDK's TimeUnit is an abstract enum with seven anonymous subclasses.
+ * Replace those factories and their dispatch together. Keep the three SDK
+ * timeout methods and the earlier ChronoUnit/Duration overlays byte-for-byte.
+ */
+function makeTimeUnitConcrete(data: Buffer): Buffer {
+  const names: {[index: number]: string} = {}, offsets: number[] = [];
+  const pool = constantPoolEnd(data, names, undefined, offsets), table = methodsInfo(data, pool.offset);
+  const owner = data.readUInt16BE(pool.offset + 2), type = 'Ljava/util/concurrent/TimeUnit;';
+  const extra: Buffer[] = [], methods: Buffer[] = [], attrs: Buffer[] = [];
+  const add = (bytes: Buffer) => pool.count + extra.push(bytes) - 1;
+  const utf = (s: string) => add(utf8Constant(s));
+  const ref = (tag: number, ...indices: number[]) => add(Buffer.concat([Buffer.from([tag]), ...indices.map(u2)]));
+  const helper = ref(7, utf('java/util/concurrent/DoppioTimeScales')), code = utf('Code');
+  const call = (target: number, name: string, desc: string) => ref(10, target, ref(12, utf(name), utf(desc)));
+  const constructor = call(owner, '<init>', '(Ljava/lang/String;I)V');
+  const toUnit = call(helper, 'toUnit', '(' + type + 'JI)J');
+  const conversions = ['toNanos', 'toMicros', 'toMillis', 'toSeconds', 'toMinutes', 'toHours', 'toDays'];
+  function delegate(at: number, slots: number, stack: number, loads: number[], target: number, remainder = false): void {
+    const body = Buffer.concat([Buffer.from(loads), Buffer.from([0xb8]), u2(target), Buffer.from([remainder ? 0xac : 0xad])]);
+    methods.push(Buffer.concat([u2(remainder ? 0 : 1), data.slice(at + 2, at + 6), u2(1),
+      u2(code), u4(12 + body.length), u2(stack), u2(slots), u4(body.length), body, u2(0), u2(0)]));
+  }
+
+  let delegated = 0, initialized = false, removedBridge = false, removedClasses = false;
+  for (let at = table.countOffset + 2; at < table.endOffset; at = skipMember(data, at)) {
+    const name = names[data.readUInt16BE(at + 2)], desc = names[data.readUInt16BE(at + 4)];
+    const unit = conversions.indexOf(name);
+    if (name === '<init>' && desc === '(Ljava/lang/String;ILjava/util/concurrent/TimeUnit$1;)V' &&
+        data.readUInt16BE(at) === 0x1000) {
+      // No anonymous subtype remains to call this synthetic access constructor.
+      removedBridge = true;
+    } else if (name === 'excessNanos' && desc === '(JJ)I' && data.readUInt16BE(at) === 0x400) {
+      delegate(at, 5, 5, [0x2a, 0x1f, 0x21], call(helper, name, '(' + type + 'JJ)I'), true);
+      delegated++;
+    } else if (unit >= 0 && desc === '(J)J') {
+      delegate(at, 3, 4, [0x2a, 0x1f].concat(unit === 6 ? [0x10, 6] : [3 + unit]), toUnit);
+      delegated++;
+    } else if (name === 'convert' && desc === '(J' + type + ')J') {
+      delegate(at, 4, 4, [0x2a, 0x1f, 0x2d], call(helper, name, '(' + type + 'J' + type + ')J'));
+      delegated++;
+    } else if (name === '<clinit>') {
+      const init = Buffer.from(data.slice(at, skipMember(data, at)));
+      if (names[init.readUInt16BE(8)] !== 'Code' || init.readUInt32BE(18) !== 144)
+        throw new Error('Unexpected TimeUnit initializer');
+      for (let i = 0; i < conversions.length; i++) {
+        // The final ordinal is bipush 6, all preceding ordinals are iconst.
+        const start = 22 + i * 13, invoke = start + (i === 6 ? 8 : 7);
+        const original = offsets[init.readUInt16BE(start + 1)];
+        if (init[start] !== 0xbb || init[invoke] !== 0xb7 || init[invoke + 3] !== 0xb3 ||
+            names[data.readUInt16BE(original + 1)] !== 'java/util/concurrent/TimeUnit$' + (i + 1))
+          throw new Error('Unexpected TimeUnit constant at ' + i);
+        init.writeUInt16BE(owner, start + 1);
+        init.writeUInt16BE(constructor, invoke + 1);
+      }
+      methods.push(init);
+      initialized = true;
+    } else methods.push(data.slice(at, skipMember(data, at)));
+  }
+  for (let at = table.endOffset + 2; at < data.length;) {
+    const end = at + 6 + data.readUInt32BE(at + 2);
+    if (names[data.readUInt16BE(at)] === 'InnerClasses') {
+      if (data.readUInt16BE(at + 6) !== 7) throw new Error('Unexpected TimeUnit nested types');
+      for (let i = at + 8; i < end; i += 8) {
+        const cls = offsets[data.readUInt16BE(i)];
+        if (!/^java\/util\/concurrent\/TimeUnit\$[1-7]$/.test(names[data.readUInt16BE(cls + 1)]))
+          throw new Error('Unexpected TimeUnit inner class');
+      }
+      removedClasses = true;
+    } else attrs.push(data.slice(at, end));
+    at = end;
+  }
+  if (data.readUInt16BE(pool.offset) !== 0x4421 || delegated !== 9 || !initialized || !removedBridge || !removedClasses)
+    throw new Error('Incompatible SDK TimeUnit');
+  return Buffer.concat([data.slice(0, 8), u2(pool.count + extra.length), data.slice(10, pool.offset), ...extra,
+    u2(0x4031), data.slice(pool.offset + 2, table.countOffset), u2(methods.length), ...methods, u2(attrs.length), ...attrs]);
+}
+
 function addJavaUtilConcurrentTimeUnitModernOverlays(data: Buffer): Buffer {
   var cp = constantPoolEnd(data),
     overlays: Array<{
@@ -5244,7 +5322,7 @@ export function applyModernBootstrapOverlays(typeStr: string, data: Buffer, unic
     data = addTextOverlays(addJavaLangStringIndexOfRangeOverlays(data), true);
   }
   if (typeStr === 'Ljava/util/concurrent/TimeUnit;') {
-    data = addJavaUtilConcurrentTimeUnitModernOverlays(data);
+    data = makeTimeUnitConcrete(addJavaUtilConcurrentTimeUnitModernOverlays(data));
   }
   if (typeStr === 'Ljava/time/Duration;') {
     data = addJavaTimeDurationModernOverlays(data);

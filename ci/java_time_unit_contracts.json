@@ -1,0 +1,25 @@
+{
+  "UnitConversions": {
+    "source": "f4a72fbd39e49a5500f5711e9686d43324551e634d9866d1652deb92ead70aa6",
+    "trees": {
+      "21": "665cd4ef5c981a34ace162c1f63eae3b77e3ad63dd3f3f818f2f36a4e7114bd0",
+      "25": "3e96e46094aac555e51277f36c5383a3c23db756b1f1fefdf80e8d723425d2bd"
+    },
+    "output": {
+      "21": [
+        "identity=enum|final|constants|ordinals|chrono|copies",
+        "scales=1856011641755597470",
+        "duration=-9022248105843774667",
+        "errors=null|unsupported",
+        "timeouts=nonpositive|monitor|join|submillisecond|interrupt"
+      ],
+      "25": [
+        "identity=enum|final|constants|ordinals|chrono|copies",
+        "scales=1856011641755597470",
+        "duration=-9022248105843774667",
+        "errors=null|unsupported",
+        "timeouts=nonpositive|monitor|join|submillisecond|interrupt"
+      ]
+    }
+  }
+}
