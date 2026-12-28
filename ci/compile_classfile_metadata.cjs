@@ -16,6 +16,7 @@ const supportEntries = [
   // XML shims use the retained JAXP providers, DOM/SAX contracts and
   // Xalan node-set results. The compiler support tree is never packaged.
   'javax/xml/', 'org/w3c/dom/', 'org/xml/sax/', 'com/sun/org/apache/xpath/internal/',
+  'javax/imageio/',
   'java/sql/Connection.class', 'java/sql/SQLException.class', 'java/sql/SQLType.class',
   'java/sql/Wrapper.class', 'javax/sql/PooledConnection.class', 'javax/sql/XAConnection.class',
   // Compile the model replacements against unchanged Java 8 language-model
