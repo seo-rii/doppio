@@ -5084,7 +5084,7 @@ function modernJava(grunt: IGrunt) {
     });
     // Nested API types absent from the stock Java 8 archive must be the
     // same compiled and overlaid bytes used by the runtime.
-    for (const entry of [hiddenOptionEntry, providerEntry, countryEntry, ...loggerClasses]) {
+    for (const entry of [hiddenOptionEntry, providerEntry, countryEntry, 'java/lang/Enum$EnumDesc.class', ...loggerClasses]) {
       const compiled = path.join('classes/modern_classlib/out', entry);
       const bytes = transformer.applyModernBootstrapOverlays(
         'L' + entry.slice(0, -'.class'.length) + ';', fs.readFileSync(compiled));
@@ -5098,6 +5098,7 @@ function modernJava(grunt: IGrunt) {
     var expectedTransformedClasses = [
       'com/sun/org/apache/xerces/internal/dom/ElementImpl.class',
       'java/lang/AbstractStringBuilder.class',
+      'java/lang/Boolean.class',
       'java/lang/Byte.class',
       'java/lang/Character$UnicodeBlock.class',
       'java/lang/Character$UnicodeScript.class',
@@ -5105,6 +5106,8 @@ function modernJava(grunt: IGrunt) {
       'java/lang/Class.class',
       'java/lang/ClassLoader.class',
       'java/lang/Double.class',
+      'java/lang/Enum$EnumDesc.class',
+      'java/lang/Enum.class',
       'java/lang/Float.class',
       'java/lang/Integer.class',
       'java/lang/Long.class',

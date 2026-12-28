@@ -41,7 +41,8 @@ const {LookupTable} = load('opcodes');
 const {OpCode, ThreadStatus} = require(path.join(runtime, 'src/enums'));
 const natives = load('natives/java_lang').default();
 const nominalTypes = ['Integer', 'Long', 'Float', 'Double', 'String'];
-const rejectedTypes = ['Boolean', 'Byte', 'Short', 'Character', 'Object'];
+const dynamicTypes = ['Boolean', 'Byte', 'Short', 'Character', 'Enum'];
+const rejectedTypes = [...dynamicTypes, 'Object'];
 const constantDescName = 'Ljava/lang/constant/ConstantDesc;';
 const resolveName = 'resolveConstantDesc';
 const parameterDescriptor = '(Ljava/lang/invoke/MethodHandles$Lookup;)';
@@ -67,11 +68,11 @@ function signature(bytes, layout) {
   return attr ? layout.pool[bytes.readUInt16BE(attr.body)].value : null;
 }
 
-test('compiler-facing bootstrap artifact carries the same five nominal overlays as the runtime',
+test('compiler-facing bootstrap artifact carries the same value descriptor overlays as the runtime',
   {skip: process.env.DOPPIO_VERIFY_SOURCE === '1' ? 'Requires the rebuilt compiler-facing artifact' : false}, () => {
     const artifact = path.join(root, 'build/modern-bootstrap-overlay/modern-bootstrap.jar');
     const entries = execFileSync('unzip', ['-Z1', artifact], {encoding: 'utf8', timeout: 10000}).trim().split('\n');
-    for (const name of nominalTypes) {
+    for (const name of [...nominalTypes, ...dynamicTypes]) {
       const entry = 'java/lang/' + name + '.class';
       assert.equal(entries.filter(value => value === entry).length, 1, 'Exact compiler class ' + entry);
       const bytes = execFileSync('unzip', ['-p', artifact, entry], {timeout: 10000});
@@ -93,7 +94,9 @@ function world() {
     'classes/modern_classlib/out/java/lang/constant/ConstantDesc.class'));
   function define(name) {
     if (definitions.has(name)) return definitions.get(name);
-    const raw = name === 'java/lang/constant/ConstantDesc' ? constantDescBytes : stock(name);
+    const raw = name === 'java/lang/constant/ConstantDesc' ? constantDescBytes :
+      name === 'java/lang/constant/Constable' ? fs.readFileSync(path.join(root,
+        'classes/modern_classlib/out/java/lang/constant/Constable.class')) : stock(name);
     const cls = new ReferenceClassData(applyModernBootstrapOverlays('L' + name + ';', raw), null, bootstrap);
     definitions.set(name, cls);
     bootstrap.addClass(cls.getInternalName(), cls);
@@ -140,7 +143,7 @@ function threadFor(receiverClass) {
 }
 
 for (const name of nominalTypes) {
-  test(name + ' gains only the exact ConstantDesc role and preserves class generic metadata', () => {
+  test(name + ' gains Constable and ConstantDesc and preserves class generic metadata', () => {
     const original = stock('java/lang/' + name), copy = Buffer.from(original);
     const overlaid = applyModernBootstrapOverlays('Ljava/lang/' + name + ';', original);
     const before = readStructureLayout(original), after = readStructureLayout(overlaid);
@@ -148,10 +151,11 @@ for (const name of nominalTypes) {
     assert.deepEqual(overlaid.subarray(0, 8), original.subarray(0, 8), 'Keep minor/major version');
     assert.deepEqual(overlaid.subarray(10, before.flagsOffset), original.subarray(10, before.flagsOffset),
       'Append constants without changing old operands or shared UTF-8 entries');
-    assert.deepEqual(interfaces(overlaid, after), [...interfaces(original, before), 'java/lang/constant/ConstantDesc']);
-    assert.equal(signature(overlaid, after), signature(original, before) + 'Ljava/lang/constant/ConstantDesc;');
-    assert.equal(after.methods.entries.some(method => method.name === 'describeConstable'), false,
-      'Constable is a separate, deliberately unmodified compatibility unit');
+    assert.deepEqual(interfaces(overlaid, after), [...interfaces(original, before),
+      'java/lang/constant/Constable', 'java/lang/constant/ConstantDesc']);
+    assert.equal(signature(overlaid, after), signature(original, before) +
+      'Ljava/lang/constant/Constable;Ljava/lang/constant/ConstantDesc;');
+    assert.equal(after.methods.entries.filter(method => method.name === 'describeConstable').length, 1);
     for (const member of [...before.fields.entries, ...before.methods.entries]) {
       const entries = before.fields.entries.includes(member) ? after.fields.entries : after.methods.entries;
       const retained = entries.find(other => other.name === member.name && other.descriptor === member.descriptor);
@@ -229,6 +233,27 @@ for (const name of nominalTypes) {
     const w = world(), cls = w.define('java/lang/' + name), foreign = w.foreignInterface();
     assert.equal(cls.isCastable(foreign), false);
     assert.ok(w.iface !== foreign);
+  });
+}
+
+for (const name of [...nominalTypes, ...dynamicTypes]) {
+  test(name + ' exposes one exact Constable binding and a typed Optional signature', () => {
+    const owner = 'java/lang/' + name;
+    const raw = stock(owner), bytes = applyModernBootstrapOverlays('L' + owner + ';', raw);
+    const layout = readStructureLayout(bytes);
+    const member = layout.methods.entries.find(entry => entry.name === 'describeConstable');
+    assert.equal(member.flags, name === 'Enum' ? 0x11 : 1);
+    assert.equal(member.descriptor, '()Ljava/util/Optional;');
+    assert.equal(interfaces(bytes, layout).filter(key => key === 'java/lang/constant/Constable').length, 1);
+    const value = name === 'Enum' ? 'Ljava/lang/Enum$EnumDesc<TE;>;' :
+      nominalTypes.includes(name) ? 'L' + owner + ';' : 'Ljava/lang/constant/DynamicConstantDesc<L' + owner + ';>;';
+    assert.equal(signature(bytes, {...layout, attributes: member.attributes}), '()Ljava/util/Optional<' + value + '>;');
+    const w = world();
+    const cls = w.define(owner), role = w.define('java/lang/constant/Constable');
+    assert.ok(cls.isCastable(role));
+    const selected = cls.selectMethod(role.getDeclaredMethod('describeConstable()Ljava/util/Optional;'));
+    assert.equal(selected.kind, 'selected');
+    assert.equal(selected.method, cls.getDeclaredMethod('describeConstable()Ljava/util/Optional;'));
   });
 }
 

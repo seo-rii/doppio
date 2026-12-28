@@ -1,0 +1,27 @@
+{
+  "ValueDescriptors": {
+    "source": "a3dce50dde754e2bddeddd3196bcf2d2355738d584968cef8fbe8a88387a2d97",
+    "trees": {
+      "21": "eb755fb765bfc43ce13276917dde73fa40d86c379fa490289d1e8a7c7a738554",
+      "25": "60753b7c82758bff0ced28dacef7a7d5ecc83a266963e9a07e64e4e4daf0d66e"
+    },
+    "output": {
+      "21": [
+        "enum|owner|name|canonical|typed",
+        "type|nested|static|final|constable",
+        "enum|interface|resolve|missing",
+        "direct|constant-pool|identity",
+        "narrow|type|explicit-cast|value",
+        "boolean|descriptor|resolve"
+      ],
+      "25": [
+        "enum|owner|name|canonical|typed",
+        "type|nested|static|final|constable",
+        "enum|interface|resolve|missing",
+        "direct|constant-pool|identity",
+        "narrow|type|explicit-cast|value",
+        "boolean|descriptor|resolve"
+      ]
+    }
+  }
+}

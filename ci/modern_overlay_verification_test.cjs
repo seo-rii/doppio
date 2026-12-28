@@ -90,7 +90,7 @@ const additions = [
   'java/util/concurrent/atomic/AtomicReferenceArray'
 ];
 const exactClasses = [
-  ...additions, ...primitiveOwners,
+  ...additions, ...primitiveOwners, 'java/lang/Enum', 'java/lang/Boolean',
   'java/lang/Thread', 'java/lang/ref/Reference', 'java/lang/Class', 'java/lang/reflect/Executable',
   'java/lang/reflect/Constructor', 'java/lang/reflect/AccessibleObject', 'java/lang/reflect/Field',
   'sun/reflect/annotation/TypeAnnotation$LocationInfo', 'sun/reflect/annotation/AnnotatedTypeFactory',
@@ -380,6 +380,24 @@ const textDescriptors = {
 const arithmeticDescriptors = ['multiplyExact(JI)J','fma(DDD)D','fma(FFF)F','powExact(II)I','powExact(JI)J',
   'unsignedPowExact(II)I','unsignedPowExact(JI)J','unsignedMultiplyExact(II)I','unsignedMultiplyExact(JI)J',
   'unsignedMultiplyExact(JJ)J'];
+const valueOwners = [...primitiveOwners, 'java/lang/Character', 'java/lang/Boolean', 'java/lang/String', 'java/lang/Enum'];
+const valueDescriptor = (owner, name) => name === 'describeConstable' && valueOwners.includes(owner);
+test('all ten value descriptions call the correct Optional or descriptor factory', () => {
+  const added = inventory.generated.filter(({className,member}) => valueDescriptor(className, member.name));
+  assert.deepEqual(added.map(row => row.className).sort(), [...valueOwners].sort());
+  for (const {className, member, input} of added) {
+    const direct = ['Integer','Long','Float','Double','String'].includes(className.slice(10));
+    assert.equal(member.flags, className === 'java/lang/Enum' ? 0x11 : 1);
+    assert.equal(member.descriptor, '()Ljava/util/Optional;');
+    const invoke = decodeMethodCode(input).instructions.at(-2);
+    assert.equal(invoke.opcode, 0xb8);
+    const target = input.constantPool.get(invoke.cpIndex);
+    assert.equal(target.classInfo.name, direct ? 'Ljava/util/Optional;' : 'Ljava/lang/DoppioValueConstants;');
+    assert.equal(target.nameAndTypeInfo.name, direct ? 'of' : 'describe');
+    assert.equal(target.nameAndTypeInfo.descriptor, '(L' + (direct ? 'java/lang/Object' : className) + ';)Ljava/util/Optional;');
+  }
+});
+
 function regexMethod(owner, name) {
   return owner === 'java/util/regex/Pattern' && ['namedGroups','asMatchPredicate'].includes(name) ||
     owner === 'java/util/regex/Matcher' && ['hasMatch','namedGroups','appendReplacement','appendTail',
@@ -422,9 +440,9 @@ test('core text and arithmetic methods retain their API flags and exact helper b
 });
 
 test('E1 and ServiceLoader add 19 delegates while preserving the 152 D4 and earlier overlay bodies', () => {
-  assert.equal(inventory.selected.length, 71);
-  assert.equal(inventory.generated.length, 549);
-  assert.equal(inventory.unchanged, 2605);
+  assert.equal(inventory.selected.length, 73);
+  assert.equal(inventory.generated.length, 559);
+  assert.equal(inventory.unchanged, 2638);
   assert.equal(inventory.generated.filter(entry => isNominalConstantDelegate(entry.className, entry.member.name)).length, 3);
   assert.equal(nominalDescriptorAliases.length, 1, 'Only the held-type descriptor native redirects a stock MethodType method');
   assert.equal(inventory.generated.filter(entry => isHiddenClassDelegate(entry.className, entry.member.name)).length, 15);
@@ -434,7 +452,7 @@ test('E1 and ServiceLoader add 19 delegates while preserving the 152 D4 and earl
     [className, member.name, member.descriptor, member.flags, member.code.maxStack, member.code.maxLocals,
       bytes.toString('hex')]);
   const beforeCore = identity.filter(([owner,name,descriptor]) =>
-    !regexMethod(owner,name) && !numericMethod(owner,name,descriptor) && !coreLibraryMethod(owner,name,descriptor));
+    !valueDescriptor(owner,name) && !regexMethod(owner,name) && !numericMethod(owner,name,descriptor) && !coreLibraryMethod(owner,name,descriptor));
   assert.equal(beforeCore.length, 483);
   const earlier = beforeCore.filter(([owner,name]) => !additions.includes(owner) &&
     !(owner === 'java/nio/MappedByteBuffer' && name !== 'force'));
@@ -852,12 +870,12 @@ test('every generated overlay body passes pure decoding and type checking withou
   const {failures, obligations} = verifyAll(inventory.generated);
   assert.deepEqual(failures, []);
   assert.ok(obligations > 0, 'symbolic obligations are retained, not bypassed or claimed discharged');
-  t.diagnostic('549 generated methods checked; ' + obligations + ' metadata obligations remain for linking');
+  t.diagnostic('559 generated methods checked; ' + obligations + ' metadata obligations remain for linking');
 });
 
 test('all original and generated Code methods in transformed bootstrap classes pass pure verification', t => {
-  assert.equal(inventory.all.length, 3154);
+  assert.equal(inventory.all.length, 3197);
   const {failures, obligations} = verifyAll(inventory.all);
   assert.deepEqual(failures, []);
-  t.diagnostic('3154 methods checked; ' + obligations + ' metadata obligations remain for linking');
+  t.diagnostic('3197 methods checked; ' + obligations + ' metadata obligations remain for linking');
 });

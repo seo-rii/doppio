@@ -190,13 +190,13 @@ test('parsed actual Constable interface hierarchy preserves defining-loader iden
   }
 });
 
-test('compiler nominal MethodHandle/MethodType projection equals exact runtime bytes in the 105-class artifact', () => {
+test('compiler nominal MethodHandle/MethodType projection equals exact runtime bytes in the 108-class artifact', () => {
   const entries = execFileSync('unzip', ['-Z1', artifact], {encoding: 'utf8', timeout: 10000}).trim().split('\n');
-  assert.equal(entries.length, 105);
-  assert.equal(new Set(entries).size, 105);
+  assert.equal(entries.length, 108);
+  assert.equal(new Set(entries).size, 108);
   assert.ok(entries.every(entry => /^[A-Za-z0-9_$/]+\.class$/.test(entry)));
   for (const item of ['java/lang/System$Logger', 'java/lang/System$Logger$Level', 'java/lang/System$LoggerFinder',
-    'java/lang/Byte', 'java/lang/Short', 'java/lang/Character$UnicodeBlock', 'java/lang/Character$UnicodeScript',
+    'java/lang/Boolean', 'java/lang/Enum', 'java/lang/Enum$EnumDesc', 'java/lang/Byte', 'java/lang/Short', 'java/lang/Character$UnicodeBlock', 'java/lang/Character$UnicodeScript',
     'java/util/Collections', 'java/util/ServiceLoader', 'java/util/ServiceLoader$Provider', 'java/util/regex/Matcher', 'java/util/Locale', 'java/util/Locale$IsoCountryCode', 'sun/util/locale/BaseLocale',
     'java/util/LinkedList', 'java/util/LinkedHashMap', 'java/util/LinkedHashSet',
     'java/lang/Thread', 'java/util/concurrent/ExecutorService', 'java/util/concurrent/Executors'])

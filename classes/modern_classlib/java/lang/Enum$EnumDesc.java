@@ -15,7 +15,15 @@ public final class Enum$EnumDesc<E extends Enum<E>> extends DynamicConstantDesc<
     return new Enum$EnumDesc<E>(enumClass, constantName);
   }
 
+  @Override
+  @SuppressWarnings("unchecked")
   public E resolveConstantDesc(MethodHandles.Lookup lookup) throws ReflectiveOperationException {
-    return super.resolveConstantDesc(lookup);
+    Class<E> type = (Class<E>) constantType().resolveConstantDesc(lookup);
+    return Enum.valueOf(type, constantName());
+  }
+
+  @Override
+  public String toString() {
+    return "EnumDesc[" + constantType().displayName() + "." + constantName() + "]";
   }
 }

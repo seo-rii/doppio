@@ -4013,10 +4013,55 @@ function addJavaNioMappedByteBufferModernOverlays(data: Buffer): Buffer {
   ]);
 }
 
+/** Add the nominal role without changing earlier member bodies or pool indexes.
+ * Enum declares Constable first, while the wrappers and String declare it
+ * immediately before ConstantDesc (where present). */
+function addValueConstable(data: Buffer, type: string, direct: boolean): Buffer {
+  const names: {[index: number]: string} = {}, pool = constantPoolEnd(data, names);
+  const table = methodsInfo(data, pool.offset), extra: Buffer[] = [];
+  const add = (bytes: Buffer) => pool.count + extra.push(bytes) - 1;
+  const utf = (name: string) => add(utf8Constant(name));
+  const ref = (tag: number, ...operands: number[]) =>
+    add(Buffer.concat([Buffer.from([tag]), ...operands.map(u2)]));
+  const iface = 'java/lang/constant/Constable', constable = ref(7, utf(iface));
+  const isEnum = type === 'Ljava/lang/Enum;', optional = 'Ljava/util/Optional;';
+  const attrs = Buffer.from(data.slice(table.endOffset));
+  let found = false;
+  for (let i = 0, at = 2; i < attrs.readUInt16BE(0); i++) {
+    const length = attrs.readUInt32BE(at + 2);
+    if (names[attrs.readUInt16BE(at)] === 'Signature' && length === 2) {
+      const old = names[attrs.readUInt16BE(at + 6)], role = 'L' + iface + ';';
+      const position = isEnum ? old.indexOf('Ljava/lang/Comparable<') : old.length;
+      if (position < 0) throw new Error('Unexpected Enum class signature');
+      attrs.writeUInt16BE(utf(old.slice(0, position) + role + old.slice(position)), at + 6);
+      found = true;
+    }
+    at += 6 + length;
+  }
+  if (!found) throw new Error('Missing value class signature for ' + type);
+
+  const methods: Buffer[] = [];
+  const argument = direct ? type : isEnum ? 'Ljava/lang/Enum$EnumDesc<TE;>;' :
+    'Ljava/lang/constant/DynamicConstantDesc<' + type + '>;';
+  const helper = ref(7, utf(direct ? 'java/util/Optional' : 'java/lang/DoppioValueConstants'));
+  const target = ref(10, helper, ref(12, utf(direct ? 'of' : 'describe'),
+    utf('(' + (direct ? 'Ljava/lang/Object;' : type) + ')' + optional)));
+  const code = Buffer.concat([Buffer.from([0x2a, 0xb8]), u2(target), Buffer.from([0xb0])]);
+  methods.push(Buffer.concat([u2(isEnum ? 0x11 : 1), u2(utf('describeConstable')), u2(utf('()' + optional)), u2(2),
+    u2(utf('Code')), u4(code.length + 12), u2(1), u2(1), u4(code.length), code, u2(0), u2(0),
+    u2(utf('Signature')), u4(2), u2(utf('()Ljava/util/Optional<' + argument + '>;'))]));
+  const start = pool.offset + 6, count = data.readUInt16BE(start), end = start + 2 + 2 * count;
+  const insertion = isEnum ? start + 2 : end;
+  return Buffer.concat([data.slice(0, 8), u2(pool.count + extra.length), data.slice(10, pool.offset), ...extra,
+    data.slice(pool.offset, start), u2(count + 1), data.slice(start + 2, insertion), u2(constable),
+    data.slice(insertion, table.countOffset), u2(table.count + methods.length),
+    data.slice(table.countOffset + 2, table.endOffset), ...methods, attrs]);
+}
+
 /** Java 8's five directly loadable nominal constants need a real interface
  * identity, including its erased method, for casts, arrays and invokeinterface.
  * Native declarations leave every original member and Code attribute intact.
- * Constable/describeConstable are a separate class-library compatibility unit. */
+ */
 function addNominalConstantDescOverlay(data: Buffer, typeStr: string): Buffer {
   var utf8Constants: {[index: number]: string} = {},
     cp = constantPoolEnd(data, utf8Constants),
@@ -5040,7 +5085,13 @@ export function applyModernBootstrapOverlays(typeStr: string, data: Buffer, unic
   if (typeStr === 'Ljava/lang/Integer;' || typeStr === 'Ljava/lang/Long;' ||
       typeStr === 'Ljava/lang/Float;' || typeStr === 'Ljava/lang/Double;' ||
       typeStr === 'Ljava/lang/String;') {
-    data = addNominalConstantDescOverlay(data, typeStr);
+    data = addNominalConstantDescOverlay(addValueConstable(data, typeStr, true), typeStr);
+  } else if (typeStr === 'Ljava/lang/Boolean;' || typeStr === 'Ljava/lang/Byte;' || typeStr === 'Ljava/lang/Short;' ||
+      typeStr === 'Ljava/lang/Character;' || typeStr === 'Ljava/lang/Enum;') {
+    data = addValueConstable(data, typeStr, false);
+  }
+  if (typeStr === 'Ljava/lang/Enum;' || typeStr === 'Ljava/lang/Enum$EnumDesc;') {
+    data = addNestedTypeMetadata(data, 'java/lang/Enum', 'EnumDesc', 0x19);
   }
   if (typeStr === 'Ljava/lang/Class;') {
     data = addHiddenCanonicalNameOverlay(data);
