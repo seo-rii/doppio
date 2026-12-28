@@ -44,3 +44,9 @@ and metadata that must stay hidden. Both editions compare base and explicit
 views, logical and physical entry names, byte access and stream contents.
 Explicit version lookups scan the archive directory. The separate classpath
 loader retains its own runtime version policy.
+
+## Logging
+
+Run `node ci/java_util_logging_test.mjs` for Java 21 and 25 native, Node and Chromium comparisons. The fixture covers nanosecond timestamps and legacy millisecond writes, 64-bit thread IDs, bundle and throwable dispatch, property merges, listener registration and removal, and actual log file rotation with small and large limits.
+
+Updates install merged properties and refresh existing logger levels. Live replacement of handler graphs and serialization across different JDK versions remain unverified. The long rotation counter tracks bytes written since opening. The retained opener measures pre-existing append files with a 32-bit counter, so starting sizes of 4 GiB or more can wrap. On hosts without a native file-lock implementation, the handler uses its exclusive file creation fallback. Existing lock files are not treated as acquired.

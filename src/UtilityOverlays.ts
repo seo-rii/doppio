@@ -380,6 +380,91 @@ function jars(c: Projection, name: string) {
   c.method(0x21, 'getInputStream', read, 2, pack(0x2a, 0x2b, c.call(helper, 'physical', '(' + entry + ')' + entry),
     c.special(c.owner, 'doppio$readEntry', read), 0xb0), io);
 }
+function loggingMethods(c: Projection, name: string) {
+  const helper = logging + 'DoppioLogValues', io = {exceptions: ['java/io/IOException']};
+  const log = 'Ljava/util/logging/LogRecord;', level = 'Ljava/util/logging/Level;';
+  if (name === 'logging/LogRecord') {
+    const instant = 'Ljava/time/Instant;';
+    c.field(2, 'longThreadID', 'J');
+    c.field(2, 'nanoAdjustment', 'I');
+    c.method(1, 'getInstant', '()' + instant, 3,
+      pack(0x2a, c.get('millis', 'J'), 0x2a, c.get('nanoAdjustment', 'I'), c.call(helper, 'instant', '(JI)' + instant), 0xb0));
+    c.method(1, 'setInstant', '(' + instant + ')V', 3,
+      pack(0x2a, 0x2b, c.virtual('java/time/Instant', 'toEpochMilli', '()J'), c.put('millis', 'J'),
+        0x2a, 0x2b, c.call(helper, 'adjustment', '(' + instant + ')I'), c.put('nanoAdjustment', 'I'), 0xb1));
+    c.replace('setMillis', '(J)V', 3,
+      pack(0x2a, 0x1f, c.put('millis', 'J'), 0x2a, 3, c.put('nanoAdjustment', 'I'), 0xb1));
+    c.method(1, 'getLongThreadID', '()J', 3, pack(0x2a, c.get('longThreadID', 'J'), 0x2a, c.get('threadID', 'I'),
+      c.call(helper, 'currentId', '(JI)J'), 0xad));
+    c.method(1, 'setLongThreadID', '(J)' + log, 3, pack(0x2a, 0x1f, c.put('longThreadID', 'J'),
+      0x2a, 0x1f, c.call(helper, 'threadId', '(J)I'), c.put('threadID', 'I'), 0x2a, 0xb0));
+    c.replace('setThreadID', '(I)V', 3, pack(0x2a, 0x1b, c.put('threadID', 'I'),
+      0x2a, 0x1b, 0x85, c.put('longThreadID', 'J'), 0xb1));
+  } else if (name === 'logging/Logger') {
+    const bundle = 'Ljava/util/ResourceBundle;', record = logging + 'LogRecord';
+    for (const error of [false, true]) {
+      const extra = error ? throwable : '[' + object;
+      const configure = pack(op(0xbb, c.cls(record)), 0x59, 0x2b, 0x2d,
+        c.special(record, '<init>', '(' + level + text + ')V'), 0x59, 0x19, 4,
+        c.virtual(record, error ? 'setThrown' : 'setParameters', '(' + extra + ')V'));
+      const publish = pack(0x2a, configure, 0x2c, c.special(c.owner, 'doLog', '(' + log + bundle + ')V'));
+      const code = pack(0x2a, 0x2b, c.virtual(c.owner, 'isLoggable', '(' + level + ')Z'),
+        0x99, word(publish.length + 3), publish, 0xb1);
+      c.method(error ? 1 : 0x81, 'logrb', '(' + level + bundle + text + extra + ')V', 5, code,
+        {frames: pack(word(1), code.length - 1)});
+    }
+  } else if (name === 'logging/LogManager') {
+    const list = 'Ljava/util/List;', runnable = 'Ljava/lang/Runnable;', props = 'Ljava/util/Properties;';
+    const input = 'Ljava/io/InputStream;', fn = 'Ljava/util/function/Function;';
+    const generic = 'Ljava/util/function/Function<' + text + 'Ljava/util/function/BiFunction<' + text.repeat(3) + '>;>;';
+    c.field(0x42, 'doppioListeners', list);
+    const permit = pack(0x2a, c.virtual(c.owner, 'checkPermission', '()V'));
+    const listeners = pack(0x2a, c.get('doppioListeners', list));
+    const notify = pack(listeners, c.call(helper, 'notifyListeners', '(' + list + ')V'));
+    for (const action of ['add', 'remove']) {
+      const add = action === 'add';
+      c.method(0x21, action + 'ConfigurationListener', '(' + runnable + ')' + (add ? c.self : 'V'), 3,
+        pack(permit, 0x2a, listeners, 0x2b, c.call(helper, action, '(' + list + runnable + ')' + list),
+          c.put('doppioListeners', list), ...(add ? [0x2a, 0xb0] : [0xb1])));
+    }
+    const read = '(' + input + ')V';
+    c.rename('readConfiguration', read, 'doppio$read', 2);
+    c.method(1, 'readConfiguration', read, 2, pack(0x2a, 0x2b, c.special(c.owner, 'doppio$read', read), notify, 0xb1),
+      {exceptions: ['java/io/IOException', 'java/lang/SecurityException']});
+    for (const from of ['', input]) {
+      c.method(1, 'updateConfiguration', '(' + from + fn + ')V', 4,
+        pack(permit, 0x2a, 0x2a, c.get('props', props), 0x2b, ...(from ? [0x2c] : []),
+          c.call(helper, 'update', '(' + props + from + fn + ')' + props), c.put('props', props),
+          0x2a, c.special(c.owner, 'setLevelsOnExistingLoggers', '()V'), notify, 0xb1),
+        {...io, generic: '(' + from + generic + ')V'});
+    }
+  } else if (name === 'logging/FileHandler$MeteredStream') {
+    c.field(0, 'doppioBytes', 'J');
+    for (const desc of ['(I)V', '([B)V', '([BII)V']) {
+      const old = c.body('write', desc);
+      if (old[old.length - 1] !== 0xb1) throw new Error('Unexpected logging meter');
+      const size = desc === '(I)V' ? pack(4) : desc === '([B)V' ? pack(0x2b, 0xbe) : pack(0x1d);
+      c.replace('write', desc, 5, pack(old.slice(0, -1), 0x2a, 0x59, c.get('doppioBytes', 'J'),
+        size, 0x85, 0x61, c.put('doppioBytes', 'J'), 0xb1));
+    }
+  } else {
+    const acquire = c.body('openFiles', '()V');
+    if (acquire[333] !== 0xb6 || acquire[336] !== 0xc6) throw new Error('Unexpected logging lock');
+    c.call(helper, 'tryLock', '(Ljava/nio/channels/FileChannel;)Ljava/nio/channels/FileLock;').copy(acquire, 333);
+    c.field(2, 'doppioLimit', 'J');
+    c.method(1, '<init>', '(' + text + 'JIZ)V', 5, pack(0x2a, 0x2b, 0x20, c.call(helper, 'checkedLimit', '(J)I'),
+      0x15, 4, 0x15, 5, c.special(c.owner, '<init>', '(' + text + 'IIZ)V'),
+      0x2a, 0x20, c.put('doppioLimit', 'J'), 0xb1), io);
+    const meter = logging + 'FileHandler$MeteredStream', desc = '(' + log + ')V';
+    const old = c.body('publish', desc);
+    if (old.length !== 52 || old[39] !== 0xbb || old[51] !== 0xb1) throw new Error('Unexpected logging rotation');
+    const counter = (name: string, type: string) => pack(0x2a, c.get('meter', signature(meter)), c.ref(0xb4, meter, name, type));
+    const body = pack(old.slice(0, 18), 0x2a, c.get('limit', 'I'), 0x2a, c.get('doppioLimit', 'J'),
+      counter('written', 'I'), counter('doppioBytes', 'J'), c.call(helper, 'rotate', '(IJIJ)Z'),
+      0x99, word(15), old.slice(39));
+    c.replace('publish', desc, 6, body, {frames: pack(word(2), 9, body.length - 11)});
+  }
+}
 const transforms = new Map<string, (c: Projection, name: string) => void>();
 for (const name of [
   'IntSummaryStatistics',
@@ -414,6 +499,13 @@ for (const name of [
   'jar/JarFile',
   'jar/Attributes$Name'
 ]) transforms.set(name, jars);
+for (const name of [
+  'logging/FileHandler',
+  'logging/FileHandler$MeteredStream',
+  'logging/LogRecord',
+  'logging/LogManager',
+  'logging/Logger'
+]) transforms.set(name, loggingMethods);
 
 export function applyUtilityOverlays(type: string, data: Buffer): Buffer {
   if (!type.startsWith('Ljava/util/')) return data;

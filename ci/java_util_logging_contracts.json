@@ -1,0 +1,41 @@
+{
+  "UtilLogging": {
+    "source": "c1667abaf3f3ba1f1fc8f4944423e55f55de8064304153c791b672a307841d54",
+    "trees": {
+      "21": "2f879e72ce606978a801c9a41b82394d157127fb0971f98dff1c3a30da9bcd59",
+      "25": "cfe4b7a54d54b9284e69da667d3960e0954ac1fba80f35c03432d48bf45a7053"
+    },
+    "output": {
+      "21": [
+        "time=true/-2013",
+        "millis=950000000/-1",
+        "id=true/7/7",
+        "id=true/-8/-8",
+        "id=true/4294967296/-2",
+        "id=true/9223372036854775807/-2147483648",
+        "id=true/922300023233/-1117945577",
+        "legacy=-21",
+        "update=2/a/bc/d",
+        "file=2/x/null",
+        "bundle=2/true/key/[3, text]/true",
+        "limit=true/true",
+        "limit=true/false"
+      ],
+      "25": [
+        "time=true/-2013",
+        "millis=950000000/-1",
+        "id=true/7/7",
+        "id=true/-8/-8",
+        "id=true/4294967296/-2",
+        "id=true/9223372036854775807/-2147483648",
+        "id=true/922300023233/-1117945577",
+        "legacy=-21",
+        "update=2/a/bc/d",
+        "file=2/x/null",
+        "bundle=2/true/key/[3, text]/true",
+        "limit=true/true",
+        "limit=true/false"
+      ]
+    }
+  }
+}
