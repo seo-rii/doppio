@@ -74,10 +74,11 @@ remain open.
 
 The subsequent checks also cover explicit input-filter policies, logging
 providers, regular expressions, provider dispatch, nominal constants,
-chronology, component policies and typed layout handles. In particular,
-[filter configuration](input-filter-policies.md) does not enforce a policy
-during ObjectInputStream reads. The declaration ledger and the individual
-host reports must be read separately.
+chronology, component policies and typed layout handles. The
+[stream tests](input-filter-policies.md) exercise policy enforcement during
+ObjectInputStream reads. Custom readers and class evolution need further
+coverage. The declaration ledger and individual host reports measure
+different properties.
 
 ## Earlier evidence
 

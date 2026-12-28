@@ -1,0 +1,48 @@
+{
+  "StreamFilters": {
+    "source": "16dcbd31dbefd1b87bf59ed4d0bea76a08c91414c14f03b60294db6f28c92ea1",
+    "trees": {
+      "21": "488b7fc5c193df9cc64e3ec250a25e1aceeb67499d6852ddc9f4fd18b789a6d8",
+      "25": "ede729d091c63a96bbe4a7ad2b3f4525c2d04ae09e8dbc0bc820f8a6a9b9e2be"
+    },
+    "output": {
+      "21": [
+        "exceptions|message|cause",
+        "permission|override|factory|once",
+        "Packet/-1/1/1/123|Parent/-1/2/2/178|int[]/-1/2/4/197|int[]/3/2/5/203|-/-1/2/6/220|-/-1/1/7/225",
+        "class|superclass|before-user-code",
+        "array|depth|references|bytes|handle",
+        "null-status|runtime-exception|cause",
+        "readResolve|resolveObject|replacement-length",
+        "proxy-interface",
+        "unshared|late|global|per-stream"
+      ],
+      "25": [
+        "exceptions|message|cause",
+        "permission|override|factory|once",
+        "Packet/-1/1/1/123|Parent/-1/2/2/178|int[]/-1/2/4/197|int[]/3/2/5/203|-/-1/2/6/220|-/-1/1/7/225",
+        "class|superclass|before-user-code",
+        "array|depth|references|bytes|handle",
+        "null-status|runtime-exception|cause",
+        "readResolve|resolveObject|replacement-length",
+        "proxy-interface",
+        "unshared|late|global|per-stream"
+      ]
+    }
+  },
+  "StreamFactory": {
+    "source": "84d06bb37301a4c4833ca9c3ae5ffd42f5051b5ceb05f6f07a0353bac90b57d4",
+    "trees": {
+      "21": "9e42ed9f009d3d5d3dc0838ae79b0e3f55215020d166e7e3039b1740d3624c3c",
+      "25": "cd0952b447f06a6c35bd17666a5af12df4ab3e6deb7dadd13cf828c81838db43"
+    },
+    "output": {
+      "21": [
+        "factory|initial|compose|enforced"
+      ],
+      "25": [
+        "factory|initial|compose|enforced"
+      ]
+    }
+  }
+}

@@ -114,6 +114,12 @@ public interface ObjectInputFilter {
       return value;
     }
 
+    // The first stream consumes the factory slot even for the built-in factory.
+    static synchronized BinaryOperator<ObjectInputFilter> streamFactory() {
+      factorySet = true;
+      return getSerialFilterFactory();
+    }
+
     public static void setSerialFilterFactory(BinaryOperator<ObjectInputFilter> value) {
       Objects.requireNonNull(value, "filterFactory");
       synchronized (Config.class) {

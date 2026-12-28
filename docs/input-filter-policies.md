@@ -8,12 +8,23 @@ resource limits, invalid inputs, predicate composition, short-circuit
 behavior and one-time configuration. Each test process has its own
 configuration, including the reference JVMs.
 
-**Stream integration is still open.** The retained SDK's
-`ObjectInputStream` has no input-filter callback or per-stream filter state.
-Changing `Config` or creating a policy does not cause that stream to consult
-the policy. The replay fixture invokes `checkInput` explicitly. It cannot
-demonstrate filtering during deserialization. Process startup overrides and
-custom factory loading are also outside this comparison.
+The stream comparison exercises real `ObjectOutputStream` data, including
+a cyclic graph, a superclass, shared references and a primitive array.
+The bootstrap transformation keeps the SDK's parser and routes its class,
+proxy interface, array-length, back-reference and replacement checks to a
+per-stream policy. Byte counting takes place below the peek and block buffers.
+The trace records the class, array length, depth, reference count and byte
+count at every callback, including the second top-level read. A second JVM
+process tests the one-time process factory and its two invocations for a
+new stream with a user-supplied filter.
+
+The suite checks that a rejected class or superclass prevents the fixture's
+custom `readObject` from running. It tests null results, thrown exceptions,
+process defaults and replacements from both `readResolve` and `resolveObject`.
+The comparison does not cover all allocation paths inside custom readers,
+incompatible class hierarchies, security manager checks, startup properties
+or arbitrary malformed input. Passing it cannot establish the safety of
+deserializing untrusted data.
 
 On class-path launches the retained bootstrap archive can report unnamed
 modules. For a bootstrap-defined class without a named module, the policy
@@ -27,3 +38,7 @@ runtimes, run `node ci/java_input_filters_test.mjs`. The test checks the
 stored package projection by running `ci/InputFilterPackages.java` with the
 pinned JDK 25. Native, Node and Chromium results and the runtime hashes are
 recorded in `build/java-input-filters-results.json`.
+
+Run `node ci/java_stream_filters_test.mjs` against the same build to verify
+the compiler projection, type-check the transformed bytecode and replay
+the streams. This produces `build/java-stream-filters-results.json`.

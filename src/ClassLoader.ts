@@ -5227,6 +5227,158 @@ function addSoftwareCutout(data: Buffer): Buffer {
 
 /** Console's stream encoding and formatter belong to the instance. Keep the
  * retained reader, line discipline, locks and password echo restoration. */
+/**
+ * Keep the SDK's protocol parser, handle table and class loading callbacks.
+ * Every modified call site is checked against the retained SDK before writing.
+ * Equal-length substitutions keep all branch, handler and stack map offsets.
+ */
+function addStreamFilters(data: Buffer, type: string): Buffer {
+  const names: {[index: number]: string} = {}, pool = constantPoolEnd(data, names);
+  const table = methodsInfo(data, pool.offset), original = Buffer.from(data);
+  const fieldTable = pool.offset + 8 + 2 * data.readUInt16BE(pool.offset + 6);
+  const constants: Buffer[] = [], methods: Buffer[] = [];
+  const pack = (...parts: (Buffer | number)[]) => Buffer.concat(parts.map(p =>
+    typeof p === 'number' ? Buffer.from([p]) : p));
+  const add = (item: Buffer) => pool.count + constants.push(item) - 1;
+  const utf = (name: string) => add(utf8Constant(name));
+  const cls = (name: string) => add(pack(7, u2(utf(name))));
+  const op = (opcode: number, index: number) => pack(opcode, u2(index));
+  const member = (tag: number, type: number, name: string, desc: string) =>
+    add(pack(tag, u2(type), u2(add(pack(12, u2(utf(name)), u2(utf(desc)))))));
+  const owner = data.readUInt16BE(pool.offset + 2), codeName = utf('Code');
+  const constantsOnly = type === 'Ljava/io/ObjectStreamConstants;';
+  const streamClass = type === 'Ljava/io/ObjectInputStream;';
+  const field = constantsOnly ? 'SERIAL_FILTER_PERMISSION' : 'doppioFilterState';
+  const fieldType = constantsOnly ? 'Ljava/io/SerializablePermission;' : 'Ljava/io/DoppioStreamInput;';
+  const info = constantsOnly || streamClass ? pack(u2(constantsOnly ? 0x19 : 0x02), u2(utf(field)), u2(utf(fieldType)), u2(0)) : Buffer.alloc(0);
+  const fieldRef = info.length ? member(9, owner, field, fieldType) : 0;
+
+  function result(): Buffer {
+    return Buffer.concat([original.slice(0, 8), u2(pool.count + constants.length), original.slice(10, pool.offset),
+      ...constants, original.slice(pool.offset, fieldTable), u2(data.readUInt16BE(fieldTable) + (info.length ? 1 : 0)),
+      original.slice(fieldTable + 2, table.countOffset), info, u2(table.count + methods.length),
+      original.slice(table.countOffset + 2, table.endOffset), ...methods, original.slice(table.endOffset)]);
+  }
+
+  const call = (name: string, signature: string) => op(0xb7, member(10, owner, name, signature));
+  function method(name: string, signature: string, stack: number, locals: number, body: Buffer,
+      flags = 2, tail = pack(u2(0), u2(0))): Buffer {
+    const code = pack(u2(stack), u2(locals), u4(body.length), body, tail);
+    methods.push(pack(u2(flags), u2(utf(name)), u2(utf(signature)), u2(1), u2(codeName), u4(code.length), code));
+    return call(name, signature);
+  }
+
+
+  if (!streamClass && !constantsOnly) {
+    const root = type === 'Ljava/io/ObjectStreamException;', parent = data.readUInt16BE(pool.offset + 4);
+    const str = 'Ljava/lang/String;', cause = 'Ljava/lang/Throwable;', both = '(' + str + cause + ')V';
+    const init = (signature: string) => op(0xb7, member(10, parent, '<init>', signature));
+    method('<init>', both, 3, 3, pack(0x2a, 0x2b, 0x2c, init(both), 0xb1), root ? 4 : 1);
+    if (root) {
+      const single = '(' + cause + ')V';
+      method('<init>', single, 2, 2, pack(0x2a, 0x2b, init(single), 0xb1), 4);
+    } else if (type === 'Ljava/io/InvalidClassException;') {
+      method('<init>', '(' + str + str + cause + ')V', 3, 4, pack(0x2a, 0x2c, 0x2d, init(both),
+        0x2a, 0x2b, op(0xb5, member(9, owner, 'classname', str)), 0xb1), 1);
+    }
+    return result();
+  }
+
+  const bodies: {[key: string]: number} = {};
+  for (let i = 0, m = table.countOffset + 2; i < table.count; i++, m = skipMember(data, m)) {
+    const key = names[data.readUInt16BE(m + 2)] + names[data.readUInt16BE(m + 4)];
+    for (let n = data.readUInt16BE(m + 6), at = m + 8; n > 0; n--, at += 6 + data.readUInt32BE(at + 2)) {
+      if (names[data.readUInt16BE(at)] === 'Code') bodies[key] = at + 14;
+    }
+  }
+  function patch(key: string, pc: number, expected: number[], code: Buffer): void {
+    const start = bodies[key], at = start + pc;
+    if (!start || pc + expected.length > data.readUInt32BE(start - 4) || code.length > expected.length ||
+        !Buffer.from(expected).equals(data.slice(at, at + expected.length))) {
+      throw new Error('Unexpected SDK serialization method: ' + key + ' at ' + pc);
+    }
+    original.fill(0, at, at + expected.length);
+    code.copy(original, at);
+  }
+
+  if (constantsOnly) {
+    const start = bodies['<clinit>()V'];
+    if (!start || data.readUInt32BE(start - 4) !== 25 || data[start + 24] !== 0xb1)
+      throw new Error('Unexpected ObjectStreamConstants initializer');
+    const name = add(op(8, utf('serialFilter')));
+    const init = pack(data.slice(start, start + 24), op(0xbb, cls('java/io/SerializablePermission')),
+      0x59, op(0x13, name), op(0xb7, 3), op(0xb3, fieldRef), 0xb1);
+    const output = result();
+    return replaceMethodCode(output, constantPoolEnd(output).offset, '<clinit>', '()V', codeName, 3, 0, init);
+  }
+
+  const state = cls('java/io/DoppioStreamInput'), filter = 'Ljava/io/ObjectInputFilter;';
+  const stream = 'Ljava/io/ObjectInputStream;', input = 'Ljava/io/InputStream;';
+  const descriptor = 'Ljava/io/ObjectStreamClass;', obj = 'Ljava/lang/Object;';
+  const handle = '(Z)' + obj, desc = '(Z)' + descriptor;
+  const get = pack(0x2a, op(0xb4, fieldRef)), depth = pack(0x2a, op(0xb4, 28));
+  const invoke = (name: string, signature: string) => op(0xb6, member(10, state, name, signature));
+  method('getObjectInputFilter', '()' + filter, 1, 1, pack(get, invoke('get', '()' + filter), 0xb0), 0x11);
+  method('setObjectInputFilter', '(' + filter + ')V', 2, 2,
+    pack(get, 0x2b, invoke('set', '(' + filter + ')V'), 0xb1), 0x11);
+
+  // Both constructors consume the process factory, including override mode.
+  const create = pack(0x2a, op(0xbb, state), 0x59, 0x2b, op(0xb7, member(10, state, '<init>', '(' + input + ')V')),
+    op(0xb5, fieldRef));
+  const wrap = method('doppioWrap', '(' + input + ')' + input, 4, 2,
+    pack(0x2a, op(0xb7, 11), create, get, 0xb0));
+  patch('<init>(' + input + ')V', 9, [0x2a, 3, 0xb5, 0, 4, 0x2a, 0xb7, 0, 11], pack(0x2a, 0x2b, wrap, 0x4c));
+  const override = method('doppioOverride', '(' + input + ')V', 4, 2, pack(create, 0xb1));
+  patch('<init>()V', 9, [0x2a, 3, 0xb5, 0, 4], pack(0x2a, 1, override));
+
+  const enter = method('doppioEnter', '(I)V', 2, 2,
+    pack(0x2a, 0x1b, op(0xb5, 28), get, invoke('enter', '()V'), 0xb1));
+  patch('readObject0' + handle, 94, [0xb5, 0, 28], enter);
+  const reference = method('doppioHandle', handle, 3, 2,
+    pack(0x2a, 0x1b, op(0xb7, 119), get, depth, invoke('handle', '(I)V'), 0xb0));
+  patch('readObject0' + handle, 202, [0xb7, 0, 119], reference);
+  patch('readTypeString()Ljava/lang/String;', 73, [0xb7, 0, 119], reference);
+  patch('readClassDesc' + desc, 62, [0xb7, 0, 119], reference);
+
+  for (const proxy of [true, false]) {
+    const type = proxy ? '[Ljava/lang/String;' : descriptor;
+    const name = proxy ? 'proxy' : 'resolve';
+    const check = method('doppio' + name, '(' + type + ')Ljava/lang/Class;', 4, 2,
+      pack(get, 0x2a, 0x2b, depth, invoke(name, '(' + stream + type + 'I)Ljava/lang/Class;'), 0xb0));
+    patch((proxy ? 'readProxyDesc' : 'readNonProxyDesc') + desc, proxy ? 114 : 108,
+      [0xb6, 0, proxy ? 158 : 174], check);
+  }
+
+  // Reading a superclass descriptor adds one reference and a temporary
+  // depth level. A catch-all handler restores that level on every exit.
+  const begin = pack(get, invoke('enterParent', '()V'));
+  const nested = pack(0x2a, 0x1b, op(0xb7, 121));
+  const end = pack(get, invoke('exitParent', '()V'));
+  const handler = begin.length + nested.length + end.length + 1;
+  const frame = pack(u2(1), 64 + handler, stackMapObject(cls('java/lang/Throwable')));
+  const parent = method('doppioParent', desc, 2, 2,
+    pack(begin, nested, end, 0xb0, end, 0xbf), 2,
+    pack(u2(1), u2(begin.length), u2(begin.length + nested.length), u2(handler), u2(0),
+      u2(1), u2(utf('StackMapTable')), u4(frame.length), frame));
+  patch('readProxyDesc' + desc, 190, [0xb7, 0, 121], parent);
+  patch('readNonProxyDesc' + desc, 163, [0xb7, 0, 121], parent);
+
+  const array = method('doppioArrayLength', '(' + descriptor + ')I', 4, 2,
+    pack(get, 0x2b, 0x2a, op(0xb4, 6), op(0xb6, 87), depth, invoke('array', '(' + descriptor + 'II)I'), 0xac));
+  patch('readArray' + handle, 26, [0x2a, 0xb4, 0, 6, 0xb6, 0, 87], pack(0x2a, 0x2c, array));
+
+  // Both readResolve and stream substitution must validate replacements
+  // before the handle table makes them observable through later references.
+  const replacement = method('doppioReplace', '(' + obj + ')V', 3, 2,
+    pack(get, 0x2b, depth, invoke('replacement', '(' + obj + 'I)V'),
+      0x2a, op(0xb4, 7), 0x2a, op(0xb4, 8), 0x2b, op(0xb6, 137), 0xb1));
+  const handles = [0x2a, 0xb4, 0, 7, 0x2a, 0xb4, 0, 8];
+  patch('checkResolve(' + obj + ')' + obj, 34, [...handles, 0x2c, 0xb6, 0, 137], pack(0x2a, 0x2c, replacement));
+  patch('readOrdinaryObject' + handle, 258, [...handles, 0x19, 6, 0x59, 0x3a, 4, 0xb6, 0, 137],
+    pack(0x2a, 0x19, 6, 0x59, 0x3a, 4, replacement));
+  return result();
+}
+
 function addConsoleOverlays(data: Buffer): Buffer {
   const names: {[index: number]: string} = {}, pool = constantPoolEnd(data, names);
   const table = methodsInfo(data, pool.offset), original = Buffer.from(data);
@@ -5420,6 +5572,9 @@ export function applyModernBootstrapOverlays(typeStr: string, data: Buffer, unic
   if (typeStr === 'Ljava/time/chrono/JapaneseEra;') data = addJapaneseEra(data, false);
   if (typeStr === 'Lsun/util/calendar/LocalGregorianCalendar;') data = addJapaneseEra(data, true);
   if (typeStr === 'Ljava/time/LocalDate;') data = addLocalDateEpoch(data);
+  if (typeStr === 'Ljava/io/ObjectInputStream;' || typeStr === 'Ljava/io/ObjectStreamConstants;' ||
+      typeStr === 'Ljava/io/InvalidClassException;' || typeStr === 'Ljava/io/InvalidObjectException;' ||
+      typeStr === 'Ljava/io/ObjectStreamException;') data = addStreamFilters(data, typeStr);
   if (typeStr === 'Ljava/io/Console;') data = addConsoleOverlays(data);
   data = addLibraryDelegates(data, typeStr);
   // Keep this last so pre-existing String overlay CP operands do not change.
