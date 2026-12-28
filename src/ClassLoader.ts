@@ -37,10 +37,11 @@ function utf8Constant(value: string): Buffer {
   return rv;
 }
 
-function constantPoolEnd(data: Buffer, utf8Constants?: {[index: number]: string}, nameAndTypeOffsets?: number[]): { count: number; offset: number } {
+function constantPoolEnd(data: Buffer, utf8Constants?: {[index: number]: string}, nameAndTypeOffsets?: number[], offsets?: number[]): { count: number; offset: number } {
   var count = data.readUInt16BE(8),
     offset = 10;
   for (var i = 1; i < count; i++) {
+    if (offsets) offsets[i] = offset;
     var tag = data.readUInt8(offset++);
     if (tag === 12 && nameAndTypeOffsets) nameAndTypeOffsets.push(offset);
     switch (tag) {
@@ -4272,7 +4273,8 @@ function addLibraryOverlays(data: Buffer, typeStr: string): Buffer {
   const table = methodsInfo(data, pool.offset), codeName = utf8('Code');
   const owner = data.readUInt16BE(pool.offset + 2), thread = typeStr === 'Ljava/lang/Thread;';
   const jdbc = hasJdbcDefaults(typeStr);
-  const helper = cls(hasXmlDefaults(typeStr) ? 'jdk/internal/doppio/xml/XmlSupport' : jdbc ? 'java/sql/DoppioJdbc' : thread ? 'java/lang/Thread$DoppioBuilders' :
+  const helper = cls(typeStr === 'Ljava/awt/Component;' ? 'java/awt/DoppioComponent' :
+    hasXmlDefaults(typeStr) ? 'jdk/internal/doppio/xml/XmlSupport' : jdbc ? 'java/sql/DoppioJdbc' : thread ? 'java/lang/Thread$DoppioBuilders' :
     typeStr === 'Ljava/util/Collections;' ? 'java/util/DoppioSequencedCollections' :
     typeStr === 'Ljava/util/ServiceLoader;' ? 'java/util/DoppioLayerServices' :
     typeStr === 'Ljava/util/Locale;' ? 'java/util/DoppioLocale' :
@@ -4303,7 +4305,29 @@ function addLibraryOverlays(data: Buffer, typeStr: string): Buffer {
     declare(0x1041, 'reversed', '()Ljava/util/' + result + ';', 1, Buffer.concat([
       Buffer.from([0x2a, 0xb6]), u2(ref(owner, 'reversed', '()Ljava/util/' + target + ';')), Buffer.from([0xb0])]));
   }
-  if (xmlDefaults[typeStr]) {
+  if (typeStr === 'Ljava/awt/Component;') {
+    const cause = 'Ljava/awt/event/FocusEvent$Cause;', shape = 'Ljava/awt/Shape;';
+    const focus = ref(helper, 'focus', '(' + typeStr + 'ZZ' + cause + ')Z');
+    declare(1, 'requestFocus', '(' + cause + ')V', 2, Buffer.concat([
+      Buffer.from([0x2a, 0x03, 0x04, 0x2b, 0xb8]), u2(focus), Buffer.from([0x57, 0xb1])
+    ]), [], 4);
+    declare(4, 'requestFocus', '(Z' + cause + ')Z', 3, Buffer.concat([
+      Buffer.from([0x2a, 0x1b, 0x04, 0x2c, 0xb8]), u2(focus), Buffer.from([0xac])
+    ]), [], 4);
+    declare(1, 'requestFocusInWindow', '(' + cause + ')Z', 2, Buffer.concat([
+      Buffer.from([0x2a, 0x03, 0x03, 0x2b, 0xb8]), u2(focus), Buffer.from([0xac])
+    ]), [], 4);
+    const setShape = ref(cls('com/sun/awt/AWTUtilities'), 'setComponentMixingCutoutShape', '(' + typeStr + shape + ')V');
+    declare(1, 'setMixingCutoutShape', '(' + shape + ')V', 2, Buffer.concat([
+      Buffer.from([0x2a, 0x2b, 0xb8]), u2(setShape), Buffer.from([0xb1])
+    ]));
+  } else if (typeStr === 'Ljavax/swing/Action;') {
+    const pair = add(Buffer.concat([Buffer.from([12]), u2(utf8('isEnabled')), u2(utf8('()Z'))]));
+    const enabled = add(Buffer.concat([Buffer.from([11]), u2(owner), u2(pair)]));
+    declare(1, 'accept', '(Ljava/lang/Object;)Z', 2, Buffer.concat([
+      Buffer.from([0x2a, 0xb9]), u2(enabled), Buffer.from([1, 0, 0xac])
+    ]), [], 1);
+  } else if (xmlDefaults[typeStr]) {
     // Default factories bypass service discovery. Preserve the provider
     // lookup performed by the existing newInstance overloads for newNSInstance.
     const impl = cls(xmlDefaults[typeStr]);
@@ -5020,6 +5044,25 @@ function addUnicodeSubset(data: Buffer, typeStr: string, release: number): Buffe
     u4(body.length), Buffer.from(body), u2(0), u2(0), data.slice(skipMember(data, initializer))]);
 }
 
+/** Keep the SDK's tree lock, mixing state and peer callbacks. Redirect only
+ * the shape conversion in Component's accessor away from native Java2D. */
+function addSoftwareCutout(data: Buffer): Buffer {
+  const offsets: number[] = [], names: {[index: number]: string} = {};
+  const pool = constantPoolEnd(data, names, undefined, offsets);
+  const member = offsets.find(at => {
+    if (!at || data[at] !== 10) return false;
+    const owner = offsets[data.readUInt16BE(at + 1)], pair = offsets[data.readUInt16BE(at + 3)];
+    return names[data.readUInt16BE(owner + 1)] === 'sun/java2d/pipe/Region' &&
+      names[data.readUInt16BE(pair + 1)] === 'getInstance' &&
+      names[data.readUInt16BE(pair + 3)] === '(Ljava/awt/Shape;Ljava/awt/geom/AffineTransform;)Lsun/java2d/pipe/Region;';
+  });
+  if (!member) throw new Error('Missing SDK Component cutout converter');
+  const result = Buffer.concat([data.slice(0, 8), u2(pool.count + 2), data.slice(10, pool.offset),
+    utf8Constant('java/awt/DoppioCutout'), Buffer.from([7]), u2(pool.count), data.slice(pool.offset)]);
+  result.writeUInt16BE(pool.count + 1, member + 1);
+  return result;
+}
+
 export function applyModernBootstrapOverlays(typeStr: string, data: Buffer, unicodeRelease = 25): Buffer {
   if (typeStr === 'Ljava/lang/Character$UnicodeBlock;' || typeStr === 'Ljava/lang/Character$UnicodeScript;') {
     return addUnicodeSubset(data, typeStr, unicodeRelease);
@@ -5028,7 +5071,9 @@ export function applyModernBootstrapOverlays(typeStr: string, data: Buffer, unic
     data = addStaticNoopModernOverlay(data, 'onSpinWait', '()V', 0,
       'Ljdk/internal/vm/annotation/IntrinsicCandidate;');
   }
-  if (typeStr === 'Ljava/lang/Thread;' || typeStr === 'Ljava/util/concurrent/Executors;' ||
+  if (typeStr === 'Ljava/awt/Component$1;') data = addSoftwareCutout(data);
+  if (typeStr === 'Ljava/awt/Component;' || typeStr === 'Ljavax/swing/Action;' ||
+      typeStr === 'Ljava/lang/Thread;' || typeStr === 'Ljava/util/concurrent/Executors;' ||
       typeStr === 'Ljava/util/Collections;' || typeStr === 'Ljava/util/LinkedList;' ||
       typeStr === 'Ljava/util/LinkedHashMap;' || typeStr === 'Ljava/util/LinkedHashSet;' ||
       typeStr === 'Ljava/util/concurrent/ExecutorService;' || hasJdbcDefaults(typeStr) || hasXmlDefaults(typeStr)) {

@@ -10,6 +10,7 @@ const special = new Set(['java/lang/System$Logger.java', 'java/lang/System$Doppi
 const supportEntries = [
   'javax/naming/NamingException.class', 'javax/naming/Name.class',
   // Desktop signatures and supertypes are supplied by the unchanged SDK.
+  'sun/java2d/pipe/Region.class', 'sun/java2d/pipe/SpanIterator.class',
   'java/awt/', 'sun/awt/', 'java/beans/', 'javax/accessibility/', 'javax/print/attribute/', 'javax/swing/',
   'javax/security/auth/kerberos/KerberosPrincipal.class',
   'javax/security/auth/kerberos/KeyImpl.class',

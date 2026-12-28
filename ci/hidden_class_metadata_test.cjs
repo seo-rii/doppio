@@ -60,17 +60,19 @@ before(async () => {
   ({decodeCoreCode} = await import('./java_core_bytecode.mjs'));
   const {applyModernBootstrapOverlays} = require(path.join(runtime, 'src/ClassLoader'));
   const entries = execFileSync('unzip', ['-Z1', artifact], {encoding: 'utf8', timeout: 10000}).trim().split('\n');
-  assert.equal(entries.length, 118, 'Exact complete compiler-facing class-only inventory');
+  assert.equal(entries.length, 121, 'Exact complete compiler-facing class-only inventory');
   assert.ok(entries.every(entry => /^[A-Za-z0-9_$/]+\.class$/.test(entry)));
-  assert.equal(new Set(entries).size, 118, 'No duplicate compiler-facing entries');
-  for (const item of ['java/lang/System$Logger', 'java/lang/System$Logger$Level', 'java/lang/System$LoggerFinder',
+  assert.equal(new Set(entries).size, 121, 'No duplicate compiler-facing entries');
+  for (const item of ['java/awt/Component$1', 'java/awt/Component', 'javax/swing/Action',
+    'java/lang/System$Logger', 'java/lang/System$Logger$Level', 'java/lang/System$LoggerFinder',
     'java/lang/Boolean', 'java/lang/Enum', 'java/lang/Enum$EnumDesc', 'java/lang/Byte', 'java/lang/Short', 'java/lang/Character$UnicodeBlock', 'java/lang/Character$UnicodeScript',
     'java/util/Collections', 'java/util/ServiceLoader', 'java/util/ServiceLoader$Provider', 'java/util/regex/Matcher', 'java/util/Locale', 'java/util/Locale$IsoCountryCode', 'sun/util/locale/BaseLocale',
     'java/util/LinkedList', 'java/util/LinkedHashMap', 'java/util/LinkedHashSet',
     'java/lang/Thread', 'java/util/concurrent/ExecutorService', 'java/util/concurrent/Executors'])
     assert.ok(entries.includes(item + '.class'), item);
   assert.ok(entries.includes('java/lang/invoke/MethodType.class'), 'C6 compiler-facing nominal MethodType is present');
-  for (const name of ['java/lang/invoke/MethodHandles', 'java/lang/invoke/MethodHandles$Lookup',
+  for (const name of ['java/awt/Component', 'java/awt/Component$1', 'javax/swing/Action',
+    'java/lang/invoke/MethodHandles', 'java/lang/invoke/MethodHandles$Lookup',
     'java/lang/reflect/Field', 'java/lang/Class']) {
     const stock = execFileSync('unzip', ['-p', rtJar, name + '.class'], {timeout: 10000}),
       bytes = applyModernBootstrapOverlays('L' + name + ';', stock),

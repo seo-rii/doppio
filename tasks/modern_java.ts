@@ -5097,6 +5097,8 @@ function modernJava(grunt: IGrunt) {
     transformedClasses.sort();
     var expectedTransformedClasses = [
       'com/sun/org/apache/xerces/internal/dom/ElementImpl.class',
+      'java/awt/Component$1.class',
+      'java/awt/Component.class',
       'java/lang/AbstractStringBuilder.class',
       'java/lang/Boolean.class',
       'java/lang/Byte.class',
@@ -5190,6 +5192,7 @@ function modernJava(grunt: IGrunt) {
       'javax/sql/ConnectionPoolDataSource.class',
       'javax/sql/DataSource.class',
       'javax/sql/XADataSource.class',
+      'javax/swing/Action.class',
       'javax/xml/datatype/DatatypeFactory.class',
       'javax/xml/parsers/DocumentBuilderFactory.class',
       'javax/xml/parsers/SAXParserFactory.class',

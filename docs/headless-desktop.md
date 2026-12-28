@@ -32,3 +32,26 @@ system, OS event service, file launcher, taskbar integration, audio
 device or print queue is installed by these changes. Bean introspector
 integration, Swing painting on native surfaces and non-headless peers
 are outside these comparisons.
+
+## Component focus, cutouts and Swing action policy
+
+Run `node ci/component_policies.mjs` on the same image. This adds six
+headless runs to a separate `build/component-policies-*/results.json`.
+The [driver](../ci/library_probes/ComponentPolicies.java) covers the focus
+causes, protected access, order of virtual eligibility checks and peerless
+rejection. Swing action acceptance dispatches to the concrete action's
+current enabled state.
+
+The retained component accessor handles synchronization, region updates
+and mixing notifications. Its cutout path uses a Java scan converter in
+place of a native Java2D span iterator. The comparison inspects the
+resulting region at pixel centers, including empty and reset cutouts,
+snapshot semantics, both winding rules and a sloped edge. To inspect that
+private region on the reference JDKs the driver opens the AWT package
+and exports the internal region API to the test class path.
+
+The converter flattens curves before scan conversion. Exact coverage at
+curve edges, extreme coordinates, native window focus delivery and
+compositing on a display remain unverified. The SDK has no direct match
+for `FocusEvent.Cause.UNEXPECTED` on the legacy peer path. The adapter
+maps it to the native-system cause when a peer is present.
