@@ -69,7 +69,8 @@ final class DoppioLiterals {
         System.arraycopy(v4(part,false,true), 0, buffer, cursor, 4);
         cursor += 4;
       } else {
-        if (cursor > 14 || part.length() > 4) throw invalid(fragment);
+        // A group may contain extra leading zeroes. Bound its value to 16 bits.
+        if (cursor > 14) throw invalid(fragment);
         int n = (int)number(part, 0, 16, 65535);
         buffer[cursor++] = (byte)(n >>> 8);
         buffer[cursor++] = (byte)n;
@@ -102,7 +103,8 @@ final class DoppioLiterals {
     try {
       // Includes conversion of IPv4-mapped addresses to Inet4Address.
       InetAddress address = InetAddress.getByAddress(bytes);
-      if (scope == null || address instanceof Inet4Address) return address;
+      if (scope == null) return address;
+      if (address instanceof Inet4Address) throw invalid(text);
       if (scope.charAt(0) >= '0' && scope.charAt(0) <= '9') {
         return Inet6Address.getByAddress(null,bytes,(int)number(scope,0,10,Integer.MAX_VALUE));
       }

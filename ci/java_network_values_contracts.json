@@ -1,9 +1,9 @@
 {
   "NetworkValues": {
-    "source": "4b31f8cff00629c69dd25fd8fb7e84fad5ba1cea7c9348d12ef801c493c24140",
+    "source": "b0312f2f408fed97f0cd51a17e5fd4010dab00f08fd3399af61b7dfc67edb61b",
     "trees": {
-      "21": "fcdcef1ce574b1ed6fbc1e381690a4d8f7a3530adf7fce7dfd00e7df7c43d1cc",
-      "25": "b81511649da364d0167bd9ceeff411c1ddd069f0577dce619a476b34eed40864"
+      "21": "5b50c23a235128ca73c78e85b8d8fe60c3854c2856f34418afb288dd7d055b08",
+      "25": "16d09c94a127b386cac792bae9aea9013cc7c9b9c72037bf97fe0c66e21e41d4"
     },
     "output": {
       "21": [
@@ -15,6 +15,9 @@
         "UTF-8=a+b%2Bc.%25%7E-_*%C3%A9%C3%85%2F%EA%B0%80%F0%9F%90%88/17",
         "UTF-16=a+b%FE%FF%00%2Bc.%FE%FF%00%25%00%7E-_*%FE%FF%00%E9%00%C5%00%2F%AC%00%D8%3D%DC%08/17",
         "ISO-8859-1=a+b%2Bc.%25%7E-_*%E9%C5%2F%3F%3F/16",
+        "escape=%+1/1",
+        "escape=%-0/0",
+        "escape=%１２/18",
         "interfaces=matches-enumerations"
       ],
       "25": [
@@ -26,14 +29,17 @@
         "UTF-8=a+b%2Bc.%25%7E-_*%C3%A9%C3%85%2F%EA%B0%80%F0%9F%90%88/17",
         "UTF-16=a+b%FE%FF%00%2Bc.%FE%FF%00%25%00%7E-_*%FE%FF%00%E9%00%C5%00%2F%AC%00%D8%3D%DC%08/17",
         "ISO-8859-1=a+b%2Bc.%25%7E-_*%E9%C5%2F%3F%3F/16",
+        "escape=%+1/invalid",
+        "escape=%-0/invalid",
+        "escape=%１２/invalid",
         "interfaces=matches-enumerations"
       ]
     }
   },
   "AddressLiterals": {
-    "source": "c1c47e688fbf0db0e750d1ade766570ddf2947ceeca6610d51b212ec0b79241a",
+    "source": "4523b1cc38fc3294964b08021a3194adcac87fc9b010e8b2b3b5099b08b3913d",
     "trees": {
-      "25": "67b8aedbba06c191960928b4647df1af72a1e69de077b6ff9d0e70756bcbb0d8"
+      "25": "c1dcfdb4317c18e3f6bb327e8c41e78689eaa8477a2eac57b2c333fbd0e4e671"
     },
     "output": {
       "25": [
@@ -60,6 +66,8 @@
         "[::1%0]=0:0:0:0:0:0:0:1%0/-/-/0:0:0:0:0:0:0:1%0",
         "::ffff:127.0.0.1=127.0.0.1/-/-/127.0.0.1",
         "::127.0.0.1=0:0:0:0:0:0:7f00:1/-/-/0:0:0:0:0:0:7f00:1",
+        "::0000ff=0:0:0:0:0:0:0:ff/-/-/0:0:0:0:0:0:0:ff",
+        "[::ffff:127.0.0.1%1]=-/-/-/-",
         "::abcd%42=0:0:0:0:0:0:0:abcd%42/-/-/0:0:0:0:0:0:0:abcd%42",
         "2001:DB8:1::2:3=2001:db8:1:0:0:0:2:3/-/-/2001:db8:1:0:0:0:2:3",
         "0:1:2:3:4:5:6:7=0:1:2:3:4:5:6:7/-/-/0:1:2:3:4:5:6:7",
