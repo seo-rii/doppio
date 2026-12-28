@@ -105,7 +105,7 @@ function flagDifference(flags, expected, type) {
 
 // This is a conservative declaration search, not VM method resolution.
 // A matching descriptor is never counted as behavioral verification.
-export function assess(classes, unit, target) {
+export function assess(classes, unit, target, reference) {
   const {binary, descriptor} = target;
   const cls = classes.get(binary);
   if (!cls) return {state:'missing-type'};
@@ -145,7 +145,34 @@ export function assess(classes, unit, target) {
     }
     return field ? lookup(type.parent) : null;
   }
-  return lookup(binary) || {state:incomplete ? 'incomplete-hierarchy' :
+  const match = lookup(binary);
+  // javac can report several distinct inherited views of one descriptor.
+  // A less visible field may shadow the inherited field, or a final class
+  // implementation may satisfy a non-final interface method. Check BOTH
+  // declarations before accepting this: the inherited owner must still be
+  // reachable with the requested flags, and the intervening declaration
+  // must resolve identically in the pinned native image.
+  if (reference && match && target.owner !== binary && match.foundOn !== target.owner &&
+      (match.state === 'visibility' || match.state === 'added-final')) {
+    const native = assess(reference, unit, target);
+    const flags = (image, owner) => image.get(owner)?.members.get(key)?.get(descriptor);
+    const declared = flags(classes, target.owner);
+    const reachable = new Set();
+    function reaches(name) {
+      if (!name || reachable.has(name)) return false;
+      if (name === target.owner) return true;
+      reachable.add(name);
+      const type = classes.get(name);
+      return !!type && (reaches(type.parent) || type.interfaces.some(reaches));
+    }
+    if (native.foundOn === match.foundOn && native.state === match.state &&
+        flags(classes, match.foundOn) === flags(reference, native.foundOn) &&
+        declared !== undefined && declared === flags(reference, target.owner) &&
+        !flagDifference(declared, expected, false) && reaches(binary)) {
+      return {state:'shape-present', foundOn:target.owner, nativeShadow:match.foundOn};
+    }
+  }
+  return match || {state:incomplete ? 'incomplete-hierarchy' :
     variants ? 'descriptor-mismatch' : 'missing-member'};
 }
 
@@ -193,7 +220,7 @@ export function fingerprint(rows) {
   return hash(gaps.join('\n')+'\n');
 }
 
-export function summarize(edition, units, classes, emit) {
+export function summarize(edition, units, classes, emit, reference) {
   const count = () => ({types:{}, declared:{}, inherited:{}});
   const totals = count();
   const modules = Object.fromEntries(JAVA_SE_MODULES.map(name => [name, count()]));
@@ -201,7 +228,7 @@ export function summarize(edition, units, classes, emit) {
     const {id, target, module, ownerPackage} = unit;
     const group = unit.kind === 'type' ? 'types' :
       target.binary === target.owner ? 'declared' : 'inherited';
-    const result = assess(classes, unit, target);
+    const result = assess(classes, unit, target, reference);
     for (const bucket of [totals[group], modules[module][group]]) {
       bucket[result.state] = (bucket[result.state] || 0) + 1;
     }
@@ -228,8 +255,15 @@ function nativeViews(toolchain, baseline, folder) {
   else run('java', [...args, 'JavaSeApiCensus', tsv]);
   const source = fs.readFileSync(tsv,'utf8');
   assert.equal(hash(source), baseline.sha256, 'Unexpected census for ' + id);
-  run('java', [...args, 'JavaSeBinaryNames', tsv, views]);
-  return {source, descriptors:fs.readFileSync(views,'utf8')};
+  const image = path.join(classes,'image');
+  run('java', [...args, 'JavaSeBinaryNames', tsv, views, image]);
+  const reference = new Map();
+  for (const file of fs.readdirSync(image, {recursive:true})) {
+    if (!file.endsWith('.class')) continue;
+    const name = file.slice(0,-6).split(path.sep).join('/');
+    reference.set(name,readClass(fs.readFileSync(path.join(image,file)),name));
+  }
+  return {source, reference, descriptors:fs.readFileSync(views,'utf8')};
 }
 
 async function check() {
@@ -252,11 +286,11 @@ async function check() {
       const image = await bootstrap(feature);
       const tc = marker.toolchains.find(t=>t.feature===feature);
       const ref = baseline.toolchains.find(t=>t.feature===feature);
-      const {source, descriptors} = nativeViews(tc, ref, tmp);
+      const {source, descriptors, reference} = nativeViews(tc, ref, tmp);
       const units = checkEdition(source, descriptors, ref, rules);
       for (const u of units) if (u.kind === 'type') await image.include(u.target.binary);
       const rows = [];
-      const summary = summarize(feature, units, image.classes, row => rows.push(row));
+      const summary = summarize(feature, units, image.classes, row => rows.push(row), reference);
       const data = gzipSync(rows.map(row => JSON.stringify(row)).join('\n')+'\n');
       const ledger = tc.id+'.jsonl.gz';
       fs.writeFileSync(path.join(work,ledger),data);

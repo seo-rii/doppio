@@ -68,3 +68,26 @@ test('regressions cannot cancel improvements in the same bucket', () => {
   assert.notEqual(fingerprint(rows),fingerprint([{...rows[0],state:'visibility'},rows[1]]));
   assert.equal(fingerprint(rows),fingerprint([...rows].reverse()));
 });
+
+test('inherited source views require the native shadow, owner and path', () => {
+  const view = unit('size','METHOD','()I','PUBLIC,ABSTRACT','B','I');
+  const field = unit('VALUE','FIELD','I','PUBLIC,STATIC,FINAL','B','I');
+  const native = fixture(), image = fixture();
+  const compare = u => assess(image,u,u.target,native);
+  for (const classes of [native,image]) {
+    classes.get('A').members.get('method:size').set('()I',17);
+    classes.get('B').members.set('field:VALUE',new Map([['I',10]]));
+  }
+  assert.equal(compare(view).nativeShadow,'A');
+  assert.equal(compare(field).nativeShadow,'B');
+  native.get('B').members.delete('field:VALUE');
+  assert.equal(compare(field).state,'visibility');
+  native.get('A').members.get('method:size').set('()I',1);
+  assert.equal(compare(view).state,'added-final');
+  native.get('A').members.get('method:size').set('()I',17);
+  image.get('I').members.delete('method:size');
+  assert.equal(compare(view).state,'added-final');
+  image.get('B').interfaces = [];
+  image.get('I').members.set('method:size',new Map([['()I',1025]]));
+  assert.equal(compare(view).state,'added-final');
+});

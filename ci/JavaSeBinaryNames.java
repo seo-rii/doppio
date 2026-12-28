@@ -91,6 +91,21 @@ public final class JavaSeBinaryNames {
     }
   }
 
+  // Materialize the pinned runtime hierarchy independently from javac's
+  // source views. Do not initialize classes or run third-party providers.
+  private final TreeSet<String> written = new TreeSet<>();
+  private void copyClass(Path root, Class<?> type) throws IOException {
+    if (type == null || !written.add(type.getName())) return;
+    String resource = type.getName().replace('.', '/') + ".class";
+    try (var in = type.getResourceAsStream("/" + resource)) {
+      Path file = root.resolve(resource);
+      Files.createDirectories(file.getParent());
+      Files.copy(in, file);
+    }
+    copyClass(root, type.getSuperclass());
+    for (Class<?> itf : type.getInterfaces()) copyClass(root, itf);
+  }
+
   public static void main(String[] args) throws Exception {
     var modules = new TreeSet<String>();
     var names = new TreeSet<String>();
@@ -113,7 +128,13 @@ public final class JavaSeBinaryNames {
       var resolver = new JavaSeBinaryNames(task, output);
       for (String pair : names) {
         int index = pair.indexOf('/');
-        resolver.visit(pair.substring(0, index), pair.substring(index + 1));
+        String module = pair.substring(0, index), name = pair.substring(index + 1);
+        resolver.visit(module, name);
+        if (args.length == 3) {
+          String binary = resolver.binary(resolver.elements.getTypeElement(
+              resolver.elements.getModuleElement(module), name)).replace('/', '.');
+          resolver.copyClass(Path.of(args[2]), Class.forName(binary, false, ClassLoader.getSystemClassLoader()));
+        }
       }
     }
   }
