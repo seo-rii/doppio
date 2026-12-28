@@ -1,0 +1,78 @@
+package javax.swing.plaf.basic;
+
+import java.awt.Point;
+import java.awt.Rectangle;
+import java.awt.Shape;
+import java.awt.geom.Point2D;
+import java.awt.geom.Rectangle2D;
+import javax.swing.plaf.TextUI;
+import javax.swing.text.AbstractDocument;
+import javax.swing.text.BadLocationException;
+import javax.swing.text.Document;
+import javax.swing.text.JTextComponent;
+import javax.swing.text.Position.Bias;
+import javax.swing.text.View;
+
+/** Coordinates for the legacy TextUI defaults and the BasicTextUI view tree. */
+public final class DoppioText {
+  private DoppioText() {}
+
+  static Rectangle2D modelToView2D(BasicTextUI ui, JTextComponent component, int position, Bias bias)
+      throws BadLocationException {
+    Document document = ui.editor.getDocument();
+    AbstractDocument lock = document instanceof AbstractDocument ? (AbstractDocument)document : null;
+    if (lock != null) lock.readLock();
+    try {
+      Rectangle area = ui.getVisibleEditorRect();
+      if (area == null) return null;
+      View root = ui.rootView;
+      root.setSize(area.width, area.height);
+      Shape shape = root.modelToView(position, area, bias);
+      return shape == null ? null : shape.getBounds2D();
+    } finally {
+      if (lock != null) lock.readUnlock();
+    }
+  }
+
+  static int viewToModel2D(BasicTextUI ui, JTextComponent component, Point2D point, Bias[] bias) {
+    float x = (float)point.getX(), y = (float)point.getY();
+    Document document = ui.editor.getDocument();
+    AbstractDocument lock = document instanceof AbstractDocument ? (AbstractDocument)document : null;
+    if (lock != null) lock.readLock();
+    try {
+      Rectangle area = ui.getVisibleEditorRect();
+      if (area == null) return -1;
+      View root = ui.rootView;
+      root.setSize(area.width, area.height);
+      return root.viewToModel(x, y, area, bias);
+    } finally {
+      if (lock != null) lock.readUnlock();
+    }
+  }
+
+  public static Rectangle2D modelToView2D(TextUI ui, JTextComponent component, int position, Bias bias)
+      throws BadLocationException {
+    return ui.modelToView(component, position, bias);
+  }
+
+  private static Point integerPoint(Point2D point) {
+    return new Point((int)point.getX(), (int)point.getY());
+  }
+
+  public static int viewToModel2D(TextUI ui, JTextComponent component, Point2D point, Bias[] bias) {
+    return ui.viewToModel(component, integerPoint(point), bias);
+  }
+
+  public static String getToolTipText2D(TextUI ui, JTextComponent component, Point2D point) {
+    return ui.getToolTipText(component, integerPoint(point));
+  }
+
+  public static Rectangle2D modelToView2D(JTextComponent component, int position)
+      throws BadLocationException {
+    return component.getUI().modelToView2D(component, position, Bias.Forward);
+  }
+
+  public static int viewToModel2D(JTextComponent component, Point2D point) {
+    return component.getUI().viewToModel2D(component, point, new Bias[1]);
+  }
+}

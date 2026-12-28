@@ -55,3 +55,27 @@ curve edges, extreme coordinates, native window focus delivery and
 compositing on a display remain unverified. The SDK has no direct match
 for `FocusEvent.Cause.UNEXPECTED` on the legacy peer path. The adapter
 maps it to the native-system cause when a peer is present.
+
+## Swing text coordinates
+
+Run `node ci/swing_coordinates.mjs` to compare the same class files on
+the pinned JDKs, Node and Chromium. Each of the six runs in
+`build/swing-coordinates-*/results.json` checks a custom offscreen editor
+and controlled text delegates.
+
+- `TextUI` converts a two-dimensional point to an integer point when
+  forwarding hit tests and tooltips to an older delegate.
+- `BasicTextUI` lays out the view tree in the visible editor rectangle
+  and preserves fractional bounds and hit-test coordinates. It acquires
+  the document read lock when the installed document is an
+  `AbstractDocument`.
+- `JTextComponent` forwards positions with forward bias and uses a fresh
+  bias array for each reverse lookup. `MultiTextUI` calls each installed
+  delegate and returns the primary result.
+
+The [fixture](../ci/library_probes/SwingCoordinates.java) supplies its
+own view, suppresses repainting and opens the basic look-and-feel package
+on the reference JDKs to attach an editor directly. It checks propagation
+of bad locations and empty allocations. It does not install a platform
+look-and-feel, create an event queue, paint glyphs or exercise concurrent
+document changes.

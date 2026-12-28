@@ -4252,6 +4252,11 @@ function hasJdbcDefaults(type: string): boolean {
     type === 'Ljava/sql/DatabaseMetaData;' || type === 'Ljava/sql/DriverManager;' || !!jdbcFactories[type];
 }
 
+function isTextUI(typeStr: string): boolean {
+  return typeStr === 'Ljavax/swing/plaf/TextUI;' || typeStr === 'Ljavax/swing/text/JTextComponent;' ||
+    typeStr === 'Ljavax/swing/plaf/basic/BasicTextUI;' || typeStr === 'Ljavax/swing/plaf/multi/MultiTextUI;';
+}
+
 /** Expose ordinary Java declarations for lookup, reflection, the interpreter
  * and compiled traces. Only bootstrap definitions receive these additions.
  * The retained guest methods keep their original constant-pool indices. */
@@ -4273,7 +4278,9 @@ function addLibraryOverlays(data: Buffer, typeStr: string): Buffer {
   const table = methodsInfo(data, pool.offset), codeName = utf8('Code');
   const owner = data.readUInt16BE(pool.offset + 2), thread = typeStr === 'Ljava/lang/Thread;';
   const jdbc = hasJdbcDefaults(typeStr);
-  const helper = cls(typeStr === 'Ljava/awt/Component;' ? 'java/awt/DoppioComponent' :
+  const helper = cls(typeStr === 'Ljavax/swing/plaf/multi/MultiTextUI;' ? 'javax/swing/plaf/multi/DoppioMultiText' :
+    isTextUI(typeStr) ? 'javax/swing/plaf/basic/DoppioText' :
+    typeStr === 'Ljava/awt/Component;' ? 'java/awt/DoppioComponent' :
     hasXmlDefaults(typeStr) ? 'jdk/internal/doppio/xml/XmlSupport' : jdbc ? 'java/sql/DoppioJdbc' : thread ? 'java/lang/Thread$DoppioBuilders' :
     typeStr === 'Ljava/util/Collections;' ? 'java/util/DoppioSequencedCollections' :
     typeStr === 'Ljava/util/ServiceLoader;' ? 'java/util/DoppioLayerServices' :
@@ -4305,7 +4312,39 @@ function addLibraryOverlays(data: Buffer, typeStr: string): Buffer {
     declare(0x1041, 'reversed', '()Ljava/util/' + result + ';', 1, Buffer.concat([
       Buffer.from([0x2a, 0xb6]), u2(ref(owner, 'reversed', '()Ljava/util/' + target + ';')), Buffer.from([0xb0])]));
   }
-  if (typeStr === 'Ljava/awt/Component;') {
+  if (typeStr === 'Ljavax/swing/JComponent;') {
+    const result = 'Ljavax/swing/plaf/ComponentUI;';
+    const pair = add(Buffer.concat([Buffer.from([12]), u2(utf8('ui')), u2(utf8(result))]));
+    const field = add(Buffer.concat([Buffer.from([9]), u2(owner), u2(pair)]));
+    declare(1, 'getUI', '()' + result, 1, Buffer.concat([
+      Buffer.from([0x2a, 0xb4]), u2(field), Buffer.from([0xb0])
+    ]));
+  } else if (isTextUI(typeStr)) {
+    const text = 'Ljavax/swing/text/JTextComponent;', bias = 'Ljavax/swing/text/Position$Bias;';
+    const point = 'Ljava/awt/geom/Point2D;', rectangle = 'Ljava/awt/geom/Rectangle2D;';
+    const component = typeStr === text;
+    const forward = (name: string, args: string, result: string, loads: number[], checked = false): void => {
+      const target = ref(helper, name, '(' + typeStr + args + ')' + result);
+      const attributes = checked ? [Buffer.concat([
+        u2(utf8('Exceptions')), u4(4), u2(1), u2(cls('javax/swing/text/BadLocationException'))
+      ])] : [];
+      declare(1, name, '(' + args + ')' + result, loads.length, Buffer.concat([
+        Buffer.from(loads.concat([0xb8])), u2(target), Buffer.from([result === 'I' ? 0xac : 0xb0])
+      ]), attributes);
+    };
+    forward('modelToView2D', component ? 'I' : text + 'I' + bias, rectangle,
+      component ? [0x2a, 0x1b] : [0x2a, 0x2b, 0x1c, 0x2d], true);
+    forward('viewToModel2D', component ? point : text + point + '[' + bias, 'I',
+      component ? [0x2a, 0x2b] : [0x2a, 0x2b, 0x2c, 0x2d]);
+    if (typeStr === 'Ljavax/swing/plaf/TextUI;') {
+      forward('getToolTipText2D', text + point, 'Ljava/lang/String;', [0x2a, 0x2b, 0x2c]);
+    }
+    if (component) {
+      declare(0x1041, 'getUI', '()Ljavax/swing/plaf/ComponentUI;', 1, Buffer.concat([
+        Buffer.from([0x2a, 0xb6]), u2(ref(owner, 'getUI', '()Ljavax/swing/plaf/TextUI;')), Buffer.from([0xb0])
+      ]));
+    }
+  } else if (typeStr === 'Ljava/awt/Component;') {
     const cause = 'Ljava/awt/event/FocusEvent$Cause;', shape = 'Ljava/awt/Shape;';
     const focus = ref(helper, 'focus', '(' + typeStr + 'ZZ' + cause + ')Z');
     declare(1, 'requestFocus', '(' + cause + ')V', 2, Buffer.concat([
@@ -5117,7 +5156,8 @@ export function applyModernBootstrapOverlays(typeStr: string, data: Buffer, unic
       'Ljdk/internal/vm/annotation/IntrinsicCandidate;');
   }
   if (typeStr === 'Ljava/awt/Component$1;') data = addSoftwareCutout(data);
-  if (typeStr === 'Ljava/awt/Component;' || typeStr === 'Ljavax/swing/Action;' ||
+  if (isTextUI(typeStr) || typeStr === 'Ljavax/swing/JComponent;' ||
+      typeStr === 'Ljava/awt/Component;' || typeStr === 'Ljavax/swing/Action;' ||
       typeStr === 'Ljava/lang/Thread;' || typeStr === 'Ljava/util/concurrent/Executors;' ||
       typeStr === 'Ljava/util/Collections;' || typeStr === 'Ljava/util/LinkedList;' ||
       typeStr === 'Ljava/util/LinkedHashMap;' || typeStr === 'Ljava/util/LinkedHashSet;' ||
