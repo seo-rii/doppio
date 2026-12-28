@@ -1777,7 +1777,8 @@ expanded.
   `System.getLogger` overloads are parsed public static Java 9 methods with
   HotSpot-compatible `CallerSensitive` metadata, reflective lookup and
   enumeration, `Method.invoke`, and caller-sensitive `Lookup.unreflect`
-  invocation. The [system logger finder](system-logger.md) supports class-path
+  invocation. The [system logger finder](https://github.com/seo-rii/doppio/blob/modern/docs/system-logger.md)
+  supports class-path
   service discovery, caller-module selection, localized dispatch and a
   built-in adapter to java.util.logging. Named-module service discovery
   and legacy security-manager behavior remain unverified.
