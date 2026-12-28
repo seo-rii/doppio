@@ -60,9 +60,9 @@ before(async () => {
   ({decodeCoreCode} = await import('./java_core_bytecode.mjs'));
   const {applyModernBootstrapOverlays} = require(path.join(runtime, 'src/ClassLoader'));
   const entries = execFileSync('unzip', ['-Z1', artifact], {encoding: 'utf8', timeout: 10000}).trim().split('\n');
-  assert.equal(entries.length, 140, 'Exact complete compiler-facing class-only inventory');
+  assert.equal(entries.length, 143, 'Exact complete compiler-facing class-only inventory');
   assert.ok(entries.every(entry => /^[A-Za-z0-9_$/]+\.class$/.test(entry)));
-  assert.equal(new Set(entries).size, 140, 'No duplicate compiler-facing entries');
+  assert.equal(new Set(entries).size, 143, 'No duplicate compiler-facing entries');
   for (const item of ['java/awt/Component$1', 'java/awt/Component', 'javax/swing/Action',
     'javax/swing/JComponent', 'javax/swing/plaf/TextUI', 'javax/swing/plaf/basic/BasicTextUI',
     'javax/swing/plaf/multi/MultiTextUI', 'javax/swing/text/JTextComponent',

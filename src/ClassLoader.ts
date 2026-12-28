@@ -4854,6 +4854,49 @@ function addLocalDateEpoch(data: Buffer): Buffer {
 }
 
 /**
+ * Stock random streams already have the correct lazy traversal and virtual
+ * draws. Retain those byte sequences, updating the floating-point bounds
+ * checks and scaling for finite endpoints whose difference overflows.
+ */
+function randomRanges(data: Buffer, names: {[index: number]: string}, table: {countOffset: number; count: number},
+    target: (name: string, descriptor: string) => number) {
+  const replacements: {name: string; desc: string; stack: number; locals: number; code: Buffer}[] = [];
+  const call = (name: string, desc: string) => Buffer.concat([Buffer.from([0xb8]), u2(target(name, desc))]);
+  for (let i = 0, at = table.countOffset + 2; i < table.count; i++, at = skipMember(data, at)) {
+    const name = names[data.readUInt16BE(at + 2)], desc = names[data.readUInt16BE(at + 4)];
+    const sized = desc === '(JDD)Ljava/util/stream/DoubleStream;';
+    if (!(name === 'doubles' && (sized || desc === '(DD)Ljava/util/stream/DoubleStream;')) &&
+        !(name === 'nextDouble' && (desc === '(D)D' || desc === '(DD)D')) &&
+        !(name === 'internalNextDouble' && desc === '(DD)D')) continue;
+    const attr = at + 8, start = attr + 14, end = start + data.readUInt32BE(attr + 10);
+    if (names[data.readUInt16BE(attr)] !== 'Code' || data.readUInt16BE(end) !== 0)
+      throw new Error('Unexpected random code attribute for ' + name + desc);
+    const stock = data.slice(start, end);
+    let code: Buffer;
+    if (name === 'internalNextDouble') {
+      // Preserve the draw through nextDouble or nextLong, up to dstore 5.
+      const drawEnd = stock.length === 43 ? 4 : 12;
+      if (stock[drawEnd] !== 0x39 || stock[drawEnd + 1] !== 5)
+        throw new Error('Unexpected random double generator');
+      code = Buffer.concat([stock.slice(0, drawEnd), Buffer.from([0x27, 0x29]),
+        call('scale', '(DDD)D'), Buffer.from([0xaf])]);
+    } else if (desc === '(D)D') {
+      code = Buffer.concat([Buffer.from([0x2a, 0x27]),
+        call('nextDouble', '(Ljava/util/random/RandomGenerator;D)D'), Buffer.from([0xaf])]);
+    } else {
+      // Only the validation branches precede this straight-line suffix.
+      const checked = sized ? 33 : 16;
+      if (stock[checked - 1] !== 0xbf || stock[checked] !== (name === 'doubles' ? 0xbb : 0x2a))
+        throw new Error('Unexpected random bounds for ' + name + desc);
+      code = Buffer.concat([Buffer.from(sized ? [0x1f, 0x29, 0x18, 5] : [0x27, 0x29]),
+        call('checkBounds', sized ? '(JDD)V' : '(DD)V'), stock.slice(checked)]);
+    }
+    replacements.push({name, desc, code, stack: data.readUInt16BE(attr + 6), locals: data.readUInt16BE(attr + 8)});
+  }
+  return replacements;
+}
+
+/**
  * Publish complete method_info entries for the compiler, reflection and
  * ordinary JVM linkage. Delegates use erased helper descriptors internally.
  */
@@ -4864,7 +4907,8 @@ function addLibraryDelegates(data: Buffer, typeStr: string): Buffer {
   const numeric = /^Ljava\/lang\/(Byte|Short|Integer|Long|Float|StrictMath);$/.exec(typeStr);
   const regex = typeStr === 'Ljava/util/regex/Matcher;' || typeStr === 'Ljava/util/regex/Pattern;';
   const temporal = /^Ljava\/time\/(Clock|Duration|Instant|LocalDate|LocalTime|OffsetTime|chrono\/(Iso|Japanese|Minguo|ThaiBuddhist)?Chronology);$/.test(typeStr);
-  if (!temporal && !regex && !numeric && !atomic && !buffer && typeStr !== future && typeStr !== stage && typeStr !== 'Ljava/util/Arrays;') return data;
+  const random = /^Ljava\/util\/(Random|SplittableRandom|concurrent\/ThreadLocalRandom);$/.test(typeStr);
+  if (!random && !temporal && !regex && !numeric && !atomic && !buffer && typeStr !== future && typeStr !== stage && typeStr !== 'Ljava/util/Arrays;') return data;
 
   const names: {[index: number]: string} = {}, pool = constantPoolEnd(data, names);
   const table = methodsInfo(data, pool.offset), constants: Buffer[] = [], methods: Buffer[] = [];
@@ -4915,15 +4959,54 @@ function addLibraryDelegates(data: Buffer, typeStr: string): Buffer {
       body.push(Buffer.from([0xc0]), u2(cls(result)));
     }
     body.push(Buffer.from([result === 'V' ? 0xb1 : result === 'J' ? 0xad : result === 'F' ? 0xae : result[0] === 'L' ? 0xb0 : 0xac]));
-    const code = Buffer.concat(body);
+    emit(flags, name, desc, Buffer.concat(body), Math.max(slots, result === 'J' ? 2 : 1), slots, signature);
+  }
+
+  function emit(flags: number, name: string, desc: string, code: Buffer, stack: number,
+      slots: number, signature?: string): void {
     const attrs = signature ? [u2(utf('Signature')), u4(2), u2(utf(signature))] : [];
     methods.push(Buffer.concat([u2(flags), u2(utf(name)), u2(utf(desc)), u2(signature ? 2 : 1),
-      u2(utf('Code')), u4(code.length + 12), u2(Math.max(slots, result === 'J' ? 2 : 1)),
+      u2(utf('Code')), u4(code.length + 12), u2(stack),
       u2(slots), u4(code.length), code, u2(0), u2(0), ...attrs]));
   }
 
+  const interfaces: number[] = [];
+  const support = 'Ljdk/internal/doppio/DoppioRandomSupport;';
+  const ranges = random ? randomRanges(data, names, table, (name, desc) => ref(support, name, desc)) : [];
   const object = 'Ljava/lang/Object;';
-  if (temporal) {
+  if (random) {
+    // Keep all original RNG state, constructors, virtual overrides and stream methods.
+    // Only SplittableRandom itself may use its private (seed, gamma) constructor.
+    const generator = 'Ljava/util/random/RandomGenerator;';
+    const split = 'Ljava/util/random/RandomGenerator$SplittableGenerator;';
+    if (typeStr === 'Ljava/util/concurrent/ThreadLocalRandom;') {
+      for (const args of ['F', 'FF'])
+        method(1, 'nextFloat', args, 'F', support, 'nextFloat', '(' + generator + args + ')F');
+    } else if (typeStr === 'Ljava/util/Random;') {
+      interfaces.push(cls(generator));
+      method(9, 'from', generator, typeStr, 'Ljava/util/Random$RandomWrapper;', 'wrap', '(' + generator + ')' + typeStr);
+    } else {
+      interfaces.push(cls(generator), cls(split));
+      method(1, 'nextBytes', '[B', 'V', support, 'nextBytes', '(' + generator + '[B)V');
+      const pair = entry('pair:nextLong()J', () =>
+        Buffer.concat([Buffer.from([12]), u2(utf('nextLong')), u2(utf('()J'))]));
+      const draw = Buffer.concat([Buffer.from([0x2b, 0xb9]),
+        u2(entry('source.nextLong', () => Buffer.concat([Buffer.from([11]), u2(cls(split)), u2(pair)]))),
+        Buffer.from([1, 0])]);
+      const code = Buffer.concat([Buffer.from([0xbb]), u2(cls(typeStr)), Buffer.from([0x59]),
+        draw, draw, Buffer.from([0xb8]), u2(ref(typeStr, 'mixGamma', '(J)J')),
+        Buffer.from([0xb7]), u2(ref(typeStr, '<init>', '(JJ)V')), Buffer.from([0xb0])]);
+      emit(1, 'split', '(' + split + ')' + typeStr, code, 6, 2);
+      for (const arg of ['', split]) {
+        method(0x1041, 'split', arg, split, typeStr, 'split', '(' + arg + ')' + typeStr, true);
+        for (const size of ['', 'J']) {
+          const args = size + arg, stream = 'Ljava/util/stream/Stream;';
+          method(1, 'splits', args, stream, support, 'splits', '(' + split + args + ')' + stream, false,
+            '(' + args + ')Ljava/util/stream/Stream<' + split + '>;');
+        }
+      }
+    }
+  } else if (temporal) {
     const date = 'Ljava/time/LocalDate;', time = 'Ljava/time/LocalTime;', offset = 'Ljava/time/ZoneOffset;';
     const instant = 'Ljava/time/Instant;', zone = 'Ljava/time/ZoneId;', duration = 'Ljava/time/Duration;';
     const chronology = 'Ljava/time/chrono/Chronology;';
@@ -5115,10 +5198,20 @@ function addLibraryDelegates(data: Buffer, typeStr: string): Buffer {
       }
     }
   }
-  return Buffer.concat([original.slice(0, 8), u2(pool.count + constants.length),
-    original.slice(10, pool.offset), ...constants, original.slice(pool.offset, table.countOffset),
+  const interfaceCount = pool.offset + 6;
+  const codeName = ranges.length ? utf('Code') : 0;
+  let updated = Buffer.concat([original.slice(0, 8), u2(pool.count + constants.length),
+    original.slice(10, pool.offset), ...constants, original.slice(pool.offset, interfaceCount),
+    u2(data.readUInt16BE(interfaceCount) + interfaces.length), ...interfaces.map(u2),
+    original.slice(interfaceCount + 2, table.countOffset),
     u2(table.count + methods.length), original.slice(table.countOffset + 2, table.endOffset),
     ...methods, original.slice(table.endOffset)]);
+  if (ranges.length) {
+    const offset = constantPoolEnd(updated).offset;
+    for (const m of ranges)
+      updated = replaceMethodCode(updated, offset, m.name, m.desc, codeName, m.stack, m.locals, m.code);
+  }
+  return updated;
 }
 
 /** Rebuild only the public constants and initializer of the retained nested

@@ -2557,6 +2557,28 @@ expanded.
 
 ## Known RandomGenerator Gaps
 
+The compiler and runtime bootstrap projections attach `RandomGenerator` to
+`Random` and both `RandomGenerator` and `SplittableGenerator` to
+`SplittableRandom`. `ThreadLocalRandom` inherits the interface from `Random`.
+Factories for these two named providers return actual `Random` and
+`SplittableRandom` instances. The projections keep the existing seed fields,
+constructors, scalar draws and user overrides. Bounds checks and double
+scaling also support finite endpoints whose difference overflows under
+`-Ddoppio.java.release=21` and `-Ddoppio.java.release=25`. The default
+Java 17 test profile retains its rejection of those ranges.
+
+Run `node ci/java_random_adoption_test.mjs` with both pinned toolchains,
+the compiler overlay, release CLI and browser build. The contract compares
+seeded sequences, subclass dispatch, `Random.from` identity and forwarding,
+shared state and reseeding failures, source-backed splits, stream partitioning,
+thread-local bounds and a serialized `Random` round trip with a cached
+Gaussian draw against the corresponding JDK. The Java 25 cases cover
+`equiDoubles` spacing, endpoint inclusion, subnormals, invalid intervals,
+lazy draws and seeded values. The ledger is
+`build/java-random-adoption-results.json`. These checks cover sequential
+consumption. They do not establish parallel split order, cross-thread
+scheduling, unseeded sequences or wrapper serialization compatibility.
+
 - `java.util.random.RandomGenerator` and `RandomGeneratorFactory` are minimal
   Java 17 class-library shims for the tested `"Random"`, `"SecureRandom"`,
   `"SplittableRandom"`, native-default `"L32X64MixRandom"`, and
@@ -2567,10 +2589,10 @@ expanded.
   `"Xoshiro256PlusPlus"` providers.
 - The tested provider factories expose native-compatible metadata and return a
   fresh factory object for repeated `of`, `all`, and `getDefault` calls.
-- Seeded `create(long)` delegates to `java.util.Random`, so the tested
+- Seeded `create(long)` for `"Random"` returns a `java.util.Random`. Sequences of
   `nextInt`, bounded `nextInt`, `nextLong`, bounded `nextLong`,
   `nextBoolean`, `nextBytes`, bounded `nextDouble`, bounded `nextFloat`, and
-  selected bounded stream sequence matches native Java 17 for that provider.
+  selected bounded stream draws match Java 17 for that provider.
 - `create(byte[])` for the tested `"Random"` provider follows the native
   unsupported-byte-seed fallback path by validating the seed array and using
   the no-arg provider creation path rather than deriving a deterministic long

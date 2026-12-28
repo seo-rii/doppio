@@ -7,6 +7,7 @@ import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Random;
 import java.util.Spliterator;
+import java.util.SplittableRandom;
 import java.util.Spliterators;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
@@ -284,7 +285,7 @@ public final class RandomGeneratorFactory<T extends RandomGenerator> {
       return (T) new SecureRandomAdapter(new SecureRandom());
     }
     if ("SplittableRandom".equals(name)) {
-      return (T) new SplittableRandomAdapter(new Random().nextLong());
+      return (T) (Object) new SplittableRandom();
     }
     if ("L32X64MixRandom".equals(name)) {
       return (T) new L32X64MixRandomAdapter(new Random().nextLong());
@@ -316,7 +317,7 @@ public final class RandomGeneratorFactory<T extends RandomGenerator> {
     if ("Xoshiro256PlusPlus".equals(name)) {
       return (T) new Xoshiro256PlusPlusAdapter(new Random().nextLong());
     }
-    return (T) new RandomAdapter(new Random());
+    return (T) (Object) new Random();
   }
 
   public T create(long seed) {
@@ -324,7 +325,7 @@ public final class RandomGeneratorFactory<T extends RandomGenerator> {
       return (T) new SecureRandomAdapter(new SecureRandom());
     }
     if ("SplittableRandom".equals(name)) {
-      return (T) new SplittableRandomAdapter(seed);
+      return (T) (Object) new SplittableRandom(seed);
     }
     if ("L32X64MixRandom".equals(name)) {
       return (T) new L32X64MixRandomAdapter(seed);
@@ -356,7 +357,7 @@ public final class RandomGeneratorFactory<T extends RandomGenerator> {
     if ("Xoshiro256PlusPlus".equals(name)) {
       return (T) new Xoshiro256PlusPlusAdapter(seed);
     }
-    return (T) new RandomAdapter(new Random(seed));
+    return (T) (Object) new Random(seed);
   }
 
   public T create(byte[] seed) {
@@ -397,71 +398,6 @@ public final class RandomGeneratorFactory<T extends RandomGenerator> {
     return create();
   }
 
-  private static final class RandomAdapter implements RandomGenerator {
-    private final Random random;
-
-    private RandomAdapter(Random random) {
-      this.random = random;
-    }
-
-    public boolean nextBoolean() {
-      return random.nextBoolean();
-    }
-
-    public void nextBytes(byte[] bytes) {
-      random.nextBytes(bytes);
-    }
-
-    public float nextFloat() {
-      return random.nextFloat();
-    }
-
-    public double nextDouble() {
-      return random.nextDouble();
-    }
-
-    public int nextInt() {
-      return random.nextInt();
-    }
-
-    public int nextInt(int bound) {
-      return random.nextInt(bound);
-    }
-
-    public int nextInt(int origin, int bound) {
-      if (origin >= bound) {
-        throw new IllegalArgumentException();
-      }
-      int value = nextInt();
-      int range = bound - origin;
-      int mask = range - 1;
-      if ((range & mask) == 0) {
-        return (value & mask) + origin;
-      }
-      if (range > 0) {
-        int candidate = value >>> 1;
-        value = candidate % range;
-        while (candidate + mask - value < 0) {
-          candidate = nextInt() >>> 1;
-          value = candidate % range;
-        }
-        return value + origin;
-      }
-      while (value < origin || value >= bound) {
-        value = nextInt();
-      }
-      return value;
-    }
-
-    public long nextLong() {
-      return random.nextLong();
-    }
-
-    public double nextGaussian() {
-      return random.nextGaussian();
-    }
-  }
-
   private static final class SecureRandomAdapter implements RandomGenerator {
     private final SecureRandom random;
 
@@ -499,134 +435,6 @@ public final class RandomGeneratorFactory<T extends RandomGenerator> {
 
     public double nextGaussian() {
       return random.nextGaussian();
-    }
-  }
-
-  private static final class SplittableRandomAdapter implements RandomGenerator.SplittableGenerator {
-    private static final long GOLDEN_GAMMA = -7046029254386353131L;
-    private long seed;
-    private final long gamma;
-
-    private SplittableRandomAdapter(long seed) {
-      this(seed, GOLDEN_GAMMA);
-    }
-
-    private SplittableRandomAdapter(long seed, long gamma) {
-      this.seed = seed;
-      this.gamma = gamma;
-    }
-
-    public int nextInt() {
-      return mix32(nextSeed());
-    }
-
-    public long nextLong() {
-      return mix64(nextSeed());
-    }
-
-    public RandomGenerator.SplittableGenerator split() {
-      return new SplittableRandomAdapter(nextLong(), mixGamma(nextSeed()));
-    }
-
-    public RandomGenerator.SplittableGenerator split(RandomGenerator.SplittableGenerator source) {
-      Objects.requireNonNull(source);
-      return new SplittableRandomAdapter(source.nextLong(), mixGamma(source.nextLong()));
-    }
-
-    public Stream<RandomGenerator.SplittableGenerator> splits(long streamSize) {
-      return splits(streamSize, this);
-    }
-
-    public Stream<RandomGenerator.SplittableGenerator> splits(RandomGenerator.SplittableGenerator source) {
-      return splits(Long.MAX_VALUE, source);
-    }
-
-    public Stream<RandomGenerator.SplittableGenerator> splits(
-        long streamSize,
-        final RandomGenerator.SplittableGenerator source) {
-      checkStreamSize(streamSize);
-      Objects.requireNonNull(source);
-      final SplittableRandomAdapter self = this;
-      Iterator<RandomGenerator.SplittableGenerator> iterator = new Iterator<RandomGenerator.SplittableGenerator>() {
-        private long remaining = streamSize;
-
-        public boolean hasNext() {
-          return remaining > 0L;
-        }
-
-        public RandomGenerator.SplittableGenerator next() {
-          if (!hasNext()) {
-            throw new NoSuchElementException();
-          }
-          remaining--;
-          return self.split(source);
-        }
-      };
-      return StreamSupport.stream(Spliterators.spliterator(iterator, streamSize,
-          Spliterator.SIZED | Spliterator.SUBSIZED | Spliterator.NONNULL | Spliterator.IMMUTABLE), false);
-    }
-
-    public Stream<RandomGenerator> rngs(long streamSize) {
-      checkStreamSize(streamSize);
-      final SplittableRandomAdapter self = this;
-      Iterator<RandomGenerator> iterator = new Iterator<RandomGenerator>() {
-        private long remaining = streamSize;
-
-        public boolean hasNext() {
-          return remaining > 0L;
-        }
-
-        public RandomGenerator next() {
-          if (!hasNext()) {
-            throw new NoSuchElementException();
-          }
-          remaining--;
-          return self.split();
-        }
-      };
-      return StreamSupport.stream(Spliterators.spliterator(iterator, streamSize,
-          Spliterator.SIZED | Spliterator.SUBSIZED), false);
-    }
-
-    public Stream<RandomGenerator> rngs() {
-      final SplittableRandomAdapter self = this;
-      return Stream.generate(new Supplier<RandomGenerator>() {
-        public RandomGenerator.SplittableGenerator get() {
-          return self.split();
-        }
-      });
-    }
-
-    private long nextSeed() {
-      seed += gamma;
-      return seed;
-    }
-
-    private static int mix32(long value) {
-      value = (value ^ (value >>> 33)) * 7109453100751455733L;
-      value = (value ^ (value >>> 28)) * -3808689974395783757L;
-      return (int) (value >>> 32);
-    }
-
-    private static long mix64(long value) {
-      value = (value ^ (value >>> 30)) * -4658895280553007687L;
-      value = (value ^ (value >>> 27)) * -7723592293110705685L;
-      return value ^ (value >>> 31);
-    }
-
-    private static long mixGamma(long value) {
-      value = (value ^ (value >>> 33)) * -49064778989728563L;
-      value = (value ^ (value >>> 33)) * -4265267296055464877L;
-      value = (value ^ (value >>> 33)) | 1L;
-      int transitions = Long.bitCount(value ^ (value >>> 1));
-      return transitions < 24 ? value ^ -6148914691236517206L : value;
-    }
-
-    private static long checkStreamSize(long streamSize) {
-      if (streamSize < 0L) {
-        throw new IllegalArgumentException();
-      }
-      return streamSize;
     }
   }
 

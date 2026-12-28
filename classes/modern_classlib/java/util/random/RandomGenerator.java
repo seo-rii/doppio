@@ -1,6 +1,6 @@
 package java.util.random;
 
-import java.util.Iterator;
+import jdk.internal.doppio.DoppioRandomSupport;
 import java.util.NoSuchElementException;
 import java.util.PrimitiveIterator;
 import java.util.Spliterator;
@@ -55,12 +55,7 @@ public interface RandomGenerator {
     public SplittableGenerator split(SplittableGenerator source);
 
     public default Stream<SplittableGenerator> splits() {
-      final SplittableGenerator self = this;
-      return Stream.generate(new Supplier<SplittableGenerator>() {
-        public SplittableGenerator get() {
-          return self.split();
-        }
-      });
+      return splits(this);
     }
 
     public Stream<SplittableGenerator> splits(long streamSize);
@@ -70,22 +65,11 @@ public interface RandomGenerator {
     public Stream<SplittableGenerator> splits(long streamSize, SplittableGenerator source);
 
     public default Stream<RandomGenerator> rngs() {
-      final SplittableGenerator self = this;
-      return Stream.generate(new Supplier<RandomGenerator>() {
-        public RandomGenerator get() {
-          return self.split();
-        }
-      });
+      return splits().map(generator -> generator);
     }
 
     public default Stream<RandomGenerator> rngs(long streamSize) {
-      long size = checkStreamSize(streamSize);
-      final SplittableGenerator self = this;
-      return sizedObjects(size, new Supplier<RandomGenerator>() {
-        public RandomGenerator get() {
-          return self.split();
-        }
-      }, Spliterator.SIZED | Spliterator.SUBSIZED);
+      return splits(streamSize).map(generator -> generator);
     }
   }
 
@@ -226,7 +210,7 @@ public interface RandomGenerator {
   }
 
   public default DoubleStream doubles(double origin, double bound) {
-    checkDoubleBounds(origin, bound);
+    DoppioRandomSupport.checkBounds(origin, bound);
     return DoubleStream.generate(new DoubleSupplier() {
       public double getAsDouble() {
         return nextDouble(origin, bound);
@@ -245,7 +229,7 @@ public interface RandomGenerator {
 
   public default DoubleStream doubles(long streamSize, double origin, double bound) {
     long size = checkStreamSize(streamSize);
-    checkDoubleBounds(origin, bound);
+    DoppioRandomSupport.checkBounds(origin, bound);
     final RandomGenerator self = this;
     return sizedDoubles(size, new DoubleSupplier() {
       public double getAsDouble() {
@@ -333,14 +317,7 @@ public interface RandomGenerator {
   }
 
   public default void nextBytes(byte[] bytes) {
-    int index = 0;
-    while (index < bytes.length) {
-      long value = nextLong();
-      for (int i = 0; i < 8 && index < bytes.length; i++) {
-        bytes[index++] = (byte) value;
-        value >>>= 8;
-      }
-    }
+    DoppioRandomSupport.nextBytes(this, bytes);
   }
 
   public default float nextFloat() {
@@ -348,25 +325,11 @@ public interface RandomGenerator {
   }
 
   public default float nextFloat(float bound) {
-    if (!(bound > 0.0f) || Float.isInfinite(bound)) {
-      throw new IllegalArgumentException();
-    }
-    float value = nextFloat() * bound;
-    if (value >= bound) {
-      value = Math.nextAfter(bound, Float.NEGATIVE_INFINITY);
-    }
-    return value;
+    return DoppioRandomSupport.nextFloat(this, bound);
   }
 
   public default float nextFloat(float origin, float bound) {
-    if (!(origin < bound) || Float.isInfinite(bound - origin)) {
-      throw new IllegalArgumentException();
-    }
-    float value = origin + nextFloat() * (bound - origin);
-    if (value >= bound) {
-      value = Math.nextAfter(bound, origin);
-    }
-    return value;
+    return DoppioRandomSupport.nextFloat(this, origin, bound);
   }
 
   public default double nextDouble() {
@@ -374,25 +337,12 @@ public interface RandomGenerator {
   }
 
   public default double nextDouble(double bound) {
-    if (!(bound > 0.0d) || Double.isInfinite(bound)) {
-      throw new IllegalArgumentException();
-    }
-    double value = nextDouble() * bound;
-    if (value >= bound) {
-      value = Math.nextDown(bound);
-    }
-    return value;
+    return DoppioRandomSupport.nextDouble(this, bound);
   }
 
   public default double nextDouble(double origin, double bound) {
-    if (!(origin < bound) || Double.isInfinite(bound - origin)) {
-      throw new IllegalArgumentException();
-    }
-    double value = origin + nextDouble() * (bound - origin);
-    if (value >= bound) {
-      value = Math.nextAfter(bound, origin);
-    }
-    return value;
+    DoppioRandomSupport.checkBounds(origin, bound);
+    return DoppioRandomSupport.scale(nextDouble(), origin, bound);
   }
 
   public default int nextInt() {
@@ -527,12 +477,6 @@ public interface RandomGenerator {
     }
   }
 
-  private static void checkDoubleBounds(double origin, double bound) {
-    if (!(origin < bound) || Double.isInfinite(bound - origin)) {
-      throw new IllegalArgumentException();
-    }
-  }
-
   private static IntStream sizedInts(final long streamSize, final IntSupplier supplier) {
     PrimitiveIterator.OfInt iterator = new PrimitiveIterator.OfInt() {
       private long remaining = streamSize;
@@ -599,29 +543,26 @@ public interface RandomGenerator {
     );
   }
 
-  private static <T> Stream<T> sizedObjects(
-      final long streamSize,
-      final Supplier<? extends T> supplier,
-      int characteristics) {
-    Iterator<T> iterator = new Iterator<T>() {
-      private long remaining = streamSize;
-
-      public boolean hasNext() {
-        return remaining > 0L;
-      }
-
-      public T next() {
-        if (!hasNext()) {
-          throw new NoSuchElementException();
-        }
-        remaining--;
-        return supplier.get();
-      }
-    };
-    return StreamSupport.stream(Spliterators.spliterator(iterator, streamSize, characteristics), false);
-  }
-
   private static int primitiveStreamCharacteristics() {
     return Spliterator.SIZED | Spliterator.SUBSIZED | Spliterator.NONNULL | Spliterator.IMMUTABLE;
+  }
+
+  /** A grid with the largest spacing between adjacent doubles inside the interval. */
+  public default DoubleStream equiDoubles(double left, double right, boolean includeLeft, boolean includeRight) {
+    if (!Double.isFinite(left) || !Double.isFinite(right) || left > right) {
+      throw new IllegalArgumentException("the boundaries must be finite and the interval must not be empty");
+    }
+    // Use the spacing on the inside at powers of two. All grid indices are
+    // then exactly representable integers, including at the subnormal limit.
+    double step = Math.ulp(Math.nextDown(Math.max(Math.abs(left), Math.abs(right))));
+    long start = (long) (left / step);
+    long end = (long) (right / step);
+    if (start * step < left || (!includeLeft && start * step == left)) start++;
+    if (end * step > right || (!includeRight && end * step == right)) end--;
+    if (start > end) {
+      throw new IllegalArgumentException("the boundaries must be finite and the interval must not be empty");
+    }
+    long first = start, count = end - start + 1;
+    return DoubleStream.generate(() -> (first + nextLong(count)) * step);
   }
 }
