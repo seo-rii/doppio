@@ -206,7 +206,19 @@ The compiler manifest enumerates the full Kotlin, Scala, Groovy, Clojure, and
 JRuby script set; use it rather than a hand-maintained partial list when
 certifying a release.
 
+## Headless rendering and network access
+
+Both hosts render text and graphics into buffered images. The runtime ships
+six DejaVu faces. Set `-Dsun.java2d.fontpath=/path/to/fonts` before font
+initialization to add guest-visible TrueType files or collections.
+See [desktop behavior and rendering limits](https://github.com/seo-rii/doppio/blob/modern/docs/design/desktop-compatibility.md).
+
+TCP, UDP and WebSocket endpoints require explicit startup grants. The
+[network profiles](https://github.com/seo-rii/doppio/blob/modern/docs/host-feasibility.md#implemented-host-profiles)
+distinguish Linux loopback from streams and datagrams confined to one VM.
+
 ## JNI host integration
 
 The [Linux Node JNI bridge](jni.md) lets a host application register selected
-methods of a trusted native library. Chromium does not load shared objects.
+methods of a trusted native library. Java 25 also accepts an independent
+grant for scalar C functions. Chromium does not load shared objects.

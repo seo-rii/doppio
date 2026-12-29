@@ -2980,7 +2980,9 @@ run the Java 21 profile. The Linux and Chromium comparisons also cover
 InMemory links, opt-in HTTP, process restrictions, scoped memory,
 scalar WebAssembly callbacks and explicit and automatic boot-layer
 modules. Linux Node also supports restricted TCP loopback clients and listeners,
-UDP peers and an optional [JNI bridge](jni.md). See the
+UDP peers and an optional [JNI bridge](jni.md) with separate grants for
+Java 25 scalar downcalls. Both hosts support selectable channels, VM-local
+pipes, opt-in WebSocket clients and [headless font rendering](support.md#headless-rendering-and-network-access). See the
 [host profiles and permissions](https://github.com/seo-rii/doppio/blob/modern/docs/host-feasibility.md#implemented-host-profiles)
 before enabling network or child-process access. The
 [execution plan](https://github.com/seo-rii/doppio/blob/modern/docs/remaining-compatibility.md)

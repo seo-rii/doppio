@@ -41,7 +41,9 @@ HTTP, TCP clients, TCP listeners and UDP use independent startup grants.
 All default to disabled. Linux Node supports IPv4 loopback bind, listen
 and accept, and [UDP loopback](udp-loopback.md) with one approved peer.
 Both hosts also provide isolated TCP streams and datagrams inside one
-guest VM. Chromium has no raw TCP or UDP interface.
+guest VM. [TCP channels](tcp-channels.md), [UDP channels](udp-loopback.md)
+and [pipes](network-nio.md) use the same guest selector. Chromium has no raw
+TCP or UDP interface.
 
 ## F3 Processes and management
 
