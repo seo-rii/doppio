@@ -36,6 +36,40 @@ The guest calls `System.loadLibrary("numbers")` or
 share the same registration. The granted library belongs to the first
 loading class loader. Guest system properties cannot add grants.
 
+## Native threads and shared direct buffers
+
+For applications that must share native storage or attach pthreads, build
+the optional Node-API binding against the headers for the host Node release.
+
+```sh
+cc -O2 -fPIC -shared -I"$NODE_INCLUDE_DIR" \
+  -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
+  native/jni_node.c -lffi -ldl -pthread -o /path/to/doppio-jni.node
+```
+
+In the registration example above replace the `helper` property with
+`binding: '/path/to/doppio-jni.node'`. Exactly one transport is required.
+This choice loads C code in the embedding Node process. A native fault can
+terminate the entire process. Only use the binding with trusted code and
+a reviewed library. Neither transport is available in the browser.
+
+The binding gives each attached pthread its own JNI environment, callback
+stream, local references, pending exception and Java platform thread. The
+attachment arguments supply the group and name. Native code must detach
+each worker before it exits, and join workers before unloading the library.
+Detaching inside a Java-to-native callback returns `JNI_ERR`. Ordinary and
+daemon attachment, nested callbacks and Java join are exercised on both
+release profiles.
+
+Direct buffers share the original byte storage. Guest offsets are translated
+inside the binding. Java receives no host pointer. As with the JDK, the
+native creator must keep storage passed to `NewDirectByteBuffer` alive until
+all Java views are gone. Do not retain a pointer to Java-owned memory beyond
+the buffer's lifetime. The optional binding retains borrowed buffer views
+until the VM is released and keeps loaded code mapped for process lifetime.
+The separate helper reports direct buffer access unavailable and cannot
+attach foreign pthreads.
+
 ## Trust and lifecycle
 
 Use only trusted libraries, helpers and Java code. The helper runs with
@@ -46,7 +80,7 @@ block indefinitely. The host must ensure each registered function uses the
 declared ABI and keep the executable, shared object, and dependencies under
 its control.
 
-Each library uses one helper per VM. Its control pipes are separate from
+In separate-process mode each library uses one helper per VM. Its control pipes are separate from
 standard I/O. The VM serializes independent callers and accepts nested native
 calls from a Java callback on the active thread. Local references expire
 on return. Global references live until deletion or VM shutdown. Normal
@@ -67,8 +101,8 @@ separately. The Chromium probe checks the denial path.
 
 The interface version follows the reference JDKs. The Java 25 profile
 reports JNI 24. This version number does not imply every JNI function is
-implemented. Native thread attachment, bootstrap class definition, the
-full invocation API, shared direct-buffer addresses and class-loader
+implemented. Bootstrap class definition, the
+full invocation API and class-loader
 collection are outside this bridge. Primitive arrays travel as copies.
 Each control message has a 32 MiB limit. Native applications that rely
 on unsupported operations may see a linkage failure. Host integration

@@ -1,0 +1,63 @@
+package probes;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.concurrent.atomic.AtomicInteger;
+
+public final class NativeSharing {
+  private static native ByteBuffer memory();
+  private static native int getByte(int offset);
+  private static native void setByte(int offset, int value);
+  private static native void inspect(ByteBuffer part, Object words, ByteBuffer heap);
+  private static native int runWorkers(ThreadGroup group);
+  private static native int nested(int n);
+  private static final AtomicInteger count = new AtomicInteger();
+  private static final Thread[] workers = new Thread[4];
+
+  private static void check(boolean ok) { if (!ok) throw new AssertionError(); }
+  private static void edit(ByteBuffer part) {
+    check(part.get(1) == 59);
+    part.put(3, (byte)76);
+  }
+  private static int report(int id) {
+    Thread current = Thread.currentThread();
+    check(current.isAlive() && !current.isVirtual());
+    check(current.getName().equals("native-" + id));
+    check(current.isDaemon() == (id%2 != 0));
+    check(current.getThreadGroup().getName().equals("attached"));
+    check(current.getContextClassLoader() == null);
+    check(workers[id] == null);
+    workers[id] = current;
+    count.incrementAndGet();
+    return nested(id);
+  }
+  public static void main(String[] args) throws Exception {
+    System.loadLibrary("shared");
+    ByteBuffer storage = memory();
+    check(storage.isDirect() && storage.capacity()==64 && storage.order()==ByteOrder.BIG_ENDIAN);
+    storage.put(7,(byte)91);
+    check(getByte(7)==91);
+    setByte(9,133);
+    check((storage.get(9)&255)==133);
+    ByteBuffer other = memory();
+    other.putInt(16,0x01020304);
+    check(storage.getInt(16)==0x01020304 && getByte(18)==3);
+    byte[] block=new byte[]{9,7,5,3};
+    storage.position(32).put(block);
+    check(getByte(32)==9 && getByte(35)==3);
+    System.out.println("native|direct|shared|alias|bulk");
+    ByteBuffer input=ByteBuffer.allocateDirect(32);
+    input.put(8,(byte)33);
+    ByteBuffer part=input.slice(8,16);
+    inspect(part,part.order(ByteOrder.nativeOrder()).asIntBuffer(),ByteBuffer.allocate(16));
+    check(input.get(9)==59 && input.get(11)==76 && input.get(23)==-2);
+    System.out.println("guest|slice|int-view|heap-denied|reentrant");
+    check(runWorkers(new ThreadGroup("attached"))==4);
+    for (Thread worker : workers) {
+      worker.join(5000);
+      check(!worker.isAlive());
+    }
+    check(count.get()==4);
+    System.out.println("pthread|4 callbacks|group|daemon|nested|detached|joined");
+  }
+}

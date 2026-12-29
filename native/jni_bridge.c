@@ -28,18 +28,48 @@ _Static_assert(sizeof(void*) == 8 && sizeof(jvalue) == 8, "JNI bridge requires a
 /* The two control pipes are independent of the library's standard streams.
  * A round trip carries a name, four words and an optional byte sequence.
  * Object references are opaque Doppio handles, never guest addresses. */
-static jint version;
-static pthread_t owner;
-static JNIEnv environment;
-static JavaVM vm;
-static void *library;
+/* The JavaVM handle starts each instance. Threads attached to a binding
+ * have separate JNIEnv addresses, control streams and local frames. */
+struct bridge_state {
+  JavaVM handle;
+  jint version;
+  pthread_t owner;
+  void *library;
+  pthread_mutex_t lock;
+  jmethodID methods;
+  struct registered *registered_methods;
+#ifdef DOPPIO_NODE
+  napi_threadsafe_function sockets;
+  char *path;
+  int start_fd;
+  int closing;
+#endif
+};
+static _Thread_local struct bridge_state *bridge;
+static _Thread_local JNIEnv environment;
+#ifdef DOPPIO_NODE
+static _Thread_local int channel=-1;
+static _Thread_local int call_depth;
+static void disconnect(void);
+static _Noreturn void stop_transport(int reason) {
+  (void)reason;
+  disconnect();
+  pthread_exit(NULL);
+}
+#else
+#define stop_transport _exit
+#endif
 static void invoke(unsigned char *, size_t);
 
 static void transfer(int fd, void *bytes, size_t length) {
   while (length) {
-    ssize_t n = fd == 3 ? read(fd, bytes, length) : write(fd, bytes, length);
+#ifdef DOPPIO_NODE
+    ssize_t n = fd == 3 ? read(channel,bytes,length) : send(channel,bytes,length,MSG_NOSIGNAL);
+#else
+    ssize_t n = fd == 3 ? read(fd,bytes,length) : write(fd,bytes,length);
+#endif
     if (n < 0 && errno == EINTR) continue;
-    if (n <= 0) _exit(0);
+    if (n <= 0) stop_transport(0);
     bytes = (char *)bytes + n;
     length -= (size_t)n;
   }
@@ -47,9 +77,9 @@ static void transfer(int fd, void *bytes, size_t length) {
 static unsigned char *receive(size_t *len) {
   uint32_t n;
   transfer(3,&n,4);
-  if (!n || n > LIMIT) _exit(71);
+  if (!n || n > LIMIT) stop_transport(71);
   unsigned char *msg = calloc(1,(size_t)n+9);
-  if (!msg) _exit(72);
+  if (!msg) stop_transport(72);
   transfer(3,msg,n);
   *len = n;
   return msg;
@@ -57,7 +87,7 @@ static unsigned char *receive(size_t *len) {
 static void send_request(const char *op, uint32_t a, uint32_t b, uint32_t c, uint32_t d,
                          const void *data, size_t length) {
   struct { uint32_t size,a,b,c,d; char op[20]; } head = {length,a,b,c,d,{0}};
-  if (length > LIMIT || strlen(op) >= sizeof head.op || !pthread_equal(owner,pthread_self())) _exit(73);
+  if (length > LIMIT || strlen(op) >= sizeof head.op || !bridge) stop_transport(73);
   strcpy(head.op,op);
   transfer(4,&head,sizeof head);
   if (length) transfer(4,(void *)data,length);
@@ -74,7 +104,7 @@ static unsigned char *request(const char *op, uint32_t a, uint32_t b, uint32_t c
       free(reply);
       continue;
     }
-    if (*reply != '=' && *reply != '!') _exit(74);
+    if (*reply != '=' && *reply != '!') stop_transport(74);
     if (*reply == '!') { free(reply); return NULL; }
     memmove(reply,reply+1,--n);
     reply[n]=0;
@@ -94,25 +124,72 @@ static jvalue number(const char *op, uint32_t a, uint32_t b, uint32_t c, uint32_
 static int supported(jint v) {
   return v==JNI_VERSION_1_1 || v==JNI_VERSION_1_2 || v==JNI_VERSION_1_4 || v==JNI_VERSION_1_6 ||
     v==JNI_VERSION_1_8 || v==JNI_VERSION_9 || v==JNI_VERSION_10 ||
-    (v<=version && (v==(19<<16) || v==(20<<16) || v==(21<<16) || v==(24<<16)));
+    (v<=bridge->version && (v==(19<<16) || v==(20<<16) || v==(21<<16) || v==(24<<16)));
 }
-EXPORT jint get_env(JavaVM *unused, void **out, jint v) {
+EXPORT jint get_env(JavaVM *v, void **out, jint requested) {
   *out=NULL;
-  if (!pthread_equal(owner,pthread_self())) return JNI_EDETACHED;
-  if (!supported(v)) return JNI_EVERSION;
+  if (!bridge || v!=&bridge->handle) return JNI_EDETACHED;
+  if (!supported(requested)) return JNI_EVERSION;
   *out=&environment;
   return JNI_OK;
 }
-EXPORT jint attach(JavaVM *v, void **out, void *args) {
-  return get_env(v,out,version);
+#ifdef DOPPIO_NODE
+static const struct JNINativeInterface_ env_table;
+
+static jint attach_thread(JavaVM *v,void **out,void *args,int daemon) {
+  if (bridge) return get_env(v,out,bridge->version);
+  *out=NULL;
+  struct bridge_state *state=(struct bridge_state *)v;
+  JavaVMAttachArgs *options=args;
+  pthread_mutex_lock(&state->lock);
+  int acquired=!state->closing && napi_acquire_threadsafe_function(state->sockets)==napi_ok;
+  pthread_mutex_unlock(&state->lock);
+  if (!acquired) return JNI_ERR;
+  int pair[2];
+  if (socketpair(AF_UNIX,SOCK_STREAM|SOCK_CLOEXEC,0,pair)!=0) {
+    napi_release_threadsafe_function(state->sockets,napi_tsfn_release);
+    return JNI_ERR;
+  }
+  bridge=state;
+  channel=pair[0];
+  environment=&env_table;
+  if (napi_call_threadsafe_function(state->sockets,(void *)(intptr_t)(pair[1]+1),napi_tsfn_nonblocking)!=napi_ok) {
+    close(pair[1]);
+    disconnect();
+    return JNI_ERR;
+  }
+  const char *name=options?options->name:NULL;
+  jvalue result=number("attach",options?ID(options->group):0,daemon,name!=NULL,0,name,name?strlen(name):0);
+  if (result.i!=JNI_OK) {
+    disconnect();
+    return result.i;
+  }
+  *out=&environment;
+  return JNI_OK;
 }
-EXPORT jint get_vm(JNIEnv *e, JavaVM **out) { *out=&vm; return JNI_OK; }
-EXPORT jint get_version(JNIEnv *e) { return version; }
+EXPORT jint attach(JavaVM *v, void **out, void *args) { return attach_thread(v,out,args,0); }
+EXPORT jint attach_daemon(JavaVM *v, void **out, void *args) { return attach_thread(v,out,args,1); }
+EXPORT jint detach(JavaVM *v) {
+  if (!bridge || v!=&bridge->handle) return JNI_OK;
+  if (call_depth || pthread_equal(bridge->owner,pthread_self())) return JNI_ERR;
+  jint status=ASK("detach",0,0).i;
+  if (status==JNI_OK) disconnect();
+  return status;
+}
+#else
+EXPORT jint attach(JavaVM *v, void **out, void *args) {
+  return get_env(v,out,bridge->version);
+}
+#define attach_daemon attach
+EXPORT jint detach(JavaVM *v) { return pthread_equal(bridge->owner,pthread_self())?JNI_ERR:JNI_OK; }
+#endif
+EXPORT jint get_vm(JNIEnv *e, JavaVM **out) { *out=&bridge->handle; return JNI_OK; }
+EXPORT jint get_version(JNIEnv *e) { return bridge->version; }
 EXPORT jclass define_class(JNIEnv *e,const char *name,jobject loader,const jbyte *bytes,jsize len) {
   size_t n=name?strlen(name):0;
-  if (len<0 || n>LIMIT || (size_t)len>LIMIT-n) _exit(73);
+  if (len<0 || n>LIMIT || (size_t)len>LIMIT-n) stop_transport(73);
   unsigned char *body=malloc(n+(size_t)len+1);
-  if (!body) _exit(72);
+  if (!body) stop_transport(72);
   if (n) memcpy(body,name,n);
   if (len) memcpy(body+n,bytes,len);
   jclass result=(jclass)number("define",ID(loader),n,name!=NULL,0,body,n+len).l;
@@ -121,11 +198,8 @@ EXPORT jclass define_class(JNIEnv *e,const char *name,jobject loader,const jbyte
 }
 EXPORT void fatal_error(JNIEnv *e,const char *message) {
   fprintf(stderr,"Fatal error in native code: %s\n",message ? message : "");
-  _exit(1);
+  stop_transport(1);
 }
-/* The helper's calling thread is executing a native method or loader
- * hook. It cannot detach while those Java frames are still active. */
-EXPORT jint detach(JavaVM *v) { return pthread_equal(owner,pthread_self())?JNI_ERR:JNI_OK; }
 EXPORT jint destroy_vm(JavaVM *v) { return JNI_ERR; }
 EXPORT jclass find_class(JNIEnv *e, const char *name) {
   return (jclass)number("find",0,0,0,0,name,strlen(name)).l;
@@ -223,11 +297,11 @@ struct _jmethodID {
   char kinds[256];
   struct _jmethodID *next;
 };
-static jmethodID methods;
+
 static uint32_t member(jclass cls,const char *name,const char *desc,int flags) {
   size_t a=strlen(name)+1, b=strlen(desc);
   char *buf=malloc(a+b);
-  if (!buf) _exit(72);
+  if (!buf) stop_transport(72);
   memcpy(buf,name,a); memcpy(buf+a,desc,b);
   uint32_t id=number("member",ID(cls),flags,0,0,buf,a+b).i;
   free(buf);
@@ -235,18 +309,23 @@ static uint32_t member(jclass cls,const char *name,const char *desc,int flags) {
 }
 static jmethodID intern_method(uint32_t id,const char *desc) {
   if (!id) return NULL;
-  for (jmethodID m=methods;m;m=m->next) if (m->id==id) return m;
+  pthread_mutex_lock(&bridge->lock);
+  for (jmethodID m=bridge->methods;m;m=m->next) if (m->id==id) {
+    pthread_mutex_unlock(&bridge->lock);
+    return m;
+  }
   jmethodID m=calloc(1,sizeof *m);
-  if (!m) _exit(72);
-  m->id=id; m->next=methods; methods=m;
+  if (!m) { pthread_mutex_unlock(&bridge->lock); return NULL; }
+  m->id=id; m->next=bridge->methods; bridge->methods=m;
   const char *p=desc+1;
   while (*p && *p!=')') {
-    if (m->argc==255) _exit(75);
+    if (m->argc==255) stop_transport(75);
     m->kinds[m->argc++]=*p;
     while (*p=='[') p++;
-    if (*p=='L') { p=strchr(p,';'); if (!p) _exit(75); }
+    if (*p=='L') { p=strchr(p,';'); if (!p) stop_transport(75); }
     p++;
   }
+  pthread_mutex_unlock(&bridge->lock);
   return m;
 }
 static jmethodID lookup(jclass cls,const char *name,const char *desc,int is_static) {
@@ -307,7 +386,7 @@ struct registered {
   void *fn;
   struct registered *next;
 };
-static struct registered *registered_methods;
+
 EXPORT jint register_natives(JNIEnv *e,jclass cls,const JNINativeMethod *list,jint count) {
   for (jint i=0;i<count;i++) {
     uint32_t key=member(cls,list[i].name,list[i].signature,4);
@@ -315,7 +394,9 @@ EXPORT jint register_natives(JNIEnv *e,jclass cls,const JNINativeMethod *list,ji
     struct registered *entry=malloc(sizeof *entry);
     if (!entry) return JNI_ERR;
     entry->key=key; entry->fn=list[i].fnPtr;
-    entry->next=registered_methods; registered_methods=entry;
+    pthread_mutex_lock(&bridge->lock);
+    entry->next=bridge->registered_methods; bridge->registered_methods=entry;
+    pthread_mutex_unlock(&bridge->lock);
   }
   return JNI_OK;
 }
@@ -347,11 +428,26 @@ EXPORT jmethodID method_id(JNIEnv *e,jobject method) {
   free(buf);
   return result;
 }
+#ifdef DOPPIO_NODE
+/* Only the in-process binding may expose an actual native address. The
+ * guest stores a bounded virtual offset and never sees a machine pointer. */
+EXPORT jobject direct_buffer(JNIEnv *e,void *address,jlong capacity) {
+  if (capacity<0 || capacity>INT_MAX || (!address && capacity)) {
+    jclass cls=find_class(e,"java/lang/IllegalArgumentException");
+    if (cls) raise_new(e,cls,"Invalid direct buffer region");
+    return NULL;
+  }
+  return number("direct",capacity,0,0,0,&address,sizeof address).l;
+}
+EXPORT void *direct_address(JNIEnv *e,jobject buffer) { return ASK("address",buffer,0).l; }
+EXPORT jlong direct_capacity(JNIEnv *e,jobject buffer) { return ASK("capacity",buffer,0).j; }
+#else
 /* JNI permits a VM without direct native buffer sharing to signal that
  * capability using NULL and -1. A guest offset is not a C pointer. */
 EXPORT jobject direct_buffer(JNIEnv *e,void *address,jlong capacity) { return NULL; }
 EXPORT void *direct_address(JNIEnv *e,jobject buffer) { return NULL; }
 EXPORT jlong direct_capacity(JNIEnv *e,jobject buffer) { return -1; }
+#endif
 
 #define A_TABLE(N,T,code) \
   .New##N##Array=make_##N, .Get##N##ArrayElements=get_##N, .Release##N##ArrayElements=release_##N, \
@@ -399,7 +495,7 @@ static const struct JNINativeInterface_ env_table={
 };
 static const struct JNIInvokeInterface_ vm_table={
   .DestroyJavaVM=destroy_vm, .DetachCurrentThread=detach,
-  .GetEnv=get_env,.AttachCurrentThread=attach,.AttachCurrentThreadAsDaemon=attach
+  .GetEnv=get_env,.AttachCurrentThread=attach,.AttachCurrentThreadAsDaemon=attach_daemon
 };
 static ffi_type *abi(char kind) {
   switch(kind) {
@@ -413,27 +509,29 @@ static ffi_type *abi(char kind) {
     case 'D':return &ffi_type_double;
     case 'L':case '[':return &ffi_type_pointer;
     case 'V':return &ffi_type_void;
-    default:_exit(76);
+    default:stop_transport(76);
   }
 }
 static void done(int error,jvalue result) {
   send_request("done",error,0,0,0,&result,8);
 }
 static void invoke(unsigned char *msg,size_t len) {
-  if (len<8) _exit(77);
+  if (len<8) stop_transport(77);
   uint32_t key;
   memcpy(&key,msg,4);
   char *name=(char *)msg+4,*long_name=name+strlen(name)+1,*kinds=long_name+strlen(long_name)+1;
   unsigned char *data=(unsigned char *)kinds+strlen(kinds)+1;
   unsigned count=strlen(kinds);
-  if (!count || count>256 || data-msg+count*8!=len) _exit(78);
+  if (!count || count>256 || data-msg+count*8!=len) stop_transport(78);
   void *proc=NULL;
   if (key) {
-    for(struct registered *r=registered_methods;r;r=r->next)
+    pthread_mutex_lock(&bridge->lock);
+    for(struct registered *r=bridge->registered_methods;r;r=r->next)
       if (r->key==key) { proc=r->fn; break; }
+    pthread_mutex_unlock(&bridge->lock);
   } else {
-    proc=dlsym(library,name);
-    if (!proc) proc=dlsym(library,long_name);
+    proc=dlsym(bridge->library,name);
+    if (!proc) proc=dlsym(bridge->library,long_name);
   }
   jvalue result={.j=0};
   if (!proc) { done(1,result); return; }
@@ -448,10 +546,17 @@ static void invoke(unsigned char *msg,size_t len) {
     if (i) types[i+1]=abi(kinds[i]);
   }
   ffi_cif cif;
-  if (ffi_prep_cif(&cif,FFI_DEFAULT_ABI,count+1,abi(kinds[0]),types)!=FFI_OK) _exit(79);
+  if (ffi_prep_cif(&cif,FFI_DEFAULT_ABI,count+1,abi(kinds[0]),types)!=FFI_OK) stop_transport(79);
+#ifdef DOPPIO_NODE
+  call_depth++;
+#endif
   ffi_call(&cif,FFI_FN(proc),&result,args);
+#ifdef DOPPIO_NODE
+  call_depth--;
+#endif
   done(0,result);
 }
+#ifndef DOPPIO_NODE
 /* Foreign Function & Memory has no JNIEnv or receiver argument. Only
  * embedding-supplied name/signature pairs are resolved. A call packet holds
  * an index and fixed-width scalar slots, never an address or a type string. */
@@ -472,7 +577,7 @@ static int scalar_loop(int count,char **pairs) {
     size_t n=strlen(signature);
     if (!n || n>33 || !strchr("VZBCSIJFD",signature[0]) ||
         strspn(signature+1,"ZBCSIJFD")!=n-1) return 2;
-    f->proc=FFI_FN(dlsym(library,pairs[2*i]));
+    f->proc=FFI_FN(dlsym(bridge->library,pairs[2*i]));
     if (!f->proc) { done(2,zero); return 1; }
     for (size_t j=1;j<n;j++) f->types[j-1]=abi(signature[j]);
     if (ffi_prep_cif(&f->cif,FFI_DEFAULT_ABI,n-1,abi(signature[0]),f->types)!=FFI_OK) return 2;
@@ -482,12 +587,12 @@ static int scalar_loop(int count,char **pairs) {
     size_t len;
     unsigned char *msg=receive(&len);
     if (*msg=='Q') { free(msg); break; }
-    if (*msg!='F' || len<5) _exit(80);
+    if (*msg!='F' || len<5) stop_transport(80);
     uint32_t key;
     memcpy(&key,msg+1,4);
-    if (key>=size) _exit(81);
+    if (key>=size) stop_transport(81);
     struct scalar_function *f=functions+key;
-    if (len!=5+8*f->cif.nargs) _exit(82);
+    if (len!=5+8*f->cif.nargs) stop_transport(82);
     jvalue args[32], result={.j=0};
     void *values[32];
     memcpy(args,msg+5,len-5);
@@ -499,34 +604,37 @@ static int scalar_loop(int count,char **pairs) {
     send_request("done",0,error,0,0,&result,8);
   }
   free(functions);
-  dlclose(library);
+  dlclose(bridge->library);
   return 0;
 }
 int main(int argc,char **argv) {
   if (argc<3) return 2;
   int scalar=strcmp(argv[2],"--scalar")==0;
   if (!scalar && argc!=3) return 2;
-  owner=pthread_self();
-  version=atoi(argv[2])<<16;
+  struct bridge_state state={.lock=PTHREAD_MUTEX_INITIALIZER};
+  bridge=&state;
+  bridge->owner=pthread_self();
+  bridge->version=atoi(argv[2])<<16;
   environment=&env_table;
-  vm=&vm_table;
-  library=dlopen(argv[1],RTLD_LOCAL | RTLD_NOW);
+  bridge->handle=&vm_table;
+  bridge->library=dlopen(argv[1],RTLD_LOCAL | RTLD_NOW);
   jvalue zero={.j=0};
-  if (!library) { done(2,zero); return 1; }
+  if (!bridge->library) { done(2,zero); return 1; }
   if (scalar) return scalar_loop(argc-3,argv+3);
-  jint (*load)(JavaVM *,void *)=dlsym(library,"JNI_OnLoad");
-  if (load && !supported(load(&vm,NULL))) { done(3,zero); return 1; }
+  jint (*load)(JavaVM *,void *)=dlsym(bridge->library,"JNI_OnLoad");
+  if (load && !supported(load(&bridge->handle,NULL))) { done(3,zero); return 1; }
   done(0,zero);
   for (;;) {
     size_t len;
     unsigned char *msg=receive(&len);
     if (*msg=='Q') { free(msg); break; }
-    if (*msg!='C') _exit(80);
+    if (*msg!='C') stop_transport(80);
     invoke(msg+1,len-1);
     free(msg);
   }
-  void (*unload)(JavaVM *,void *)=dlsym(library,"JNI_OnUnload");
-  if (unload) unload(&vm,NULL);
-  dlclose(library);
+  void (*unload)(JavaVM *,void *)=dlsym(bridge->library,"JNI_OnUnload");
+  if (unload) unload(&bridge->handle,NULL);
+  dlclose(bridge->library);
   return 0;
 }
+#endif

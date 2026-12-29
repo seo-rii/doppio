@@ -32,6 +32,7 @@ const requiredEntries = [
   'docs/support.md',
   'install.js',
   'native/jni_bridge.c',
+  'native/jni_node.c',
   'package.json',
   'prepack.cjs',
   'types/public.d.ts'
@@ -158,6 +159,7 @@ assert.deepEqual(manifest.files, [
   'docs/support.md',
   'install.js',
   'native/jni_bridge.c',
+  'native/jni_node.c',
   'prepack.cjs',
   'types/public.d.ts'
 ]);

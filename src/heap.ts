@@ -57,43 +57,68 @@ export default class Heap {
     this._freeLists[cl].push(addr);
   }
 
+  // Offsets in this range are VM-local. Only a trusted JNI binding can
+  // publish storage and the pointer itself is never written into Java fields.
+  private borrowed: {base: number; data: Buffer}[] = [];
+  private highWater = 0;
+
+  public borrow(data: Buffer): number {
+    const base = Math.ceil((this.highWater || this.size + 4096)/16)*16;
+    if (base + data.length > 0x7fffffff) throw new RangeError('Native address space exhausted');
+    this.highWater = base + data.length + 16;
+    this.borrowed.push({base, data});
+    return base;
+  }
+
+  private external(addr: number, len: number): Buffer {
+    for (let i=this.borrowed.length-1; i>=0; i--) {
+      const region=this.borrowed[i], offset=addr-region.base;
+      if (offset>=0 && len>=0 && len<=region.data.length-offset)
+        return region.data.slice(offset,offset+len);
+    }
+    throw new RangeError('Out of bounds native buffer access');
+  }
+
   // Store a word (32-bits) at this address.
   store_word(addr: number, value: number): void {
     // TODO: add sanity checks?
-    this._buffer.writeInt32LE (value, addr);
+    if (addr>=this.size) this.external(addr,4).writeInt32LE(value,0);
+    else this._buffer.writeInt32LE(value,addr);
   }
 
   // Access a byte at this location.
   get_byte(addr: number): number {
     // TODO: add sanity checks?
-    return this._buffer[addr];
+    return addr>=this.size ? this.external(addr,1)[0] : this._buffer[addr];
   }
 
   get_word(addr: number): number {
-    return this._buffer.readInt32LE(addr);
+    return addr>=this.size ? this.external(addr,4).readInt32LE(0) : this._buffer.readInt32LE(addr);
   }
 
   get_buffer(addr: number, len: number): Buffer {
-    return this._buffer.slice(addr, addr + len);
+    return addr>=this.size ? this.external(addr,len) : this._buffer.slice(addr, addr + len);
   }
 
   get_signed_byte(addr: number): number {
-    return this._buffer.readInt8(addr);
+    return addr>=this.size ? this.external(addr,1).readInt8(0) : this._buffer.readInt8(addr);
   }
 
   set_byte(addr: number, value: number): void {
-    this._buffer[addr] = value;;
+    if (addr>=this.size) this.external(addr,1)[0]=value;
+    else this._buffer[addr]=value;
   }
 
   set_signed_byte(addr: number, value: number): void {
-    this._buffer.writeInt8(value, addr);
+    if (addr>=this.size) this.external(addr,1).writeInt8(value,0);
+    else this._buffer.writeInt8(value,addr);
   }
 
   /**
    * Copy len bytes from srcAddr to dstAddr.
    */
   memcpy(srcAddr: number, dstAddr: number, len: number) {
-    this._buffer.copy(this._buffer, dstAddr, srcAddr, srcAddr + len);
+    this.get_buffer(srcAddr,len).copy(this.get_buffer(dstAddr,len));
   }
 
   // Get more memory for a particular size class.

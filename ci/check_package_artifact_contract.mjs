@@ -70,6 +70,7 @@ export function checkPackageArtifactContract(sources) {
     'docs/support.md',
     'install.js',
     'native/jni_bridge.c',
+    'native/jni_node.c',
     'prepack.cjs',
     'types/public.d.ts'
   ];

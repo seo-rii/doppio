@@ -9,7 +9,8 @@ import {ThreadStatus, MethodHandleReferenceKind as Kind} from './enums';
 export interface JNILibrary {
   name: string;
   path: string;
-  helper: string;
+  helper?: string;
+  binding?: string;
   methods: string[];
 }
 const grants = new WeakMap<object, Library[]>();
@@ -21,7 +22,7 @@ const builtins = new Set(['zip','net','nio','awt','fontmanager','management']);
 export function registerJNI(vm: object, option: JNILibrary): void {
   const list = grants.get(vm) || [];
   if (!option || !option.name || /[\/\0]/.test(option.name) || builtins.has(option.name) ||
-      ![option.path,option.helper].every(p => typeof p === 'string' && p[0] === '/' && !p.includes('\0')) ||
+      !!option.helper===!!option.binding || ![option.path,option.helper || option.binding].every(p => typeof p === 'string' && p[0] === '/' && !p.includes('\0')) ||
       !Array.isArray(option.methods) || !option.methods.length ||
       !option.methods.every(m => typeof m === 'string' && /^[^.\0(]+\.[^(/.\0]+\([^\0]*\).+$/.test(m))) {
     throw new TypeError('JNI registration requires a name, absolute host paths and explicit JVM method descriptors');
@@ -106,6 +107,9 @@ function decode(bytes: Buffer): string {
 interface Handle {type: number; value: any;}
 class Library {
   public loader: ClassLoader;
+  public binding: any;
+  public attached=new Map<JVMThread,AttachedStream>();
+  public sequence=0;
   public allowed: Set<string>;
   public refs = new Map<number,Handle>();
   public members: any[] = [null];
@@ -134,9 +138,26 @@ class Library {
     this.loader=loader;
     this.active.push(frame);
     try {
-      const child = this.child=host.getBuiltinModule('node:child_process').spawn(this.option.helper,
-        [this.option.path,thread.getJVM().getSystemProperty('doppio.java.release')==='21' ? '21' : '24'],
-        {stdio:['ignore','inherit','inherit','pipe','pipe']});
+      const feature=thread.getJVM().getSystemProperty('doppio.java.release')==='21' ? 21 : 24;
+      let child: any;
+      if (this.option.binding) {
+        const file=this.option.binding;
+        const binding=this.binding=host.getBuiltinModule('node:module').createRequire(file)(file);
+        const Socket=host.getBuiltinModule('node:net').Socket;
+        const connect=(fd: number) => new Socket({fd,readable:true,writable:true});
+        const group=thread.getJVMObject()['java/lang/Thread/group'];
+        const fd=binding.open(this.option.path,feature,(stream: number) => {
+          const socket=connect(stream);
+          if (this.child!==child) return socket.destroy();
+          new AttachedStream(this,thread,group,socket);
+        });
+        const socket=connect(fd);
+        child=this.child={stdio:[null,null,null,socket,socket],
+          on:socket.on.bind(socket), kill:()=>socket.destroy()};
+      } else {
+        child=this.child=host.getBuiltinModule('node:child_process').spawn(this.option.helper,
+          [this.option.path,String(feature)],{stdio:['ignore','inherit','inherit','pipe','pipe']});
+      }
       const failed=() => { if (this.child===child) this.fail('JNI helper stopped'); };
       child.on('error',failed);
       child.on('close',failed);
@@ -151,18 +172,16 @@ class Library {
 
   public submit(frame: Frame): void {
     frame.thread.setStatus(ThreadStatus.ASYNC_WAITING);
+    const stream=this.attached.get(frame.thread);
+    if (stream) return stream.submit(frame);
     const parent = this.active[this.active.length-1];
     if (parent && parent.thread!==frame.thread) { this.queue.push(frame); return; }
     this.active.push(frame);
     try { this.send('C',frame.encode()); } catch (err) { this.fail(String(err)); }
   }
 
-  private send(tag: string, data: Buffer = Buffer.alloc(0)): void {
-    if (data.length>=LIMIT) throw new Error('JNI message too large');
-    const prefix=Buffer.alloc(5);
-    prefix.writeUInt32LE(data.length+1,0);
-    prefix[4]=tag.charCodeAt(0);
-    this.child.stdio[3].write(Buffer.concat([prefix,data]));
+  private send(tag: string, data?: Buffer): void {
+    sendPacket(this.child.stdio[3],tag,data);
   }
 
   private receive(chunk: Buffer): void {
@@ -216,6 +235,8 @@ class Library {
         child.stdio[3].end();
       }
     }
+    this.attached.forEach(stream=>stream.close());
+    this.binding=null;
     this.child=null;
     this.loaded=false;
     this.loader=null;
@@ -226,6 +247,115 @@ class Library {
     this.members=[null];
     this.registered.clear();
   }
+}
+
+/** Every attached pthread owns its local references, pending exception and
+ * Java stack. Its stream can progress while the loading thread is in join(). */
+class AttachedStream {
+  private bytes=Buffer.alloc(0);
+  private thread: JVMThread;
+  private frames: Frame[]=[];
+  private release: () => void;
+  private stopped=false;
+
+  constructor(private lib: Library, private creator: JVMThread, private group: any, private stream: any) {
+    stream.on('error',()=>this.close());
+    stream.on('close',()=>this.close());
+    stream.on('data',(chunk: Buffer)=>{
+      try { this.receive(chunk); } catch (err) { this.close(); }
+    });
+  }
+
+  public submit(frame: Frame): void {
+    this.frames.push(frame);
+    try { sendPacket(this.stream,'C',frame.encode()); }
+    catch (error) { this.close(); }
+  }
+
+  private attach(group: number, daemon: number, name: string): void {
+    const bs=this.creator.getBsCl();
+    const type:any=bs.getInitializedClass(this.creator,'Ljava/lang/Thread;');
+    const ctor=type.getConstructor(this.creator), obj=new ctor(this.creator);
+    const owner=group ? this.lib.refs.get(group) : null;
+    const thread: JVMThread=this.thread=obj.$thread;
+    this.lib.attached.set(thread,this);
+    obj['java/lang/Thread/priority']=5;
+    obj['java/lang/Thread/daemon']=daemon;
+    obj['java/lang/Thread/group']=owner ? owner.value : this.group;
+    const frame=new Frame(thread,this.lib);
+    this.frames.push(frame);
+    // Keep a stack boundary until DetachCurrentThread. An empty callback
+    // stack would otherwise cause the scheduler to terminate this thread.
+    thread.runWithExceptionBoundary<void>(finish=>{
+      this.release=()=>finish();
+      const failed=()=>sendPacket(this.stream,'=',Buffer.from([255,255,255,255]));
+      obj['<init>(Ljava/lang/ThreadGroup;Ljava/lang/String;)V'](thread,
+          [obj['java/lang/Thread/group'],util.initString(bs,name)],(error:any)=>{
+        if (error) return failed();
+        obj['java/lang/Thread/contextClassLoader']=null;
+        obj['java/lang/Thread/daemon']=daemon;
+        obj['java/lang/Thread/group']['add(Ljava/lang/Thread;)V'](thread,[obj],(err:any)=>{
+          if (err) return failed();
+          thread.setStatus(ThreadStatus.ASYNC_WAITING);
+          sendPacket(this.stream,'=',Buffer.alloc(4));
+        });
+      });
+    },()=>thread.setStatus(ThreadStatus.TERMINATED));
+  }
+
+  private receive(chunk: Buffer): void {
+    this.bytes=Buffer.concat([this.bytes,chunk]);
+    while (!this.stopped && this.bytes.length>=40) {
+      const p=this.bytes,n=p.readUInt32LE(0);
+      if (n>LIMIT) return this.close();
+      if (p.length<40+n) return;
+      this.bytes=p.slice(40+n);
+      const op=p.toString('ascii',20,40).split('\0')[0];
+      const a=p.readUInt32LE(4), b=p.readInt32LE(8), c=p.readInt32LE(12), d=p.readInt32LE(16);
+      const body=p.slice(40,40+n);
+      if (!this.thread) {
+        if (op!=='attach') return this.close();
+        this.attach(a,b,c ? decode(body) : 'Thread-'+this.lib.sequence++);
+      } else if (op==='detach') {
+        if (this.frames.length!==1) return this.close();
+        sendPacket(this.stream,'=',Buffer.alloc(4));
+        this.stream.end();
+        this.finish();
+      } else if (op==='done') {
+        if (this.frames.length<2) return this.close();
+        this.frames.pop().complete(a,body);
+      } else {
+        this.frames[this.frames.length-1].request(op,a,b,c,d,body).then(value=>{
+          if (!this.stopped) sendPacket(this.stream,value===null?'!':'=',value || undefined);
+        }).catch(()=>this.close());
+      }
+    }
+  }
+
+  private finish(): void {
+    if (this.stopped) return;
+    this.stopped=true;
+    if (this.thread) {
+      this.lib.attached.delete(this.thread);
+      for (const frame of this.frames) frame.clearLocals();
+      if (this.frames.length===1 && this.release && this.thread.getStatus()===ThreadStatus.ASYNC_WAITING)
+        this.release();
+      else this.thread.halt();
+    }
+    this.frames=[];
+  }
+  public close(): void {
+    this.stream.destroy();
+    this.finish();
+  }
+}
+
+function sendPacket(stream: any, tag: string, data: Buffer=Buffer.alloc(0)): void {
+  if (data.length>=LIMIT) throw new Error('JNI message too large');
+  const prefix=Buffer.alloc(5);
+  prefix.writeUInt32LE(data.length+1,0);
+  prefix[4]=tag.charCodeAt(0);
+  stream.write(Buffer.concat([prefix,data]));
 }
 
 class Frame {
@@ -249,6 +379,8 @@ class Frame {
     if (!entry) throw new Error('Stale JNI reference');
     return entry.type===3 ? entry.value.deref() || null : entry.value;
   }
+
+  public clearLocals(): void { while (this.locals.length) this.pop(); }
 
   private pop(): void {
     for (const id of this.locals.pop()) this.lib.refs.delete(id);
@@ -300,7 +432,7 @@ class Frame {
   public complete(error: number, data: Buffer): void {
     const type=this.method ? this.method.returnType : 'V';
     const result=error || this.pending ? null : this.read(data,0,type);
-    while (this.locals.length) this.pop();
+    this.clearLocals();
     if (this.thread.getStatus()===ThreadStatus.TERMINATED) return;
     if (this.pending) this.thread.throwException(this.pending);
     else if (error) this.thread.throwNewException(LINK,identity(this.method));
@@ -385,6 +517,37 @@ class Frame {
       }
       case 'instance': return this.word(+(!object() || object().getClass().isCastable(this.get(b).$cls)));
       case 'assignable': return this.word(+object().$cls.isCastable(this.get(b).$cls));
+      case 'direct': {
+        if (!this.lib.binding || data.length!==8 || a>0x7fffffff) return out;
+        const type=await this.resolve('java/nio/DirectByteBuffer');
+        if (!type) return null;
+        let offset: number;
+        try {
+          const view=this.lib.binding.view(data,a);
+          offset=this.thread.getJVM().getHeap().borrow(view);
+        } catch (error) { return this.exception('OutOfMemoryError','JNI native buffer'); }
+        const ctor=type.getConstructor(this.thread), buffer=new ctor(this.thread);
+        return new Promise<Buffer>(resolve=>{
+          buffer['<init>(JI)V'](this.thread,[Long.fromNumber(offset),null,a],(err: any)=>{
+            this.thread.setStatus(ThreadStatus.ASYNC_WAITING);
+            if (err) { this.pending=err; resolve(null); }
+            else resolve(this.word(this.ref(buffer)));
+          });
+        });
+      }
+      case 'capacity': case 'address': {
+        const buffer=object();
+        const direct=this.thread.getBsCl().getLoadedClass('Lsun/nio/ch/DirectBuffer;');
+        if (op==='capacity') out.fill(255);
+        if (!this.lib.binding || !direct || !buffer || !buffer.getClass().isCastable(direct)) return out;
+        const capacity=buffer['java/nio/Buffer/capacity'];
+        if (!Number.isInteger(capacity) || capacity<0) return out;
+        if (op==='capacity') return this.word(capacity);
+        const offset=buffer['java/nio/Buffer/address'].toNumber();
+        if (!Number.isSafeInteger(offset) || offset<=0) return out;
+        const bytes=this.thread.getJVM().getHeap().get_buffer(offset,Math.max(1,capacity));
+        return bytes.length>=Math.max(1,capacity) ? this.lib.binding.address(bytes) : out;
+      }
       case 'define': {
         // Use the supplied loader's ordinary Java definition path, including
         // package checks, duplicate detection and exception delivery.

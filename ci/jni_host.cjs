@@ -5,7 +5,7 @@ const java = require(path.join(root,'src/java_cli')).default;
 const [release,classes,helper,library,mode='native'] = process.argv.slice(2);
 const scalar = mode.startsWith('scalar');
 const app = scalar ? ['probes.NativeForeign',library,...(mode==='scalar'?[]:[mode.slice(7)])] :
-  mode==='native' ? ['probes.NativeProbe',library] : ['probes.NativeAccess',mode,library];
+  mode==='native'||mode==='bound' ? ['probes.NativeProbe',library] : ['probes.NativeAccess',mode,library];
 const methods = [
   'define(Ljava/lang/ClassLoader;[BZ)Ljava/lang/Class;',
   'version()I','fold(JI)J','scale(FD)D','pick(I)I','pick(J)J',
@@ -23,6 +23,6 @@ java(['-Ddoppio.java.release='+release, '-Ddoppio.unicode.release='+release,
       if (mode!=='scalar-denied') vm.registerForeignLibrary({name:'doppio_scalar',path:library,helper,
         symbols:{doppio_adjust:'JJI',doppio_mix:'DFD',doppio_narrow:'SCSBZ',doppio_set_error:'VI',doppio_read:'I'}});
     } else if (mode!=='denied') {
-      vm.registerJNILibrary({name:'doppio_test',path:library,helper,methods});
+      vm.registerJNILibrary({name:'doppio_test',path:library,...(mode==='bound'?{binding:helper}:{helper}),methods});
     }
   });
