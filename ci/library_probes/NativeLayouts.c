@@ -40,3 +40,11 @@ int32_t *select_max(int32_t *base,int32_t *(*select)(int32_t *,int32_t *)) {
   int32_t *best=select(base,base+1);
   return best ? select(best,base+2) : NULL;
 }
+
+int32_t bump_alias(int32_t *base, int32_t *second) {
+  if (base+1!=second) return -1;
+  base[1]+=2;
+  *second+=3;
+  return base[1];
+}
+int64_t bump_long(int64_t *p) { return ++*p; }

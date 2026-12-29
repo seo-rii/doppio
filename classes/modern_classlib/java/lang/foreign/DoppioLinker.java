@@ -136,7 +136,14 @@ public final class DoppioLinker implements Linker, SymbolLookup {
     try {
       DoppioOption capture = null;
       for (Option option : options) if (((DoppioOption)option).kind == 0) capture = (DoppioOption)option;
-      if (DoppioNativeCall.extended(abi)) return new DoppioNativeCall(abi,descriptor,capture).handle();
+      if (DoppioNativeCall.extended(abi)) {
+        boolean heap=false;
+        for (Option option : options) {
+          DoppioOption setting=(DoppioOption)option;
+          if (setting.kind==1) heap=setting.value!=0;
+        }
+        return new DoppioNativeCall(abi,descriptor,capture,heap).handle();
+      }
       MethodHandle adapter = capture == null ?
           MethodHandles.publicLookup().findStatic(DoppioLinker.class, "invoke",
               MethodType.methodType(Object.class, String.class, MemorySegment.class, Object[].class)) :

@@ -184,6 +184,14 @@ little-endian Linux. In addition to the scalar letters above it accepts
   address layout with a target to bound each view. Nested calls into
   the library are supported.
 
+For a pointer to primitive array storage use `Linker.Option.critical(true)`.
+Direct byte buffers, including slices, can also back native segments.
+Heap segments can supply by-value structures without the critical option.
+The binding shares typed array storage directly. Java long arrays use
+one temporary mirror per array per call, merging changes on return.
+Overlapping slices of a long array share that mirror. As with other
+critical functions, native code must return promptly without calling Java.
+
 A function must respect the size and access rights of every buffer and
 must never retain the pointers or callbacks after returning. The symbol
 arena, argument segments, result storage and optional call-state segment

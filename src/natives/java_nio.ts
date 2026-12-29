@@ -424,6 +424,16 @@ export default function (): any {
         const owner=view['java/lang/foreign/DoppioSegment/region'];
         const start=view['java/lang/foreign/DoppioSegment/start'];
         const length=view['java/lang/foreign/DoppioSegment/length'];
+        const backing=owner['java/lang/foreign/DoppioRegion/buffer'] || owner['java/lang/foreign/DoppioRegion/mapping'];
+        if (backing) {
+          const capacity=backing['java/nio/Buffer/capacity'];
+          const offset=backing['java/nio/Buffer/address'].toNumber();
+          if (!Number.isSafeInteger(offset) || offset<=0 || start<0 || length<0 || length>capacity-start)
+            throw new Error('Invalid direct buffer bounds');
+          const bytes=thread.getJVM().getHeap().get_buffer(offset+start,length);
+          if (bytes.length!==length) throw new Error('Truncated direct storage');
+          return bytes;
+        }
         const region=regions.get(owner);
         if (!region) {
           if (length===0 && start===0 && owner['java/lang/foreign/DoppioRegion/address'].isZero()) return null;

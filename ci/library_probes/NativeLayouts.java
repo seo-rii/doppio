@@ -85,6 +85,31 @@ public final class NativeLayouts {
       check(buf.get(JAVA_INT,4)==-36);
       check(((MemorySegment)pointer.invokeExact(MemorySegment.NULL)).address()==0);
       System.out.println("pointer|interior|alias|null");
+      var bump=lib.findOrThrow("bump_alias");
+      var mutate=FunctionDescriptor.of(JAVA_INT,ADDRESS,ADDRESS);
+      int[] numbers={1,20,30};
+      MemorySegment array=MemorySegment.ofArray(numbers);
+      MemorySegment second=MemorySegment.ofArray(numbers).asSlice(4);
+      var ordinary=linker.downcallHandle(bump,mutate);
+      try {
+        int invalid=(int)ordinary.invokeExact(array,second);
+        throw new AssertionError(invalid);
+      } catch (IllegalArgumentException expected) { }
+      var fast=linker.downcallHandle(bump,mutate,Linker.Option.critical(true));
+      check((int)fast.invokeExact(array,second)==25 && numbers[1]==25);
+      var direct=java.nio.ByteBuffer.allocateDirect(20).order(java.nio.ByteOrder.nativeOrder());
+      direct.putInt(8,72);
+      MemorySegment part=MemorySegment.ofBuffer(direct.position(4));
+      check((int)ordinary.invokeExact(part,part.asSlice(4))==77 && direct.getInt(8)==77);
+      var wide=linker.downcallHandle(lib.findOrThrow("bump_long"),
+          FunctionDescriptor.of(JAVA_LONG,ADDRESS),Linker.Option.critical(true));
+      long[] values={1,9007199254740993L,3};
+      check((long)wide.invokeExact(MemorySegment.ofArray(values).asSlice(8,8))==9007199254740994L);
+      check(values[1]==9007199254740994L && values[0]==1 && values[2]==3);
+      System.out.println("critical|heap|alias|long|direct");
+      var byValue=MemorySegment.ofArray(new int[]{2,3,4});
+      check((int)sumPoints.invokeExact(byValue)==9);
+      System.out.println("heap-struct|by-value");
       var sum=linker.downcallHandle(lib.findOrThrow("accumulate"),
           FunctionDescriptor.of(JAVA_DOUBLE,JAVA_INT,JAVA_DOUBLE,JAVA_DOUBLE,JAVA_DOUBLE),
           Linker.Option.firstVariadicArg(1));

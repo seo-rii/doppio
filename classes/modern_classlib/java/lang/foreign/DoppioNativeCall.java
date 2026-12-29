@@ -8,8 +8,10 @@ final class DoppioNativeCall {
   private final String signature;
   private final FunctionDescriptor descriptor;
   private final DoppioOption capture;
+  private final boolean allowHeap;
 
-  DoppioNativeCall(String signature, FunctionDescriptor descriptor, DoppioOption capture) {
+  DoppioNativeCall(String signature, FunctionDescriptor descriptor, DoppioOption capture, boolean allowHeap) {
+    this.allowHeap=allowHeap;
     this.signature=signature;
     this.descriptor=descriptor;
     this.capture=capture;
@@ -128,7 +130,10 @@ final class DoppioNativeCall {
           view.arena.acquire();
           held[used++]=view.arena;
           if (layout instanceof GroupLayout) view.check(0,layout.byteSize(),layout.byteAlignment(),false);
-          if (!view.isNative()) throw new IllegalArgumentException("Expected a native segment");
+          // By-value arguments may always reside on the heap. Passing a
+          // pointer to array storage requires explicit critical access.
+          if (layout instanceof AddressLayout && !view.isNative() && !allowHeap)
+            throw new IllegalArgumentException("Heap access disabled");
           views[i+1]=view;
         } else words[i]=DoppioLinker.bits(DoppioLinker.kind(layout),value);
       }

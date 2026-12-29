@@ -19,6 +19,7 @@ interface Call {
   state: {[i:number]:number};
   views: any[];
   output: Buffer;
+  arrays: Map<Long[],{bytes:Buffer; initial?: Long[]}>;
   pointers: {base:Long; index:number; size:number}[];
   data: Buffer;
   error?: any;
@@ -130,10 +131,24 @@ export class NativeLibrary {
       return thread.throwNewException(invalid,'Invalid native call');
     const data=Buffer.alloc(4+12*words.length);
     data.writeUInt32LE(index,0);
-    const call:Call={thread,shape,state,views,output:null,pointers:[],data};
+    const call:Call={thread,shape,state,views,output:null,pointers:[],data,arrays:new Map()};
+    const storage=(view:any):Buffer=>{
+      const owner=view[segment+'region'], array=owner['java/lang/foreign/DoppioRegion/array'];
+      if (!array) return memory(view);
+      const data=array.array, start=view[segment+'start'], length=view[segment+'length'];
+      const width=owner['java/lang/foreign/DoppioRegion/width'];
+      if (start<0 || length<0 || length>data.length*width-start) throw new Error('Array bounds');
+      if (ArrayBuffer.isView(data) && start+length<=data.byteLength)
+        return Buffer.from(data.buffer,data.byteOffset+start,length);
+      // The VM represents Java longs as two-word objects. Share one native
+      // mirror per array during a call, preserving overlapping slice aliases.
+      if (array.getClass().getInternalName()!=='[J') throw new Error('Expected primitive storage');
+      if (!call.arrays.has(data)) call.arrays.set(data,{bytes:Buffer.alloc(data.length*8)});
+      return call.arrays.get(data).bytes.slice(start,start+length);
+    };
     try {
       if (shape.result[0]==='{') {
-        call.output=memory(views[0]);
+        call.output=storage(views[0]);
         if (!call.output) throw new Error('Missing return storage');
       }
       for (let i=0;i<words.length;i++) {
@@ -143,7 +158,7 @@ export class NativeLibrary {
           if (!callback || !callback[fn+'target'] || callback[fn+'signature'].toString()!==kind.slice(1,-1))
             throw new Error('Incompatible callback signature');
         } else if (kind==='P' || kind[0]==='{') {
-          const bytes=memory(view);
+          const bytes=storage(view);
           if (!bytes && kind==='P') continue;
           if (!bytes || !bytes.length) throw new Error('Expected an accessible segment');
           const pointer=this.binding.address(bytes);
@@ -159,6 +174,10 @@ export class NativeLibrary {
     else this.submit(call);
   }
   private submit(call:Call):void {
+    call.arrays.forEach((mirror,array)=>{
+      mirror.initial=array.slice();
+      for (let i=0;i<array.length;i++) put(mirror.bytes,i*8,array[i]);
+    });
     this.active.push(call);
     this.send('F',call.data);
   }
@@ -183,6 +202,15 @@ export class NativeLibrary {
       }
       const call=this.active.pop();
       if (call.state) call.state[0]=packet.readInt32LE(8);
+      if (call.output && result.length<=call.output.length) result.copy(call.output);
+      call.arrays.forEach((mirror,array)=>{
+        // Keep concurrent writes to unrelated elements, including those
+        // outside a slice or used solely as a by-value argument.
+        for (let i=0;i<array.length;i++) {
+          const updated=read(mirror.bytes,i*8);
+          if (!updated.equals(mirror.initial[i])) array[i]=updated;
+        }
+      });
       if (call.error) call.thread.throwException(call.error);
       else if (call.invalidPointer) call.thread.throwNewException(invalid,'Untracked callback pointer');
       else this.complete(call,result);
@@ -208,7 +236,6 @@ export class NativeLibrary {
     let value=Long.ZERO;
     if (call.output) {
       if (result.length>call.output.length) return call.thread.throwNewException(invalid,'Struct return size mismatch');
-      result.copy(call.output);
     } else if (call.shape.result==='P') {
       // A returned pointer may only refer back into a live input segment.
       // Transport a view index and relative offset instead of a host address.
