@@ -349,3 +349,22 @@ test('seeded allocate/free sequences preserve bounds, live data, chunk classes, 
   }
   assert.ok(allocations > 100 && frees > 100 && failures > 100);
 });
+
+test('JNI views preserve alignment, aliases, zero length and the pointer carry bit', () => {
+  const heap=new Heap(65536);
+  const data=Buffer.from([1,2,3,4]);
+  const pointer=Buffer.from([254,255,255,255,1,0,0,0]);
+  const base=heap.borrow(data,pointer);
+  assert.equal(heap.borrow(data,pointer),base);
+  assert.equal(base%4096,4094);
+  assert.equal(heap.get_byte(base+1),2);
+  heap.get_buffer(base+2,1)[0]=21;
+  assert.equal(data[2],21);
+  assert.throws(()=>heap.get_buffer(base+4,1),RangeError);
+  assert.deepEqual(heap.borrowedPointer(base+4),Buffer.from([2,0,0,0,2,0,0,0]));
+  assert.equal(heap.borrowedPointer(base+5),null);
+  const empty=heap.borrow(Buffer.alloc(0),pointer);
+  assert.notEqual(base,empty);
+  assert.deepEqual(heap.borrowedPointer(empty),pointer);
+  assert.throws(()=>heap.get_byte(empty),RangeError);
+});

@@ -6,6 +6,9 @@
 static unsigned char storage[64];
 
 JNIEXPORT jobject JNICALL SHARED(memory)(JNIEnv *e,jclass clazz) {
+  jobject empty=(*e)->NewDirectByteBuffer(e,storage+3,0);
+  if (!empty || (*e)->GetDirectBufferCapacity(e,empty)!=0 ||
+      (*e)->GetDirectBufferAddress(e,empty)!=storage+3) return NULL;
   return (*e)->NewDirectByteBuffer(e,storage,sizeof storage);
 }
 JNIEXPORT jint JNICALL SHARED(getByte)(JNIEnv *e,jclass clazz,jint index) {

@@ -9,7 +9,7 @@ interface HashTable<T> {
 export default class Heap {
 
   // size = total amount of memory for the heap.
-  constructor(private size: number) {
+  constructor(public readonly size: number) {
     if (!Number.isSafeInteger(size) || size < 0) {
       throw new RangeError("heap size must be a non-negative safe integer");
     }
@@ -59,15 +59,34 @@ export default class Heap {
 
   // Offsets in this range are VM-local. Only a trusted JNI binding can
   // publish storage and the pointer itself is never written into Java fields.
-  private borrowed: {base: number; data: Buffer}[] = [];
+  private borrowed: {base: number; data: Buffer; pointer?: Buffer}[] = [];
   private highWater = 0;
 
-  public borrow(data: Buffer): number {
-    const base = Math.ceil((this.highWater || this.size + 4096)/16)*16;
+  public borrow(data: Buffer, pointer?: Buffer): number {
+    // Preserve low address bits for alignmentOffset and reuse repeated JNI views.
+    if (pointer) {
+      const previous=this.borrowed.find(r=>r.pointer && r.pointer.equals(pointer) && r.data.length===data.length);
+      if (previous) return previous.base;
+    }
+    const alignment=pointer ? 4096 : 16;
+    const relative=pointer ? pointer.readUInt32LE(0) & (alignment-1) : 0;
+    const base = Math.ceil(((this.highWater || this.size + 4096)-relative)/alignment)*alignment+relative;
     if (base + data.length > 0x7fffffff) throw new RangeError('Native address space exhausted');
     this.highWater = base + data.length + 16;
-    this.borrowed.push({base, data});
+    this.borrowed.push({base, data, pointer:pointer && Buffer.from(pointer)});
     return base;
+  }
+
+  // A zero-length Buffer may have no backing address in Node. JNI still
+  // exposes a one-past-the-end pointer for an empty slice of native storage.
+  public borrowedPointer(addr:number): Buffer {
+    const view=this.borrowed.find(r=>r.pointer && addr>=r.base && addr-r.base<=r.data.length);
+    if (!view) return null;
+    const result=Buffer.from(view.pointer);
+    const low=result.readUInt32LE(0)+addr-view.base;
+    result.writeUInt32LE(low>>>0,0);
+    if (low>0xffffffff) result.writeUInt32LE((result.readUInt32LE(4)+1)>>>0,4);
+    return result;
   }
 
   private external(addr: number, len: number): Buffer {

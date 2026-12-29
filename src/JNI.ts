@@ -531,7 +531,7 @@ class Frame {
         let offset: number;
         try {
           const view=this.lib.binding.view(data,a);
-          offset=this.thread.getJVM().getHeap().borrow(view);
+          offset=this.thread.getJVM().getHeap().borrow(view,data);
         } catch (error) { return this.exception('OutOfMemoryError','JNI native buffer'); }
         const ctor=type.getConstructor(this.thread), buffer=new ctor(this.thread);
         return new Promise<Buffer>(resolve=>{
@@ -552,7 +552,9 @@ class Frame {
         if (op==='capacity') return this.word(capacity);
         const offset=buffer['java/nio/Buffer/address'].toNumber();
         if (!Number.isSafeInteger(offset) || offset<=0) return out;
-        const bytes=this.thread.getJVM().getHeap().get_buffer(offset,Math.max(1,capacity));
+        const heap=this.thread.getJVM().getHeap();
+        if (offset>=heap.size) return heap.borrowedPointer(offset) || out;
+        const bytes=heap.get_buffer(offset,Math.max(1,capacity));
         return bytes.length>=Math.max(1,capacity) ? this.lib.binding.address(bytes) : out;
       }
       case 'define': {
