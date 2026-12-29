@@ -74,6 +74,10 @@ produce no output on success. The broader transport and memory checks run with
   The UNIX protocol-family constant does not enable Unix-domain endpoints.
   The [datagram provider](udp-loopback.md) supports VM-local delivery and
   a separately granted Linux Node UDP loopback peer.
+* [TLS sockets](tls-loopback.md) use the existing TCP grants. On Linux,
+  `node ci/tls_loopback.mjs` compares authenticated JSSE client and server
+  connections with an independent Node TLS peer, including rejected
+  certificates and denied host access.
 * TLS parameter objects preserve defensive copies. The HTTP client copies
   packet size and retransmission preferences and applies the JDK's HTTP-specific
   parameter selection. The default engine and socket application-protocol
