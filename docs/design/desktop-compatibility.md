@@ -24,6 +24,8 @@ For integer grid fitting, the guest reads standard OpenType `hdmx` horizontal de
 
 ## Verification
 
+The desktop comparison gives each native JDK a private fontconfig file and font cache. Only the six shipped DejaVu files participate in the logical-family mapping. The ledger records their SHA-256 digests. This makes the synthetic italic check reproducible even on hosts with real oblique variants installed. The independent font-path probe still adds its own TrueType and collection files.
+
 After building the release CLI and browser runtime, run `node --test ci/desktop_overlay_test.cjs` to check immutable inputs, the generated desktop classes, release selection and bytecode type checking. Run `node ci/desktop_compatibility.mjs` with the pinned JDKs and Chromium provisioned. It compares six probes under each JDK with Node and Chromium for the matching release, including the full five-panel color chooser, a generated font collection with known triangular glyphs, checks of glyph coverage, clipping, alpha blending and Swing label painting in an actual image, and an offscreen recorder with fractional metrics that makes each drawing operation observable.
 
 ## Limits

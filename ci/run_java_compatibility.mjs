@@ -164,7 +164,7 @@ export function validateToolchains(marker, lock, lockSha256, releases) {
   return marker.toolchains.filter((entry) => releases.includes(entry.feature));
 }
 
-function controlledEnvironment() {
+export function controlledEnvironment() {
   const environment = { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8', TZ: 'UTC' };
   for (const name of ['JAVA_TOOL_OPTIONS', '_JAVA_OPTIONS', 'JDK_JAVA_OPTIONS', 'CLASSPATH',
     'NODE_OPTIONS', 'NODE_PATH']) delete environment[name];

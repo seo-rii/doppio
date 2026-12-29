@@ -3,6 +3,7 @@ import {runFileMatrix} from './file_runtime_matrix.mjs';
 await runFileMatrix({
   prefix: 'desktop-compatibility',
   headless: true,
+  bundledFonts: true,
   matched: 36,
   cases: [
     {name:'DesktopFontPath', expected:'fontpath|truetype|collection|family|glyphs|conflict\n'},
