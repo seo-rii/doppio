@@ -1,0 +1,21 @@
+{
+  "LoopbackInterfaces": {
+    "source": "aa25fb634e97854b0a1e76b5a8f8357b4be43466db4b7da92b712d152134301f",
+    "trees": {
+      "21": "8899ab3c8c8605914098e38e0f44bc9d68adebdde85a6f5e95d7a4a7cf7fb0c7",
+      "25": "fffef9bd154f728f2b21fcdd107bd2f5b7c1663c893f3aec5a0337a7e6d59797"
+    },
+    "output": {
+      "21": [
+        "loopback=127.0.0.1/0:0:0:0:0:0:0:1",
+        "interface=by-address,by-name,by-index,up,loopback",
+        "bindings=ipv4/8,ipv6/128"
+      ],
+      "25": [
+        "loopback=127.0.0.1/0:0:0:0:0:0:0:1",
+        "interface=by-address,by-name,by-index,up,loopback",
+        "bindings=ipv4/8,ipv6/128"
+      ]
+    }
+  }
+}

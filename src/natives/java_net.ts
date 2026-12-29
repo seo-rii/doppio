@@ -1,5 +1,6 @@
 import * as Doppio from '../doppiojvm';
 import host from '../global';
+import {loopbackHost} from '../LoopbackAddress';
 import {datagramNatives} from '../DatagramHost';
 import {LoopbackSocket, SocketChannelHost} from '../SocketHost';
 import {WebSocketHost} from '../WebSocketHost';
@@ -360,38 +361,78 @@ export default function (): any {
 
   }
 
+  // A single virtual loopback interface for both transports. This is a
+  // guest namespace and does not enumerate host interfaces or addresses.
+  function loopbackInterface(thread: JVMThread, all: boolean): void {
+    const loader = thread.getBsCl(), name = thread.getJVM().internString('lo');
+    thread.import(['Ljava/net/NetworkInterface;', 'Ljava/net/InetAddress;', 'Ljava/net/InterfaceAddress;'],
+      (types: [IJVMConstructor<JVMTypes.java_net_NetworkInterface>, typeof JVMTypes.java_net_InetAddress,
+        IJVMConstructor<JVMTypes.java_net_InterfaceAddress>]) => {
+        const addresses: JVMTypes.java_net_InetAddress[] = [];
+        const bindings: JVMTypes.java_net_InterfaceAddress[] = [];
+        const add = (bytes: number[], mask: number, next: () => void) => {
+          types[1]['getByAddress(Ljava/lang/String;[B)Ljava/net/InetAddress;'](thread,[null,util.newArrayFromData<number>(thread,loader,'[B',bytes)],
+            (error?: JVMTypes.java_lang_Throwable, address?: JVMTypes.java_net_InetAddress) => {
+              if (error) return thread.throwException(error);
+              addresses.push(address);
+              const item = new types[2](thread);
+              item['java/net/InterfaceAddress/address'] = address;
+              item['java/net/InterfaceAddress/maskLength'] = mask;
+              bindings.push(item);
+              next();
+            });
+        };
+        add([127,0,0,1],8,() => add([0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],128,() => {
+          const device = new types[0](thread);
+          const array = util.newArrayFromData(thread,loader,'[Ljava/net/InetAddress;',addresses);
+          device['<init>(Ljava/lang/String;I[Ljava/net/InetAddress;)V'](thread,[name,1,array],
+            (error?: JVMTypes.java_lang_Throwable) => {
+              if (error) return thread.throwException(error);
+              device['java/net/NetworkInterface/displayName'] = name;
+              device['java/net/NetworkInterface/bindings'] = util.newArrayFromData(thread,loader,
+                '[Ljava/net/InterfaceAddress;',bindings);
+              thread.asyncReturn(all ? util.newArrayFromData(thread,loader,'[Ljava/net/NetworkInterface;',[device]) : device);
+            });
+        }));
+      });
+  }
+
   class java_net_NetworkInterface {
-    public static 'init()V'(thread: JVMThread): void {
-      // NOP
-    }
+    public static 'init()V'(thread: JVMThread): void {}
 
     public static 'getAll()[Ljava/net/NetworkInterface;'(thread: JVMThread): void {
-      let bsCl = thread.getBsCl();
-      // Create a fake network interface bound to 127.1.1.1.
-      thread.import(['Ljava/net/NetworkInterface;', 'Ljava/net/InetAddress;'], (rv: [IJVMConstructor<JVMTypes.java_net_NetworkInterface>, typeof JVMTypes.java_net_InetAddress]) => {
-        let niCons = rv[0], inetStatics = rv[1],
-          iName = thread.getJVM().internString('doppio1');
-        inetStatics['getByAddress(Ljava/lang/String;[B)Ljava/net/InetAddress;'](thread,
-          [iName, util.newArrayFromData<number>(thread, thread.getBsCl(), '[B', [127,1,1,1])], (e?: JVMTypes.java_lang_Throwable, rv?: JVMTypes.java_net_InetAddress) => {
-          if (e) {
-            thread.throwException(e);
-          } else {
-            var niObj = new niCons(thread);
-            niObj['<init>(Ljava/lang/String;I[Ljava/net/InetAddress;)V'](thread, [iName, 0, util.newArrayFromData<JVMTypes.java_net_InetAddress>(thread, bsCl, '[Ljava/net/InetAddress;', [rv])], (e?: JVMTypes.java_lang_Throwable) => {
-              if (e) {
-                thread.throwException(e);
-              } else {
-                thread.asyncReturn(util.newArrayFromData<JVMTypes.java_net_NetworkInterface>(thread, bsCl, '[Ljava/net/NetworkInterface;', [niObj]));
-              }
-            });
-          }
-        });
-      });
+      loopbackInterface(thread,true);
     }
 
-    public static 'getMacAddr0([BLjava/lang/String;I)[B'(thread: JVMThread, inAddr: JVMTypes.JVMArray<number>, name: JVMTypes.JVMArray<number>, ind: number): JVMTypes.JVMArray<number> {
-      return util.newArrayFromData<number>(thread, thread.getBsCl(), '[B', [1,1,1,1,1,1]);
+    public static 'getByName0(Ljava/lang/String;)Ljava/net/NetworkInterface;'(
+        thread: JVMThread, name: JVMTypes.java_lang_String): void | null {
+      if (name.toString() !== 'lo') return null;
+      loopbackInterface(thread,false);
     }
+
+    public static 'getByIndex0(I)Ljava/net/NetworkInterface;'(thread: JVMThread, index: number): void | null {
+      if (index !== 1) return null;
+      loopbackInterface(thread,false);
+    }
+
+    public static 'getByInetAddress0(Ljava/net/InetAddress;)Ljava/net/NetworkInterface;'(
+        thread: JVMThread, address: JVMTypes.java_net_InetAddress): void | null {
+      if (!loopbackHost(address)) return null;
+      loopbackInterface(thread,false);
+    }
+
+    public static 'isLoopback0(Ljava/lang/String;I)Z'(thread: JVMThread, name: JVMTypes.java_lang_String, index: number): boolean {
+      return index === 1 && name.toString() === 'lo';
+    }
+
+    public static 'isUp0(Ljava/lang/String;I)Z'(thread: JVMThread, name: JVMTypes.java_lang_String, index: number): boolean {
+      return index === 1 && name.toString() === 'lo';
+    }
+
+    public static 'isP2P0(Ljava/lang/String;I)Z'(): boolean { return false; }
+    public static 'supportsMulticast0(Ljava/lang/String;I)Z'(): boolean { return false; }
+    public static 'getMTU0(Ljava/lang/String;I)I'(): number { return 65536; }
+    public static 'getMacAddr0([BLjava/lang/String;I)[B'(): JVMTypes.JVMArray<number> { return null; }
   }
 
   const HTTP_LIMIT = 16 * 1024 * 1024;
