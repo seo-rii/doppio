@@ -218,7 +218,7 @@ export async function createBrowserSession({ repoRoot = defaultRepoRoot,
         return { ...verified, chromiumExecutableSha256: provenance.chromiumExecutable.sha256,
           adapterSha256: provenance.adapter.sha256 };
       },
-      async execute({ classesPath, mainClass, arguments: programArguments = [], timeoutMs, unicodeRelease, javaRelease, httpOrigin,
+      async execute({ classesPath, mainClass, arguments: programArguments = [], timeoutMs, unicodeRelease, javaRelease, httpOrigin, guestTcpPort,
         moduleName, standardInput = '', maxOutputBytes = outputLimitBytes, requestHostCollection = false }) {
         requireCondition(!closed && !active, 'Browser sessions require one active execution at a time.');
         requireCondition(typeof mainClass === 'string' && mainClass.length > 0 &&
@@ -235,6 +235,13 @@ export async function createBrowserSession({ repoRoot = defaultRepoRoot,
         requireCondition(javaRelease === undefined || [21, 25].includes(javaRelease),
           'Library behavior requires a pinned release.');
         if (javaRelease !== undefined) vmOptions.push('-Ddoppio.java.release=' + javaRelease);
+        // This is a VM-local port only. Never grant a host client or listener
+        // or open a network exception in the browser request filter.
+        if (guestTcpPort !== undefined) {
+          requireCondition(Number.isInteger(guestTcpPort) && guestTcpPort > 0 && guestTcpPort <= 65535,
+            'A guest loopback port must be an integer in [1, 65535].');
+          vmOptions.push('-Ddoppio.tcp.guest=127.0.0.1:' + guestTcpPort);
+        }
         if (httpOrigin !== undefined) {
           const origin = new URL(httpOrigin);
           requireCondition(origin.origin === httpOrigin && origin.protocol === 'http:' &&

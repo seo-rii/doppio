@@ -66,7 +66,8 @@ async function start(vm, port = 0) {
   const {owner,socket} = listener;
   assert.deepEqual(vm.call(thread=>socket.bind(thread,address(),port)).results,[]);
   const opening = vm.call(thread=>socket.listen(thread,4));
-  assert.equal(await opening.result, undefined);
+  if (port === 0) assert.equal(await opening.result, undefined);
+  else assert.deepEqual(opening.results,[]); // VM-local listen completes synchronously.
   assert.equal(owner[fd][number], -2);
   assert.ok(owner[localport] > 0);
   return listener;
@@ -171,4 +172,48 @@ test('a VM halted during listen cannot resume an opening frame', {timeout:15000}
   assert.deepEqual(opening.results,[]);
   assert.equal(opening.thread.getStatus(),ThreadStatus.TERMINATED);
   assert.equal(owner[fd][number],-1);
+});
+
+test('guest endpoints stay in one VM, including backpressure, wraparound and half-close', {timeout:15000}, async t=>{
+  const port = 61616;
+  const sandbox = {'doppio.tcp.guest':local+':'+port};
+  const vm = machine(t,sandbox), other = machine(t,sandbox);
+  const listener = await start(vm,port);
+  const isolated = provision(other,false);
+  assert.deepEqual(other.call(thread=>isolated.socket.connect(thread,address(),port,0)).results,
+    ['Ljava/net/ConnectException;']);
+  await start(other,port);
+  const accepting = accept(vm,listener,5000), caller = provision(vm,false);
+  assert.deepEqual(vm.call(thread=>caller.socket.connect(thread,address(),port,0)).results,[]);
+  assert.equal(await accepting.result,undefined);
+  let peer;
+  vm.call(thread=>{peer=LoopbackSocket.of(thread,accepting.target);});
+  const input = {array:Array.from({length:196613},(_,i)=>(i * 19 % 256)-128)};
+  const writing = vm.call(thread=>caller.socket.write(thread,input,0,input.array.length));
+  for (let i = 0; i < 100 && peer.available(writing.thread) < 65536; i++) await turn();
+  assert.equal(peer.available(writing.thread),65536);
+  assert.deepEqual(writing.results,[]);
+  const output = {array:new Array(input.array.length)};
+  let offset = 0;
+  while (offset < input.array.length) {
+    const count = await vm.call(thread=>peer.read(thread,output,offset,
+      Math.min(6809,input.array.length-offset),5000)).result;
+    assert.ok(count > 0);
+    offset += count;
+  }
+  assert.equal(await writing.result,undefined);
+  assert.deepEqual(input.array,output.array);
+  vm.call(thread=>caller.socket.shutdown(thread,1));
+  assert.equal(await vm.call(thread=>peer.read(thread,output,0,1,5000)).result,-1);
+  const finalWrite = vm.call(thread=>peer.write(thread,input,0,input.array.length));
+  for (let i = 0; i < 100 && caller.socket.available(finalWrite.thread) < 65536; i++) await turn();
+  assert.equal(caller.socket.available(finalWrite.thread),65536);
+  caller.socket.close();
+  assert.equal(await finalWrite.result,closed);
+});
+
+test('malformed guest mode does not fall back to host grants', t=>{
+  const vm = machine(t,{'doppio.tcp.guest':'127.0.0.1:0',[listen]:local+':0',[client]:local+':1111'});
+  assert.equal(provision(vm),closed);
+  assert.equal(provision(vm,false),closed);
 });

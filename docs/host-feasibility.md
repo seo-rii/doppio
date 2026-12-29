@@ -37,10 +37,11 @@ failures. To repeat the diagnostic run `node ci/library_probes.mjs F1`.
 [HttpClient](../classes/modern_classlib/java/net/http/HttpClient.java)
 uses Fetch on Node and Chromium. Linux Node can also open an outbound
 [Socket](../src/SocketHost.ts) to one explicitly granted IPv4 loopback port.
-HTTP and TCP have independent startup grants. Neither is enabled by default.
-The [socket bridge](../src/natives/java_net.ts) does not expose bind, listen
-or accept. Chromium has no raw TCP or UDP interface. Java WebSocket
-connections and UDP remain unsupported.
+HTTP, TCP clients and TCP listeners have independent startup grants. All
+three default to disabled. The [socket bridge](../src/natives/java_net.ts)
+supports IPv4 loopback bind, listen and accept in Linux Node. Chromium has
+no raw TCP interface. A separate VM-local mode supports Java sockets between
+threads in one guest without contacting a host port.
 
 ## F3 Processes and management
 
@@ -174,7 +175,7 @@ separate VM can still receive data. It also halts a reader directly.
 A port of `0` in both places requests an OS-assigned loopback port.
 The VM rejects a wildcard address, another IPv4 address, IPv6 and a
 different requested port. A client grant alone cannot open a listener.
-Running a client and a server in one VM requires both grants.
+Using both host TCP directions in one VM requires both grants.
 
 Any local process with access to the same loopback interface may connect.
 Grant a port only to a guest trusted to handle local connections there.
@@ -186,12 +187,24 @@ own sockets. VM halt releases streams and listeners, including operations
 whose Java threads are waiting. Client-side explicit bind, raw browser TCP
 and non-loopback interfaces remain outside this transport.
 
+**VM-local sockets.** Use `-Ddoppio.tcp.guest=127.0.0.1:8080` on Chromium
+or Node to run a server and its clients entirely inside one VM. Use the
+same fixed port in the guest. This mode takes precedence over host grants
+and browser WebSockets. A missing listener, an invalid grant or a mismatched
+endpoint cannot fall back to host I/O. Separate VMs have independent port
+namespaces. Each direction has a 64 KiB receive buffer. A writer waits when
+the buffer fills and resumes when the receiver makes room. Reading an
+output shutdown delivers the remaining bytes before EOF. This mode provides
+Java stream and listener behavior without OS sockets or cross-VM traffic.
+
 Run `node ci/tcp_server.mjs` after building the CLI and browser images.
 It compares [the same Java probe](../ci/library_probes/TcpServerProbe.java)
 on JDK 21, JDK 25 and Node. It covers address reporting, duplicate bind,
 accept and read timeout recovery, queued connects, a virtual worker,
 binary transfer, half-close, repeated EOF and a blocked accept interrupted
-by listener close. Chromium and ungranted Node runs check denial.
+by listener close. Chromium and ungranted Node runs check denial. Both hosts
+also run the worker exchange in VM-local mode while a real listener occupies
+the same numeric port and must receive zero connections.
 [Host tests](../ci/server_socket_host_test.cjs) also exercise real local
 peers, per-VM ownership and halt during listen. Run
 `node ci/tcp_loopback.mjs` for the separate client regression suite.

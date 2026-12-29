@@ -2268,7 +2268,8 @@ charset, selector, mapped-segment and HTTP comparisons on Java 21 and 25.
   support `java.net.Socket` and `java.net.ServerSocket` I/O on IPv4
   loopback. The probes cover bind, accept, `SO_TIMEOUT`, EOF, half-close,
   listener closure during accept and VM termination. Chromium cannot
-  access raw TCP sockets.
+  access raw TCP sockets. Both hosts support the separate
+  `doppio.tcp.guest` mode for streams confined to one VM.
 - WebSocket I/O, full SSL/proxy/cookie/auth behavior, response body
   decoding/subscription semantics beyond the tested collectors, exhaustive `Content-Disposition` parsing
   beyond the tested simple and escaped quoted `filename` values,

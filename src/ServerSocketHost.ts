@@ -3,6 +3,7 @@ import type * as JVMTypes from '../includes/JVMTypes';
 import type {JVMThread} from './threading';
 import type {LoopbackSocket} from './SocketHost';
 import {SocketPending} from './SocketPending';
+import {GuestSocketStream} from './GuestSocketStream';
 
 type Listener = Server & {readonly listening: boolean};
 type Peer = Socket & {readonly destroyed: boolean};
@@ -13,6 +14,7 @@ const CLOSED = 'Ljava/net/SocketException;';
 const BIND = 'Ljava/net/BindException;';
 const LOOPBACK = '127.0.0.1';
 const MAX_BACKLOG = 128;
+const isolated = new WeakMap<object,ServerSocketHost>();
 
 /** The Java SDK calls socketBind and then socketListen inside ServerSocket.bind.
  * Node does both at listen time. Retain only an already checked endpoint here.
@@ -23,9 +25,20 @@ export class ServerSocketHost {
   private server: Listener;
   private backlog = 0;
   private requests: Request[] = [];
-  private queued: Peer[] = [];
+  private queued: (Peer | GuestSocketStream)[] = [];
 
-  constructor(private endpoint: LoopbackSocket, private owner: JVMTypes.java_net_PlainSocketImpl, private grant: number) {}
+  constructor(private endpoint: LoopbackSocket, private owner: JVMTypes.java_net_PlainSocketImpl, private grant: number,
+              private guest: boolean) {}
+
+  public static connectGuest(vm: object, port: number): GuestSocketStream {
+    const listener = isolated.get(vm);
+    if (!listener || port !== listener.grant || listener.queued.length >= listener.backlog) return null;
+    const pair = GuestSocketStream.pair(vm,port);
+    if (!pair) return null;
+    listener.queued.push(pair[1]);
+    listener.deliver();
+    return pair[0];
+  }
 
   public bind(thread: JVMThread, address: Address, port: number): void {
     const holder = address && address['java/net/InetAddress/holder'];
@@ -39,10 +52,21 @@ export class ServerSocketHost {
 
   public listen(thread: JVMThread, backlog: number): void {
     if (!this.address || this.server) return thread.throwNewException(CLOSED, 'Invalid TCP listener state');
+    this.backlog = Math.min(MAX_BACKLOG, backlog > 0 ? backlog : 50);
+    if (this.guest) {
+      if (isolated.has(this.endpoint.vm)) {
+        this.endpoint.listenFailed();
+        this.address = null;
+        return thread.throwNewException(BIND, 'Guest loopback port in use');
+      }
+      isolated.set(this.endpoint.vm, this);
+      this.owner['java/net/SocketImpl/address'] = this.address;
+      this.owner['java/net/SocketImpl/localport'] = this.grant;
+      return;
+    }
     const net = (<any>process).getBuiltinModule('node:net');
     const server: Listener = net.createServer({allowHalfOpen:true, pauseOnConnect:true});
     this.server = server;
-    this.backlog = Math.min(MAX_BACKLOG, backlog > 0 ? backlog : 50);
     this.opening = new SocketPending(thread, this.endpoint);
     const failure = () => {
       if (this.server !== server) return;
@@ -95,7 +119,7 @@ export class ServerSocketHost {
   };
 
   public accept(thread: JVMThread, target: Impl): void {
-    if (!this.server || this.opening || !this.server.listening) {
+    if (this.guest ? isolated.get(this.endpoint.vm) !== this : !this.server || this.opening || !this.server.listening) {
       return thread.throwNewException(CLOSED, 'Socket is not listening');
     }
     const timeout = this.owner['java/net/AbstractPlainSocketImpl/timeout'];
@@ -113,8 +137,10 @@ export class ServerSocketHost {
     while (this.requests.length && this.queued.length) {
       const peer = this.queued.shift();
       if (peer.destroyed) continue;
-      peer.removeListener('error', this.discard);
-      peer.removeListener('close', this.discard);
+      if (!(peer instanceof GuestSocketStream)) {
+        peer.removeListener('error', this.discard);
+        peer.removeListener('close', this.discard);
+      }
       const request = this.requests.shift();
       if (this.endpoint.accepted(request.target, peer, this.address)) {
         request.wait.finish();
@@ -126,6 +152,7 @@ export class ServerSocketHost {
   }
 
   public close(halt: boolean): void {
+    if (isolated.get(this.endpoint.vm) === this) isolated.delete(this.endpoint.vm);
     const server = this.server;
     this.server = null;
     this.address = null;

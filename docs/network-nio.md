@@ -54,7 +54,8 @@ produce no output on success. The broader transport and memory checks run with
   provider that records group membership calls. The
   [Linux TCP host](host-feasibility.md#implemented-host-profiles) supports
   client and server sockets on IPv4 loopback with independent startup
-  grants. Run `node ci/tcp_server.mjs` for the server comparison.
+  grants. `-Ddoppio.tcp.guest=127.0.0.1:8080` selects a VM-local transport
+  on Node or Chromium. Run `node ci/tcp_server.mjs` for both comparisons.
   The UNIX protocol-family constant does not enable Unix-domain endpoints.
 * TLS parameter objects preserve defensive copies. The HTTP client copies
   packet size and retransmission preferences and applies the JDK's HTTP-specific
