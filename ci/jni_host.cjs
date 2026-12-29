@@ -7,6 +7,7 @@ const scalar = mode.startsWith('scalar');
 const app = scalar ? ['probes.NativeForeign',library,...(mode==='scalar'?[]:[mode.slice(7)])] :
   mode==='native' ? ['probes.NativeProbe',library] : ['probes.NativeAccess',mode,library];
 const methods = [
+  'define(Ljava/lang/ClassLoader;[BZ)Ljava/lang/Class;',
   'version()I','fold(JI)J','scale(FD)D','pick(I)I','pick(J)J',
   'echo_문자(Ljava/lang/String;)Ljava/lang/String;','chars(Ljava/lang/String;)[C',
   'bump([I)[I','references(Ljava/lang/Object;)[Ljava/lang/Object;','raise()V',

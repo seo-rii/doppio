@@ -9,6 +9,7 @@ public final class NativeProbe {
   int add(int value) { return value + offset; }
   static int fail() { throw new IllegalStateException("callback"); }
 
+  private static native Class<?> define(ClassLoader loader,byte[] data,boolean named);
   private static native int version();
   private static native long fold(long x, int delta);
   private static native double scale(float factor, double input);
@@ -29,7 +30,7 @@ public final class NativeProbe {
   static long wideAdd(long x,double y) { return x+(long)y; }
   static int nested(int n) { return pick(n); }
 
-  public static void main(String[] args) {
+  public static void main(String[] args) throws Exception {
     try { missing(); throw new AssertionError(); }
     catch (UnsatisfiedLinkError ok) { System.out.println("unlinked"); }
     System.loadLibrary("doppio_test");
@@ -49,9 +50,21 @@ public final class NativeProbe {
     System.out.println("recovered=" + recover());
     System.out.println("metadata=" + metadata(ref,Thread.currentThread()));
     System.out.println("callback=" + wide(9007199254740993L,4.875) + "|" + roundtrip(8));
+    try (var bytes = NativeProbe.class.getResourceAsStream("NativeDefined.class")) {
+      byte[] classBytes = bytes.readAllBytes();
+      ClassLoader loader = new ClassLoader() {};
+      Class<?> defined = define(loader,classBytes,true);
+      if (defined.getClassLoader()!=loader || !defined.getName().equals("probes.NativeDefined"))
+        throw new AssertionError();
+      if (!define(new ClassLoader() {},classBytes,false).getName().equals(defined.getName())) throw new AssertionError();
+      try { define(loader,classBytes,true); throw new AssertionError(); }
+      catch (LinkageError ok) { System.out.println("define=named|inferred|duplicate"); }
+    }
     try { raise(); throw new AssertionError(); }
     catch (IllegalArgumentException ex) { System.out.println(ex.getMessage()); }
     try { missing(); throw new AssertionError(); }
     catch (UnsatisfiedLinkError ok) { System.out.println("missing"); }
   }
 }
+
+final class NativeDefined {}

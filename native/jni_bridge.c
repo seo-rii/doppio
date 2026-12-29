@@ -108,6 +108,25 @@ EXPORT jint attach(JavaVM *v, void **out, void *args) {
 }
 EXPORT jint get_vm(JNIEnv *e, JavaVM **out) { *out=&vm; return JNI_OK; }
 EXPORT jint get_version(JNIEnv *e) { return version; }
+EXPORT jclass define_class(JNIEnv *e,const char *name,jobject loader,const jbyte *bytes,jsize len) {
+  size_t n=name?strlen(name):0;
+  if (len<0 || n>LIMIT || (size_t)len>LIMIT-n) _exit(73);
+  unsigned char *body=malloc(n+(size_t)len+1);
+  if (!body) _exit(72);
+  if (n) memcpy(body,name,n);
+  if (len) memcpy(body+n,bytes,len);
+  jclass result=(jclass)number("define",ID(loader),n,name!=NULL,0,body,n+len).l;
+  free(body);
+  return result;
+}
+EXPORT void fatal_error(JNIEnv *e,const char *message) {
+  fprintf(stderr,"Fatal error in native code: %s\n",message ? message : "");
+  _exit(1);
+}
+/* The helper's calling thread is executing a native method or loader
+ * hook. It cannot detach while those Java frames are still active. */
+EXPORT jint detach(JavaVM *v) { return pthread_equal(owner,pthread_self())?JNI_ERR:JNI_OK; }
+EXPORT jint destroy_vm(JavaVM *v) { return JNI_ERR; }
 EXPORT jclass find_class(JNIEnv *e, const char *name) {
   return (jclass)number("find",0,0,0,0,name,strlen(name)).l;
 }
@@ -353,6 +372,7 @@ static const struct JNINativeInterface_ env_table={
 #ifdef JNI_VERSION_21
   .IsVirtualThread=is_virtual,
 #endif
+  .DefineClass=define_class, .FatalError=fatal_error,
   .GetVersion=get_version, .GetJavaVM=get_vm, .FindClass=find_class, .GetSuperclass=super_of,
   .GetObjectClass=class_of, .IsInstanceOf=instance_of, .IsAssignableFrom=assignable, .IsSameObject=same,
   .NewGlobalRef=new_global, .NewLocalRef=new_local, .NewWeakGlobalRef=new_weak,
@@ -378,6 +398,7 @@ static const struct JNINativeInterface_ env_table={
   CALL_TABLE(Void)
 };
 static const struct JNIInvokeInterface_ vm_table={
+  .DestroyJavaVM=destroy_vm, .DetachCurrentThread=detach,
   .GetEnv=get_env,.AttachCurrentThread=attach,.AttachCurrentThreadAsDaemon=attach
 };
 static ffi_type *abi(char kind) {

@@ -385,6 +385,25 @@ class Frame {
       }
       case 'instance': return this.word(+(!object() || object().getClass().isCastable(this.get(b).$cls)));
       case 'assignable': return this.word(+object().$cls.isCastable(this.get(b).$cls));
+      case 'define': {
+        // Use the supplied loader's ordinary Java definition path, including
+        // package checks, duplicate detection and exception delivery.
+        const loader=object();
+        if (!loader) return this.exception('SecurityException','JNI bootstrap definition is disabled');
+        if (b<0 || b>data.length) throw new Error('Invalid JNI class data');
+        const name=c ? util.initString(this.thread.getBsCl(),decode(data.slice(0,b)).replace(/\//g,'.')) : null;
+        const size=data.length-b;
+        const bytes=util.newArray<any>(this.thread,this.thread.getBsCl(),'[B',size);
+        for (let i=0; i<size; i++) bytes.array[i]=data.readInt8(b+i);
+        return new Promise<Buffer>(resolve => {
+          loader['defineClass(Ljava/lang/String;[BII)Ljava/lang/Class;'](this.thread,[name,bytes,0,size],
+            (err: any,result: any) => {
+              this.thread.setStatus(ThreadStatus.ASYNC_WAITING);
+              if (err) { this.pending=err; resolve(null); }
+              else resolve(this.word(this.ref(result)));
+            });
+        });
+      }
       case 'find': {
         const name=decode(data), loader=this.lib.loader;
         const cached=loader.getInitializedClass(this.thread,name[0]==='['?name:'L'+name+';');

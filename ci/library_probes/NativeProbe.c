@@ -14,6 +14,14 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *opaque) {
   if (!cls || (*env)->RegisterNatives(env,cls,&method,1)!=JNI_OK) return JNI_ERR;
   return JNI_VERSION_1_8;
 }
+JNIEXPORT jclass JNICALL PROBE(define)(JNIEnv *e,jclass cls,jobject loader,jbyteArray data,jboolean named) {
+  jsize n=(*e)->GetArrayLength(e,data);
+  jbyte *bytes=(*e)->GetByteArrayElements(e,data,NULL);
+  if (!bytes) return NULL;
+  jclass result=(*e)->DefineClass(e,named?"probes/NativeDefined":NULL,loader,bytes,n);
+  (*e)->ReleaseByteArrayElements(e,data,bytes,JNI_ABORT);
+  return result;
+}
 JNIEXPORT jint JNICALL PROBE(version)(JNIEnv *e,jclass cls) { return (*e)->GetVersion(e)>>16; }
 JNIEXPORT jlong JNICALL PROBE(fold)(JNIEnv *e,jclass cls,jlong x,jint delta) { return x+delta; }
 JNIEXPORT jdouble JNICALL PROBE(scale)(JNIEnv *e,jclass cls,jfloat f,jdouble v) { return f*v; }

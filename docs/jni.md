@@ -60,13 +60,14 @@ builds, a C toolchain and the pinned JDKs. It compiles a single shared
 object for the JDK and Node executions. The probe covers name mangling,
 overloads, library initialization, native registration, object identity,
 primitive and reference arrays, UTF-16 and modified UTF-8 strings, fields,
-reflection, monitor operations, Java callbacks, nested dispatch and
+reflection, monitor operations, class definition through supplied Java
+loaders (including inferred names and duplicates), nested callbacks and
 exception propagation. It checks rejected names, descriptors and versions
 separately. The Chromium probe checks the denial path.
 
 The interface version follows the reference JDKs. The Java 25 profile
 reports JNI 24. This version number does not imply every JNI function is
-implemented. Native thread attachment, arbitrary class definition, the
+implemented. Native thread attachment, bootstrap class definition, the
 full invocation API, shared direct-buffer addresses and class-loader
 collection are outside this bridge. Primitive arrays travel as copies.
 Each control message has a 32 MiB limit. Native applications that rely

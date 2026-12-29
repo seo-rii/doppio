@@ -58,7 +58,8 @@ try {
       if (host==='jdk') {
         assert.match(result.stdout,/modified=true\|true/);
         assert.match(result.stdout,/metadata=127\ncallback=9007199254740997\|10/);
-        assert.equal(result.stdout.trim().split('\n').length,13);
+        assert.match(result.stdout,/define=named\|inferred\|duplicate/);
+        assert.equal(result.stdout.trim().split('\n').length,14);
         reference=result.stdout;
       }
       const expected=mode==='native'?reference:mode==='denied'?denied:mode==='restricted'?'denied\n':'denied\ndenied\n';
