@@ -1,0 +1,125 @@
+import {referenceFonts} from './file_runtime_matrix.mjs';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import {createHash} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
+import {createBrowserSession} from './java_compatibility_browser.mjs';
+import {controlledEnvironment,runCommand,runtimeSnapshot,validateToolchains} from './run_java_compatibility.mjs';
+
+const root = process.cwd();
+const runner = path.resolve('build/release-cli/console/runner.js');
+const hash = data=>createHash('sha256').update(data).digest('hex');
+const marker = JSON.parse(fs.readFileSync('build/java-compatibility-toolchains/toolchains.json'));
+const lock = fs.readFileSync('ci/java_compatibility_toolchains.lock.json');
+validateToolchains(marker,JSON.parse(lock),hash(lock),[21,25]);
+const revision = ()=>execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
+
+
+const probe = 'DesktopFontPixels';
+const source = path.resolve('ci/library_probes', probe + '.java');
+const mainClass = 'classes.modern_test.' + probe;
+const output = fs.mkdtempSync(path.resolve('build/desktop-font-pixels-'));
+const ledger = {commit: revision(), runtime: runtimeSnapshot(root, runner), source: hash(fs.readFileSync(source)), rows: []};
+const save = () => fs.writeFileSync(path.join(output, 'results.json'), JSON.stringify(ledger, null, 2) + '\n');
+const width = 64, height = 32, scenes = 72;
+console.log(output);
+
+function parse(result) {
+  assert.equal(result.exitCode, 0, result.stderr || result.error || 'bad exit');
+  assert.equal(result.stderr, '');
+  assert.ok(!result.timedOut && !result.outputLimitExceeded && !result.error);
+  assert.deepEqual(result.browserErrors || [], []);
+  const images = new Map();
+  for (const line of result.stdout.trimEnd().split('\n')) {
+    const [name, encoded] = line.split('|');
+    assert.ok(name && encoded && !images.has(name), 'invalid image row');
+    const bytes = Buffer.from(encoded, 'base64');
+    assert.equal(bytes.toString('base64'), encoded);
+    assert.equal(bytes.length, width * height * 4);
+    images.set(name, bytes);
+  }
+  assert.equal(images.size, scenes);
+  return images;
+}
+
+const browser = await createBrowserSession({repoRoot: root});
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'doppio-glyphs-'));
+try {
+  const jar = 'vendor/java_home/lib/doppio.jar';
+  for (const asset of ['freetype.wasm', 'FreeType-LICENSE.txt', 'WASI-libc-LICENSE.txt']) {
+    const bytes = fs.readFileSync(path.join('classes/fonts', asset));
+    assert.deepEqual(execFileSync('unzip', ['-p', jar, 'fonts/' + asset]), bytes);
+    if (asset.endsWith('.wasm')) {
+      const module = new WebAssembly.Module(bytes);
+      assert.deepEqual(WebAssembly.Module.imports(module), []);
+      ledger.rasterizer = hash(bytes);
+    }
+  }
+  const fonts = referenceFonts(tmp);
+  ledger.fonts = fonts.snapshot();
+  for (const release of [21, 25]) {
+    const out = path.join(tmp, String(release));
+    fs.mkdirSync(out);
+    const home = marker.toolchains.find(t => t.feature === release).home;
+    execFileSync(path.join(home, 'bin/javac'), ['--release', String(release), '-proc:none', '-g', '-d', out, source],
+      {cwd: out, timeout: 60000});
+    const classes = path.join(out, 'classes/modern_test');
+    fs.copyFileSync('classes/fonts/DejaVuSerif.ttf', path.join(classes, 'test-face.ttf'));
+    const driver = path.join(classes, probe + '.class');
+    const fingerprint = hash(fs.readFileSync(driver));
+    assert.equal(fs.readFileSync(driver).readUInt16BE(6), release + 44);
+    let expected;
+    for (const host of ['native', 'node', 'chromium']) {
+      const options = {cwd: out, timeoutMs: 150000};
+      if (host === 'native') options.environment = {...controlledEnvironment(), FONTCONFIG_FILE: fonts.config};
+      const result = host === 'chromium'
+        ? await browser.execute({classesPath: out, mainClass, timeoutMs: options.timeoutMs,
+            javaRelease: release, unicodeRelease: release})
+        : await runCommand(host === 'native' ? path.join(home, 'bin/java') : process.execPath, [
+            ...(host === 'native' ? ['-XX:-UsePerfData', '-Xverify:all', '-Duser.home=' + out]
+                : ['--no-deprecation', runner, '-Ddoppio.java.release=' + release, '-Ddoppio.unicode.release=' + release]),
+            '-Djava.awt.headless=true', '-Djava.io.tmpdir=' + out, '-cp', out, mainClass], options);
+      const row = {release, host, driver: fingerprint, verdict: 'failed', images: {}};
+      ledger.rows.push(row);
+      save();
+      const images = parse(result);
+      if (host === 'native') expected = images;
+      assert.deepEqual([...images.keys()], [...expected.keys()]);
+      for (const [name, actual] of images) {
+        const native = expected.get(name);
+        let different = 0, first = -1;
+        for (let i = 0; i < actual.length; i += 4) {
+          if (actual.readUInt32BE(i) !== native.readUInt32BE(i)) {
+            if (first < 0) first = i / 4;
+            different++;
+          }
+        }
+        row.images[name] = {sha256: hash(actual), different};
+        if (different) {
+          row.images[name].first = [first % width, Math.floor(first / width)];
+          fs.writeFileSync(path.join(output, release + '-' + host + '-' + name + '.argb'), actual);
+          fs.writeFileSync(path.join(output, release + '-native-' + name + '.argb'), native);
+          console.log(release, host, name, different, 'different pixels');
+        }
+      }
+      row.different = Object.values(row.images).reduce((sum, image) => sum + image.different, 0);
+      if (row.different === 0) row.verdict = 'matched';
+      assert.equal(hash(fs.readFileSync(driver)), fingerprint);
+      assert.equal(hash(fs.readFileSync(path.join(classes, 'test-face.ttf'))), ledger.fonts['DejaVuSerif.ttf']);
+      save();
+      console.log(release, host, images.size, 'images,', row.different, 'different pixels');
+    }
+  }
+  ledger.browserIntegrity = browser.verifyIntegrity();
+  save();
+  assert.equal(ledger.rows.filter(row => row.verdict === 'matched').length, 6);
+  assert.equal(ledger.commit, revision());
+  assert.equal(ledger.source, hash(fs.readFileSync(source)));
+  assert.deepEqual(ledger.runtime, runtimeSnapshot(root, runner));
+  assert.deepEqual(ledger.fonts, fonts.snapshot());
+} finally {
+  await browser.close();
+  fs.rmSync(tmp, {recursive: true, force: true});
+}

@@ -40,6 +40,8 @@ export interface IClasspathItem {
    * @param type Class name in pkg/path/Name format.
    */
   tryLoadClassSync(type: string): Buffer;
+  /** Read an exact resource of a bootstrap jar that is already mounted. */
+  tryLoadResourceSync?(absolutePath: string): Buffer;
   /**
    * Load a class with the given type (e.g. Ljava/lang/String;).
    * @param type Class name in pkg/path/Name format.
@@ -111,6 +113,12 @@ export abstract class AbstractClasspathJar {
   }
 
   public getPath(): string { return this._path; }
+
+  public tryLoadResourceSync(absolutePath: string): Buffer {
+    if (this._jarRead !== TriState.TRUE || absolutePath[0] !== '/') return null;
+    try { return this._fs.readFileSync(absolutePath); }
+    catch (unavailable) { return null; }
+  }
 
   public loadJar(cb: (e?: Error) => void): void {
     if (this._jarRead !== TriState.TRUE) {

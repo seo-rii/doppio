@@ -1,3 +1,4 @@
+import {rasterize} from '../FontRasterizer';
 import * as JVMTypes from '../../includes/JVMTypes';
 import * as Doppio from '../doppiojvm';
 import JVMThread = Doppio.VM.Threading.JVMThread;
@@ -7,6 +8,12 @@ import util = Doppio.VM.Util;
 import Long = Doppio.VM.Long;
 
 export default function (): any {
+  class sun_font_DoppioGlyphRaster {
+    public static 'render([B[I)[B'(thread: JVMThread, font: JVMTypes.JVMArray<number>, request: JVMTypes.JVMArray<number>): JVMTypes.JVMArray<number> {
+      return rasterize(thread, font, request);
+    }
+  }
+
   class sun_font_FreetypeFontScaler {
 
     public static 'initIDs(Ljava/lang/Class;)V'(thread: JVMThread, arg0: JVMTypes.java_lang_Class): void {
@@ -129,6 +136,7 @@ export default function (): any {
 
   return {
     'sun/font/FreetypeFontScaler': sun_font_FreetypeFontScaler,
+    'sun/font/DoppioGlyphRaster': sun_font_DoppioGlyphRaster,
     'sun/font/StrikeCache': sun_font_StrikeCache
   };
 };

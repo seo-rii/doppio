@@ -19,7 +19,7 @@ const revision = ()=>execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).
 // may keep the vertical bar upright, whereas the JDK synthesizes a slant
 // when only regular and bold exist. Give the reference JVM the same input
 // as both guests, without inheriting its cached platform font choices.
-function referenceFonts(tmp) {
+export function referenceFonts(tmp) {
   const directory = path.resolve('classes/fonts');
   const xml = text => text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
   const config = path.join(tmp,'fonts.conf');

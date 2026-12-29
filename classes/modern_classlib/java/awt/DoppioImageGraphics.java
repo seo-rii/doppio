@@ -9,6 +9,7 @@ import java.awt.image.renderable.RenderableImage;
 import java.text.AttributedCharacterIterator;
 import java.util.Map;
 import java.util.Objects;
+import sun.font.DoppioGlyphRaster;
 import sun.font.FontDesignMetrics;
 
 /** Headless BufferedImage graphics. Fonts and shapes share a scan converter. */
@@ -181,7 +182,90 @@ final class DoppioImageGraphics extends Graphics2D {
     if (text.getBeginIndex() != text.getEndIndex()) new TextLayout(text, getFontRenderContext()).draw(this, x, y);
   }
   public void drawGlyphVector(GlyphVector vector, float x, float y) {
-    render(vector.getOutline(x, y), paint, composite, xor, getFontRenderContext().isAntiAliased());
+    if (disposed) return;
+    FontRenderContext context = vector.getFontRenderContext();
+    context = new FontRenderContext(getFontRenderContext().getTransform(), context.getAntiAliasingHint(),
+        context.getFractionalMetricsHint());
+    if (composite instanceof AlphaComposite && xor == null) {
+      Object aa = context.getAntiAliasingHint();
+      boolean lcd = aa == RenderingHints.VALUE_TEXT_ANTIALIAS_LCD_HRGB ||
+          aa == RenderingHints.VALUE_TEXT_ANTIALIAS_LCD_HBGR || aa == RenderingHints.VALUE_TEXT_ANTIALIAS_LCD_VRGB ||
+          aa == RenderingHints.VALUE_TEXT_ANTIALIAS_LCD_VBGR;
+      if (lcd && (!(paint instanceof Color) || image.getTransparency() != Transparency.OPAQUE || color.getAlpha() != 255 ||
+          ((AlphaComposite)composite).getAlpha() != 1 || clip != null && !clip.isRectangular()))
+        context = new FontRenderContext(context.getTransform(), RenderingHints.VALUE_TEXT_ANTIALIAS_ON,
+            context.getFractionalMetricsHint());
+      DoppioGlyphRaster.Mask[] masks = DoppioGlyphRaster.masks(vector, context);
+      if (masks != null) {
+        PaintContext colors = null;
+        try {
+          DoppioRaster.Source source;
+          if (paint instanceof Color) {
+            int rgb = ((Color)paint).getRGB();
+            source = (u, v) -> rgb;
+          } else {
+            Shape outline = vector.getOutline(x, y);
+            Rectangle bounds = transform.createTransformedShape(outline).getBounds();
+            colors = paint.createContext(image.getColorModel(), bounds, outline.getBounds2D(), getTransform(), getRenderingHints());
+            source = DoppioRaster.colors(colors);
+          }
+          DoppioRaster renderer = new DoppioRaster(image, source, composite, null, hints);
+          Shape deviceClip = glyphClip();
+          for (int i = 0; i < masks.length; i++) {
+            Point2D p = vector.getGlyphPosition(i);
+            AffineTransform local = vector.getGlyphTransform(i);
+            double dx = local == null ? 0 : local.getTranslateX();
+            double dy = local == null ? 0 : local.getTranslateY();
+            Point2D origin = new Point2D.Double(x + p.getX() + dx, y + p.getY() + dy);
+            transform.transform(origin, origin);
+            if (masks[i].horizontal && context.usesFractionalMetrics()) {
+              int subpixel = (int)Math.round(origin.getX() * 3);
+              renderer.glyph(masks[i], Math.floorDiv(subpixel, 3), (int)Math.floor(origin.getY()),
+                  Math.floorMod(subpixel, 3), deviceClip);
+            } else {
+              renderer.glyph(masks[i], (int)Math.round(origin.getX()), (int)Math.round(origin.getY()), 0, deviceClip);
+            }
+          }
+        } finally {
+          if (colors != null) colors.dispose();
+        }
+        return;
+      }
+    }
+    render(vector.getOutline(x, y), paint, composite, xor, context.isAntiAliased());
+  }
+
+  private Shape glyphClip() {
+    if (clip == null || clip.isRectangular()) return clip;
+    // The binary clip region grid-fits endpoints before flattening device
+    // curves. Move adjacent control points by the corresponding displacement.
+    PathIterator edges = clip.getPathIterator(null);
+    Path2D path = new Path2D.Float(edges.getWindingRule());
+    double oldX = 0, oldY = 0;
+    double[] p = new double[6];
+    while (!edges.isDone()) {
+      int kind = edges.currentSegment(p);
+      if (kind == PathIterator.SEG_CLOSE) {
+        path.closePath();
+      } else {
+        int at = kind == PathIterator.SEG_CUBICTO ? 4 : kind == PathIterator.SEG_QUADTO ? 2 : 0;
+        double x = Math.floor(p[at] + 0.25) + 0.25;
+        double y = Math.floor(p[at + 1] + 0.25) + 0.25;
+        double dx = x - p[at], dy = y - p[at + 1];
+        if (kind == PathIterator.SEG_MOVETO) path.moveTo(x, y);
+        if (kind == PathIterator.SEG_LINETO) path.lineTo(x, y);
+        if (kind == PathIterator.SEG_QUADTO)
+          path.quadTo(p[0] + (dx + oldX) / 2, p[1] + (dy + oldY) / 2, x, y);
+        if (kind == PathIterator.SEG_CUBICTO)
+          path.curveTo(p[0] + oldX, p[1] + oldY, p[2] + dx, p[3] + dy, x, y);
+        oldX = dx;
+        oldY = dy;
+      }
+      edges.next();
+    }
+    Path2D polygon = new Path2D.Float(path.getWindingRule());
+    polygon.append(path.getPathIterator(null, 1.0), false);
+    return polygon;
   }
 
   private Shape clipped(Shape shape) {

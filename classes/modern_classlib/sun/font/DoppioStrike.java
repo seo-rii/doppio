@@ -20,6 +20,7 @@ final class DoppioStrike extends FontStrike {
   private final AffineTransform device;
   private final AffineTransform inverse;
   private DoppioGlyphs contours;
+  private DoppioGlyphRaster images;
   private DoppioOpenType tables;
 
   DoppioStrike(TrueTypeFont face, FontStrikeDesc description) {
@@ -72,12 +73,12 @@ final class DoppioStrike extends FontStrike {
   }
 
   // OpenType hdmx stores grid-fitted advances for unrotated square pixels.
-  // Fractional and transformed requests continue using the design metrics.
+  // Fractional requests use the design advances.
   private ByteBuffer deviceWidths(FontStrikeDesc description) {
     AffineTransform tx = description.glyphTx;
-    int size = (int)tx.getScaleY();
-    if (description.fmHint == 2 || size <= 0 || size > 255 || tx.getScaleY() != size ||
-        tx.getScaleX() != size || tx.getShearY() != 0 || tx.getShearX() != 0) return null;
+    int size = (int)Math.round(tx.getScaleY());
+    if (description.fmHint == 2 || size <= 0 || size > 255 || tx.getScaleX() != tx.getScaleY() ||
+        tx.getShearY() != 0 || tx.getShearX() != 0) return null;
     ByteBuffer data = DoppioFontManager.INSTANCE.deviceMetrics(face);
     if (data == null || data.limit() < 8 || data.getShort(0) != 0) return null;
     int records = data.getShort(2) & 0xffff;
@@ -113,6 +114,8 @@ final class DoppioStrike extends FontStrike {
     if (hinted != null) {
       position.x = hinted.get(glyph) & 255;
     } else if (desc.fmHint != 2) {
+      DoppioGlyphRaster.Mask bitmap = raster().mask(glyph);
+      if (bitmap != null) position.setLocation(bitmap.advanceX, bitmap.advanceY);
       if (position.y == 0) position.x = Math.round(position.x);
       else if (position.x == 0) position.y = Math.round(position.y);
     }
@@ -185,7 +188,17 @@ final class DoppioStrike extends FontStrike {
     return bounds;
   }
 
+  synchronized DoppioGlyphRaster raster() {
+    if (images == null) images = new DoppioGlyphRaster(face, desc);
+    return images;
+  }
+
   void getGlyphImageBounds(int glyph, Point2D.Float origin, Rectangle bounds) {
+    DoppioGlyphRaster.Mask image = raster().mask(glyph);
+    if (image != null) {
+      bounds.setBounds(Math.round(origin.x) + image.left, Math.round(origin.y) + image.top, image.width, image.height);
+      return;
+    }
     GeneralPath path = deviceOutline(glyph);
     if (path.getCurrentPoint() == null) {
       bounds.setBounds(Math.round(origin.x), Math.round(origin.y), 0, 0);
