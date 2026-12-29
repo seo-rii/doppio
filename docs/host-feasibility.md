@@ -39,7 +39,8 @@ uses Fetch on Node and Chromium. Linux Node can also open an outbound
 [Socket](../src/SocketHost.ts) to one explicitly granted IPv4 or IPv6 loopback port.
 HTTP, TCP clients, TCP listeners and UDP use independent startup grants.
 All default to disabled. Linux Node supports IPv4 and IPv6 loopback bind, listen
-and accept, and [UDP loopback](udp-loopback.md) with one approved peer.
+and accept, [UDP loopback](udp-loopback.md) with a single peer or scoped
+multicast group, and [authenticated TLS](tls-loopback.md).
 Both hosts also provide isolated TCP streams and datagrams inside one
 guest VM. [TCP channels](tcp-channels.md), [UDP channels](udp-loopback.md)
 and [pipes](network-nio.md) use the same guest selector. Chromium has no raw
@@ -294,12 +295,17 @@ to invoke a function. A typed target can be recovered through a tracked
 pointer slot only within the original allocation's bounds, access rights
 and lifetime. Copying raw bytes does not transfer those rights. On Linux Node, [scalar shared-library calls](jni.md#java-25-scalar-library-lookup)
 use a separate grant per library and exact signature. The helper resolves
-only the registered symbols and can capture C errno. Aggregate calling
-conventions, unrestricted pointer access and the general native ABI remain open.
+only the registered symbols and can capture C errno. The [Node-API binding](jni.md#java-25-in-process-c-calls)
+also supports aggregate arguments and returns, promoted variadic arguments
+and synchronous native callbacks. Pointer translation is restricted to
+live argument storage. Other platform ABIs remain open.
 
 **JNI.** The [JNI comparison](../ci/jni_bridge.mjs) builds the helper
 against the pinned JDK 25 headers. It checks calls into the same shared
-object from both native JDKs and Doppio on Linux. Separate controls cover
+object from both native JDKs and Doppio on Linux. The in-process tests
+attach daemon and ordinary pthreads, join their Java threads, release
+monitors at detach and verify two-way changes to direct buffer bytes.
+Separate controls cover
 missing registration, a rejected version, a denied symbol and Chromium.
 The [bridge guide](jni.md) describes the lifecycle and unresolved operations.
 

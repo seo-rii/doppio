@@ -209,7 +209,8 @@ certifying a release.
 ## Headless rendering and network access
 
 Both hosts render text and graphics into buffered images. The runtime ships
-six DejaVu faces. Set `-Dsun.java2d.fontpath=/path/to/fonts` before font
+six DejaVu faces and a FreeType WebAssembly rasterizer. The pixel test compares
+72 images on Node and Chromium against each locked JDK using the same faces. Set `-Dsun.java2d.fontpath=/path/to/fonts` before font
 initialization to add guest-visible TrueType files or collections.
 See [desktop behavior and rendering limits](https://github.com/seo-rii/doppio/blob/modern/docs/design/desktop-compatibility.md).
 
@@ -220,5 +221,8 @@ distinguish Linux loopback from streams and datagrams confined to one VM.
 ## JNI host integration
 
 The [Linux Node JNI bridge](jni.md) lets a host application register selected
-methods of a trusted native library. Java 25 also accepts an independent
-grant for scalar C functions. Chromium does not load shared objects.
+methods of a trusted native library. The optional Node-API binding adds
+pthread attachment and shared direct buffers. Java 25 also accepts
+independent grants for C functions, including structures, pointers,
+variadic arguments and synchronous callbacks. Chromium does not load
+shared objects.

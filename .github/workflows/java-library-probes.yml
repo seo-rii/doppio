@@ -506,6 +506,51 @@ jobs:
           node ci/http2_upload.mjs
           test -s build/http2-upload-*/results.json
 
+      - name: Compare Java2D glyph rendering pixel by pixel
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node ci/desktop_font_pixels.mjs
+          test -s build/desktop-font-pixels-*/results.json
+
+      - name: Compare loopback network interfaces
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node ci/java_loopback_interfaces_test.mjs
+          test -s build/java-loopback-interfaces-results.json
+
+      - name: Compare IPv6 TCP channels and listeners
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node ci/tcp_channels.mjs --ipv6
+          test -s build/tcp-ipv6-*/results.json
+
+      - name: Check TLS identities and encrypted loopback traffic
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node ci/tls_loopback.mjs
+          test -s build/tls-loopback-*/results.json
+
+      - name: Check IPv6 datagrams and multicast membership
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node ci/udp_loopback.mjs --ipv6
+          test -s build/udp6-*/results.json
+          node ci/udp_loopback.mjs --multicast
+          test -s build/udp-multicast-*/results.json
+
+      - name: Verify TLS 1.3 and ALPN
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node --no-deprecation --test ci/tls13_host_test.cjs
+          node ci/tls_loopback.mjs --tls13
+          test -s build/tls13-loopback-*/results.json
+
       - name: F2 Linux Node TCP grant and shutdown
         if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
         timeout-minutes: 15
@@ -646,6 +691,13 @@ jobs:
             build/java-library-extensions-results.json
             build/gather-parallel-results.json
             build/http2-upload-*/results.json
+            build/desktop-font-pixels-*/results.json
+            build/java-loopback-interfaces-results.json
+            build/tcp-ipv6-*/results.json
+            build/tls-loopback-*/results.json
+            build/udp6-*/results.json
+            build/udp-multicast-*/results.json
+            build/tls13-loopback-*/results.json
             build/tcp-loopback-*/results.json
             build/tcp-server-*/results.json
             build/tcp-channels-*/results.json
