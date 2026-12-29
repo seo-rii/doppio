@@ -210,7 +210,7 @@ certifying a release.
 
 Both hosts render text and graphics into buffered images. The runtime ships
 six DejaVu faces and a FreeType WebAssembly rasterizer. The pixel test compares
-72 images on Node and Chromium against each locked JDK using the same faces. Set `-Dsun.java2d.fontpath=/path/to/fonts` before font
+242 images on Node and Chromium against each locked JDK using the same faces. Set `-Dsun.java2d.fontpath=/path/to/fonts` before font
 initialization to add guest-visible TrueType files or collections.
 See [desktop behavior and rendering limits](https://github.com/seo-rii/doppio/blob/modern/docs/design/desktop-compatibility.md).
 
