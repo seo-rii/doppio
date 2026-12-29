@@ -49,5 +49,30 @@
         "mapped|arena-closed"
       ]
     }
+  },
+  "NioPipes": {
+    "source": "53e5980c27193391201e347d32ec1a8bed6f40d9b24f8e76332e24562aa9aa6f",
+    "trees": {
+      "21": "ad70772c38228a2f9d59a19bbd0e55c024db6eebdbe384e683791c6ceaf0c962",
+      "25": "791c4d94942c172ffdaf5291a576c954f42e3d39701b04f1e629c1e21d93231a"
+    },
+    "output": {
+      "21": [
+        "pipe|provider|slices|direct|scatter|gather|positions",
+        "pipe|nonblocking|selection|drain|eof|close",
+        "pipe|backpressure|resume|broken",
+        "pipe|delayed|blocking-write|stream|wake-on-eof",
+        "source|blocking|peer-close|async-close|interrupt|pre-interrupt",
+        "sink|blocking|peer-close|async-close|interrupt|pre-interrupt"
+      ],
+      "25": [
+        "pipe|provider|slices|direct|scatter|gather|positions",
+        "pipe|nonblocking|selection|drain|eof|close",
+        "pipe|backpressure|resume|broken",
+        "pipe|delayed|blocking-write|stream|wake-on-eof",
+        "source|blocking|peer-close|async-close|interrupt|pre-interrupt",
+        "sink|blocking|peer-close|async-close|interrupt|pre-interrupt"
+      ]
+    }
   }
 }

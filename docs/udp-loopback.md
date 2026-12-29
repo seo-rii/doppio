@@ -78,7 +78,8 @@ including an empty datagram, and `OP_WRITE` when space is available.
 A VM-local event wakes waiting selectors for a new readiness scan.
 The selector also handles timeouts, wakeup, interruption and cancellation.
 These checks cover the built-in IPv4 datagram provider. They do not cover
-custom channel or socket providers, pipes or multicast membership.
+custom channel or socket providers or multicast membership. In-VM
+[pipes](network-nio.md) use the same selector and have separate checks.
 
 ## Verification
 

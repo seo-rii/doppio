@@ -193,6 +193,9 @@ function channelApi(p: Overlay): void {
   const helper = 'java/nio/channels/DoppioChannelOps';
   switch (p.owner) {
     case 'sun/nio/ch/SelectorProviderImpl': {
+      const pipe = 'sun/nio/ch/DoppioPipe';
+      p.change('openPipe()Ljava/nio/channels/Pipe;', () => pack(
+        0xbb, word(p.cls(pipe)), 0x59, 0x2a, p.op(0xb7, pipe, '<init>', '(L' + provider + ';)V'), 0xb0), 3, true);
       const datagram = 'sun/nio/ch/DoppioDatagramChannel';
       for (const parameter of ['', family]) {
         const signature = 'openDatagramChannel(' + parameter + ')Ljava/nio/channels/DatagramChannel;';

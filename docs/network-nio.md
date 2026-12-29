@@ -11,7 +11,7 @@ does not grant access to a socket, host interface, file or HTTP origin.
 | Area | Contracts compared on native Java and both guest hosts |
 | --- | --- |
 | HTTP | HEAD request copies, local-address reset, shutdown, termination, closed-client errors, response labels and body capacity across multiple deliveries |
-| NIO | Charset overloads, UTF-32 byte order, selection masks, consumer dispatch, protocol-family provider defaults, path-based filesystem lookup, attribute queries, mapping lifetime and persistence |
+| NIO | Charset overloads, UTF-32 byte order, pipe transfers, backpressure, selection masks, consumer dispatch, protocol-family provider defaults, path-based filesystem lookup, attribute queries, mapping lifetime and persistence |
 | Network values | Explicit and default authenticator callbacks, request fields, HTTP proxy selection, URI handlers, protocol-specific caches, charset-based form conversion, interface enumeration and literal parsing |
 | Socket providers | Per-instance option dispatch, callback counts, closed/error paths, unmodifiable option sets, group membership, protocol-family enumeration and exception causes |
 | TLS | Parameter snapshots and validation, handshake status, unsigned sequence numbers, exception causes, absent session handling, provider defaults and overrides |
@@ -30,7 +30,7 @@ node ci/java_socket_providers_test.mjs
 node ci/java_tls_values_test.mjs
 ```
 
-The scripts record 54 executions and 402 output lines across the five
+The scripts record 60 executions and 438 output lines across the five
 `build/java-*-results.json` reports. Each probe also checks assertions that
 produce no output on success. The broader transport and memory checks run with
 `node ci/http_exchange.mjs`, `node ci/tcp_loopback.mjs` and
@@ -73,6 +73,14 @@ produce no output on success. The broader transport and memory checks run with
   methods, status responses and session exporters require provider overrides.
   The probes verify the JDK exceptions for providers that omit them. Fetch owns
   HTTPS negotiation and does not expose its TLS session or keys.
+* `Pipe.open()` creates two channels backed by an in-VM byte stream. It
+  uses up to sixteen 4 KiB pages per pipe and opens no host descriptor.
+  Neither end needs a network grant. The source reads across writes and
+  consumes queued bytes before EOF. A full sink waits for space in
+  blocking mode. Nonblocking writes may transfer a prefix or return zero.
+  The default selector reports readiness for data, free pages, EOF and
+  a broken pipe. The [pipe comparison](../classes/modern_fixture/NioPipes.java)
+  also exercises close and interruption while each end is blocked.
 * File operations use installed providers, then the supplied class loader.
   Archive and link behavior remains provider-specific. The built-in file
   channel maps through its existing mapped buffer, so a single mapping is
