@@ -551,6 +551,13 @@ jobs:
           node ci/tls_loopback.mjs --tls13
           test -s build/tls13-loopback-*/results.json
 
+      - name: Check scoped IPv6 multicast
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node ci/udp_loopback.mjs --multicast6
+          test -s build/udp-multicast6-*/results.json
+
       - name: F2 Linux Node TCP grant and shutdown
         if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
         timeout-minutes: 15
@@ -698,6 +705,7 @@ jobs:
             build/udp6-*/results.json
             build/udp-multicast-*/results.json
             build/tls13-loopback-*/results.json
+            build/udp-multicast6-*/results.json
             build/tcp-loopback-*/results.json
             build/tcp-server-*/results.json
             build/tcp-channels-*/results.json
