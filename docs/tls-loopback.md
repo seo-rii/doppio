@@ -1,5 +1,12 @@
 # TLS sockets on the Linux loopback transport
 
+The VM supports two paths. Java code can use the retained SDK's JSSE
+implementation with the existing TCP grants, or explicitly request
+`TLSv1.3` under a separate [Linux Node profile](#linux-node-tls-13-and-alpn).
+Both paths start without network permissions.
+
+## SDK TLS 1.2
+
 The default Java socket implementation carries JSSE traffic through the
 same [TCP grants](tcp-channels.md) as ordinary sockets. The bundled SDK
 provides the Java TLS implementation. The Linux Node process transports
@@ -16,7 +23,7 @@ permits other byte streams to the same endpoint. A TCP grant does not
 require TLS, supply a trust anchor or enable connections to other hosts.
 The browser has no raw TCP interface. Fetch handles HTTPS separately.
 
-## Reproducing the comparison
+### Reproducing the TLS 1.2 comparison
 
 Prepare the pinned JDKs, release CLI and Java library image. On Linux with
 IPv6 loopback enabled, Node 24 and OpenSSL, run `node ci/tls_loopback.mjs`.
@@ -46,8 +53,94 @@ store containing an unrelated CA, and a client without a certificate.
 They require a failed handshake, no completed handshake callback and no
 application data. The disabled profile tests an ungranted connect and bind.
 
-These checks cover the specified JSSE protocol and cipher suite. They
-do not establish TLS 1.3, ALPN, resumption, public CA coverage or support
-for other providers. The Java 21 and 25 release profiles use the bundled
-SDK provider. Its protocol and cipher suite inventory differs from the
-native JDKs.
+The retained SDK uses a JAR-based bootstrap image including `rt.jar`
+and `jsse.jar`. Its JSSE provider predates TLS 1.3 and ALPN. The locked
+JDKs use a modular image, so substituting those images would also require
+changing bootstrap loading and class transformations. The default
+`SSLContext` continues to use the SDK provider.
+
+## Linux Node TLS 1.3 and ALPN
+
+Use `-Ddoppio.tls13.profile=/absolute/path/profile.json` at VM startup on
+Linux Node 24. The host reads the profile and its PEM files before guest
+code runs. Relative paths, unrecognized settings, wildcard addresses and
+mixing this profile with isolated TCP are rejected. Changing a Java
+property cannot enable the provider. The VM removes the profile option
+from the Java system properties.
+
+A client connecting to a service with an explicitly trusted test CA
+can use the following profile.
+
+```json
+{
+  "connect": "127.0.0.1:8443",
+  "ca": "/absolute/path/test-ca.pem"
+}
+```
+
+Omit `ca` to use Node's configured trust roots. To present a client
+certificate when requested, add a `client` object with absolute `cert`
+and `key` paths. A listener needs a `server` identity. The following
+profile also requires an authenticated client. Use port zero for an
+OS-assigned loopback port or specify a fixed port.
+
+```json
+{
+  "listen": "[::1]:0",
+  "server": {
+    "cert": "/absolute/path/server-chain.pem",
+    "key": "/absolute/path/server-key.pem"
+  },
+  "ca": "/absolute/path/client-ca.pem",
+  "requireClientAuth": true
+}
+```
+
+A profile can specify both roles. Each permission applies to one exact
+loopback endpoint. A TLS grant cannot be used to open a plaintext socket.
+The TLS provider cannot use a raw TCP grant. The host keeps keys and
+session tickets out of the Java socket API. The profile does not restrict
+other filesystem access available to the VM. Use trusted guests and
+ephemeral test credentials for the interoperability tests.
+
+Request the protocol explicitly. Use the same context initialization
+for a listener, then create a server socket with
+`context.getServerSocketFactory()` and bind the exact granted address.
+The client always verifies the server certificate chain and numeric
+address using HTTPS endpoint identification.
+
+```java
+SSLContext context = SSLContext.getInstance("TLSv1.3");
+context.init(null, null, null);
+try (SSLSocket socket = (SSLSocket) context.getSocketFactory()
+        .createSocket(InetAddress.getByName("127.0.0.1"), 8443)) {
+    SSLParameters parameters = socket.getSSLParameters();
+    parameters.setApplicationProtocols(new String[]{"http/1.1"});
+    socket.setSSLParameters(parameters);
+    socket.startHandshake();
+    System.out.println(socket.getApplicationProtocol());
+}
+```
+
+The provider uses Node TLS 1.3 for record I/O, certificate verification
+and ALPN negotiation. Java receives the negotiated protocol and cipher,
+certificate and principal metadata, and a non-resumable session with a
+local opaque identifier. A server can require a client certificate, and
+Java cannot turn off a host requirement. The provider rejects explicit
+Java key managers, trust managers and random sources. It supports
+unlayered stream sockets, visible ASCII ALPN values and the host's
+standard TLS 1.3 cipher suites. It does not provide `SSLEngine`, optional
+client-auth requests, custom SNI or ALPN callbacks, session resumption
+or an HTTPS URL handler. HTTP messages in the probes use socket streams.
+
+### Reproducing the TLS 1.3 comparison
+
+Run `node ci/tls_loopback.mjs --tls13` and
+`node --no-deprecation --test ci/tls13_host_test.cjs`. The 36 comparisons
+on JDK 21 and 25 and the release CLI include authenticated IPv4 and IPv6
+connections, both socket roles, server-only and mutual authentication,
+real HTTP/1.1 requests and responses, certificate and ALPN rejection,
+timeouts, and denied or absent permissions. Host tests exercise malformed
+profiles and confirm that a connected socket cannot read or write
+plaintext before authentication. Results and digests are stored under
+`build/tls13-loopback-*/results.json`.

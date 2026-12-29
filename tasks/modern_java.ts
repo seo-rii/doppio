@@ -5343,6 +5343,7 @@ function modernJava(grunt: IGrunt) {
       'javax/management/remote/rmi/RMIConnectorServer.class',
       'javax/net/ssl/ExtendedSSLSession.class',
       'javax/net/ssl/HttpsURLConnection.class',
+      'javax/net/ssl/SSLContext.class',
       'javax/net/ssl/SSLEngine.class',
       'javax/net/ssl/SSLEngineResult$HandshakeStatus.class',
       'javax/net/ssl/SSLEngineResult.class',

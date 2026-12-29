@@ -6,12 +6,13 @@ import {ServerSocketHost} from './ServerSocketHost';
 import {GuestSocketStream} from './GuestSocketStream';
 import {signalSelector} from './DatagramHost';
 import {LoopbackGrant, loopbackHost, parseLoopbackGrant} from './LoopbackAddress';
+import {TLS13Transport, tls13Profile, handshakeTLS13} from './TLS13Host';
 import {stopWebSockets} from './WebSocketHost';
 
 type AddressContainer = {'java/net/InetAddressContainer/addr': JVMTypes.java_net_InetAddress};
 type Owner = JVMTypes.java_net_PlainSocketImpl;
 type Bytes = JVMTypes.JVMArray<number>;
-type SocketStream = Socket & {readableLength: number};
+type SocketStream = Socket & {readableLength: number; destroyed: boolean};
 type Transfer = {wait: Pending; bytes: Bytes; offset: number; length: number};
 const CLOSED = 'Ljava/net/SocketException;';
 const TIMEOUT = 'Ljava/net/SocketTimeoutException;';
@@ -33,6 +34,8 @@ export class LoopbackSocket {
   private socket: SocketStream | GuestSocketStream;
   private listener: ServerSocketHost;
   private connecting: Pending;
+  private handshake: Pending;
+  private security: TLS13Transport;
   private reads: Transfer[] = [];
   private writes: Transfer[] = [];
   private closed = false;
@@ -81,7 +84,9 @@ export class LoopbackSocket {
   public static create(thread: JVMThread, owner: Owner, stream: number): void {
     const server = !!owner['java/net/SocketImpl/serverSocket'];
     const guest = LoopbackSocket.isolated(thread);
-    const grant = LoopbackSocket.grant(thread,server);
+    const profile = tls13Profile(thread.getJVM(),server ? owner['java/net/SocketImpl/serverSocket'] :
+      owner['java/net/SocketImpl/socket']);
+    const grant = profile ? (server ? profile.listen : profile.connect) : LoopbackSocket.grant(thread,server);
     if (!stream || !grant || owners.has(owner)) {
       return thread.throwNewException(CLOSED, 'Loopback TCP unavailable or denied by host');
     }
@@ -89,6 +94,7 @@ export class LoopbackSocket {
     // operations a real (or potentially reusable) Node file descriptor.
     owner['java/net/SocketImpl/fd']['java/io/FileDescriptor/fd'] = -2;
     const endpoint = new LoopbackSocket(thread.getJVM(), owner, grant, guest);
+    if (profile) endpoint.security = {profile,server,verified:false};
     if (server) endpoint.listener = new ServerSocketHost(endpoint, owner, grant, guest);
     owners.set(owner, endpoint);
   }
@@ -152,6 +158,7 @@ export class LoopbackSocket {
     impl['java/net/SocketImpl/port'] = peer.remotePort;
     impl['java/net/SocketImpl/localport'] = peer.localPort;
     impl['java/net/AbstractPlainSocketImpl/stream'] = 1;
+    if (this.security) endpoint.security = {profile:this.security.profile,server:true,verified:false};
     endpoint.socket = peer as SocketStream | GuestSocketStream;
     owners.set(impl, endpoint);
     live.add(endpoint);
@@ -209,6 +216,30 @@ export class LoopbackSocket {
     }
   }
 
+  public startTLS(thread: JVMThread, view: SocketView, ciphers: JVMTypes.JVMArray<JVMTypes.java_lang_String>,
+      protocols: JVMTypes.JVMArray<JVMTypes.java_lang_String>, need: boolean): void {
+    const error = 'Ljavax/net/ssl/SSLHandshakeException;';
+    if (!this.security || this.security.verified || !this.socket || this.guest ||
+        this.connecting || this.closed || this.handshake) {
+      return thread.throwNewException(error, 'Invalid TLS transport state');
+    }
+    const timeout = this.owner['java/net/AbstractPlainSocketImpl/timeout'];
+    this.handshake = new Pending(thread,this,timeout || 120000,() => this.close(false,TIMEOUT,'TLS handshake timed out'));
+    handshakeTLS13(thread,view,this.security,this.grant.host,this.socket as Socket,ciphers,protocols,need,secure => {
+      if (this.closed || !this.handshake) {
+        if (secure) secure.destroy();
+        return;
+      }
+      if (!secure) return this.close(false,error,'TLS 1.3 handshake failed');
+      this.socket = secure as SocketStream;
+      this.security.verified = true;
+      this.watch(this.socket);
+      const pending = this.handshake;
+      this.handshake = null;
+      pending.finish();
+    });
+  }
+
   private watch(socket: SocketStream | GuestSocketStream): void {
     if (socket instanceof GuestSocketStream) {
       socket.watch(ended => {
@@ -216,6 +247,17 @@ export class LoopbackSocket {
         this.pumpReads();
         signalSelector(this.vm);
       });
+      return;
+    }
+    if (this.security && !this.security.verified) {
+      // The raw stream is owned exclusively by the TLS negotiation.
+      const failed = () => {
+        if (!this.closed && this.socket === socket) {
+          this.close(false,this.connecting ? CONNECT : 'Ljavax/net/ssl/SSLHandshakeException;', 'TLS transport failed');
+        }
+      };
+      socket.on('error',failed);
+      socket.once('close',failed);
       return;
     }
     socket.on('readable', () => { this.pumpReads(); signalSelector(this.vm); });
@@ -234,7 +276,7 @@ export class LoopbackSocket {
   }
 
   private ready(thread: JVMThread): boolean {
-    if (!this.socket || this.connecting || this.closed) {
+    if (!this.socket || this.connecting || this.closed || (this.security && !this.security.verified)) {
       thread.throwNewException(CLOSED, 'Socket closed');
       return false;
     }
@@ -361,7 +403,16 @@ export class LoopbackSocket {
     const fd = this.owner['java/net/SocketImpl/fd'];
     if (fd) fd['java/io/FileDescriptor/fd'] = -1;
     if (this.listener) this.listener.close(halt);
-    if (this.socket) this.socket.destroy();
+    this.security?.cancel?.();
+    if (this.socket) {
+      if (!halt && this.security?.verified && !(this.socket instanceof GuestSocketStream) && !this.socket.destroyed) {
+        const stream = this.socket;
+        stream.setTimeout(2500, () => stream.destroy());
+        stream.end(() => stream.destroy());
+      } else this.socket.destroy();
+    }
+    if (this.handshake) this.handshake.finish(undefined,error,message,halt);
+    this.handshake = null;
     if (this.connecting) this.connecting.finish(undefined, error, message, halt);
     this.connecting = null;
     this.reads.splice(0).concat(this.writes.splice(0))
@@ -373,6 +424,14 @@ export class LoopbackSocket {
  * never receive a numeric descriptor or a separately accessible host peer. */
 type SocketView = {'java/net/Socket/impl': Owner};
 type ServerView = {'java/net/ServerSocket/impl': Owner};
+
+export class TLS13SocketHost {
+  public static 'handshake0([Ljava/lang/String;[Ljava/lang/String;Z)V'(thread: JVMThread, view: SocketView,
+      ciphers: JVMTypes.JVMArray<JVMTypes.java_lang_String>, protocols: JVMTypes.JVMArray<JVMTypes.java_lang_String>,
+      need: number): void {
+    LoopbackSocket.of(thread,view['java/net/Socket/impl'])?.startTLS(thread,view,ciphers,protocols,!!need);
+  }
+}
 
 export class SocketChannelHost {
   public static 'supportsOptions0()Z'(thread: JVMThread): boolean {

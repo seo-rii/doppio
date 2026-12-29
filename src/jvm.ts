@@ -21,6 +21,7 @@ import {stopChildProcesses} from './ProcessHost';
 import {closeDirectories} from './DirectoryHandles';
 import {releaseMappedFiles} from './MappedFiles';
 import {stopDatagramSockets} from './DatagramHost';
+import {configureTLS13} from './TLS13Host';
 import {stopLoopbackSockets} from './SocketHost';
 import * as JDKInfo from '../vendor/java_home/jdk.json';
 import global from './global';
@@ -198,7 +199,7 @@ class JVM {
       opts.classpath.map((p: string): string => path.resolve(p)),
       path.resolve(opts.javaHomePath),
       path.resolve(opts.tmpDir),
-      opts.properties);
+      configureTLS13(this,opts.properties));
 
     /**
      * Task #1: Initialize native methods.

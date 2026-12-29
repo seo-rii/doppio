@@ -77,7 +77,9 @@ produce no output on success. The broader transport and memory checks run with
 * [TLS sockets](tls-loopback.md) use the existing TCP grants. On Linux,
   `node ci/tls_loopback.mjs` compares authenticated JSSE client and server
   connections with an independent Node TLS peer, including rejected
-  certificates and denied host access.
+  certificates and denied host access. For TLS 1.3 and ALPN, the Linux
+  Node host can provide a separate [TLS-only profile](tls-loopback.md#linux-node-tls-13-and-alpn).
+  Run `node ci/tls_loopback.mjs --tls13` for comparisons.
 * TLS parameter objects preserve defensive copies. The HTTP client copies
   packet size and retransmission preferences and applies the JDK's HTTP-specific
   parameter selection. The default engine and socket application-protocol

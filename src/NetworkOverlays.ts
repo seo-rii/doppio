@@ -485,6 +485,12 @@ function tlsParameters(p: Overlay): void {
 function tlsApi(p: Overlay): void {
   const result = 'javax/net/ssl/SSLEngineResult', session = 'Ljavax/net/ssl/SSLSession;';
   switch (p.owner) {
+    case 'javax/net/ssl/SSLContext':
+      // Install only the opt-in TLSv1.3 provider. Keep the SDK's provider
+      // lookup and leave the default SSLContext and all other protocols alone.
+      p.change('getInstance(Ljava/lang/String;)Ljavax/net/ssl/SSLContext;', before =>
+        pack(0x2a, p.op(0xb8, 'javax/net/ssl/DoppioTLS13', 'install', '(Ljava/lang/String;)V'), before), 3);
+      break;
     case 'javax/net/ssl/SSLParameters':
       tlsParameters(p);
       break;
@@ -610,6 +616,7 @@ export function applyNetworkOverlays(type: string, data: Buffer): Buffer {
     case 'java/net/SecureCacheResponse':
     case 'javax/net/ssl/ExtendedSSLSession':
     case 'javax/net/ssl/HttpsURLConnection':
+    case 'javax/net/ssl/SSLContext':
     case 'javax/net/ssl/SSLEngine':
     case 'javax/net/ssl/SSLEngineResult':
     case 'javax/net/ssl/SSLEngineResult$HandshakeStatus':

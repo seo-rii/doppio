@@ -6,12 +6,14 @@ import {createHash} from 'node:crypto';
 import {once} from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
+import net from 'node:net';
 import path from 'node:path';
 import tls from 'node:tls';
 import {treeDigest} from './prepare_java_compatibility_toolchains.mjs';
 import {runCommand,runtimeSnapshot,validateToolchains} from './run_java_compatibility.mjs';
 
 assert.equal(process.platform,'linux');
+const modern = process.argv.includes('--tls13');
 const root = process.cwd(), runner = path.resolve('build/release-cli/console/runner.js');
 const mainClass = 'classes.modern_test.TlsLoopbackProbe';
 const source = path.resolve('ci/library_probes/TlsLoopbackProbe.java');
@@ -20,15 +22,21 @@ const marker = JSON.parse(fs.readFileSync('build/java-compatibility-toolchains/t
 const lock = fs.readFileSync('ci/java_compatibility_toolchains.lock.json');
 validateToolchains(marker,JSON.parse(lock),hash(lock),[21,25]);
 const revision = () => execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
-const folder = fs.mkdtempSync(path.resolve('build/tls-loopback-'));
+const folder = fs.mkdtempSync(path.resolve(modern ? 'build/tls13-loopback-' : 'build/tls-loopback-'));
 const ledger = {commit:revision(),runtime:runtimeSnapshot(root,runner),source:hash(fs.readFileSync(source)),rows:[]};
 const save = () => fs.writeFileSync(path.join(folder,'results.json'),JSON.stringify(ledger,null,2)+'\n');
 console.log(folder);
 const timeoutMs = 180000;
-const cipher = 'DHE-RSA-AES128-GCM-SHA256';
-const success = 'handshake=TLSv1.2/TLS_DHE_RSA_WITH_AES_128_GCM_SHA256\n' +
-  'session=listener,verified-peer,mutual-auth,metadata\nbinary=513\n';
+const cipher = modern ? 'TLS_AES_128_GCM_SHA256' : 'DHE-RSA-AES128-GCM-SHA256';
+const version = modern ? 'TLSv1.3' : 'TLSv1.2';
+const success = (modern ? 'handshake=TLSv1.3/TLS_AES_128_GCM_SHA256\n' :
+  'handshake=TLSv1.2/TLS_DHE_RSA_WITH_AES_128_GCM_SHA256\n') +
+  'session=listener,verified-peer,mutual-auth,metadata\n' +
+  (modern ? 'alpn=http/1.1,request,response\n' : 'binary=513\n');
 const bytes = Buffer.from(Array.from({length:513},(_,i)=>(i*91+7)&255));
+const response = Buffer.from('HTTP/1.1 200 OK\r\nContent-Length: 8\r\nConnection: close\r\n\r\nverified');
+const request = address => Buffer.from('GET /verified HTTP/1.1\r\nHost: ' +
+  (address === '::1' ? '[::1]' : address) + '\r\nConnection: close\r\n\r\n');
 const material = fs.mkdtempSync(path.join(os.tmpdir(),'doppio-jsse-'));
 
 const cleanup = () => fs.rmSync(material,{recursive:true,force:true});
@@ -38,43 +46,62 @@ const listens = mode => mode === 'server' || mode === 'client-auth';
 function peerOptions(name='peer') {
   const read = item => fs.readFileSync(path.join(material,item));
   return {cert:read(name+'.pem'),key:read(name+'.key'),ca:read('trusted.pem'),
-    minVersion:'TLSv1.2',maxVersion:'TLSv1.2',ciphers:cipher,rejectUnauthorized:true};
+    minVersion:version,maxVersion:version,ciphers:cipher,rejectUnauthorized:true,
+    ...(modern ? {ALPNProtocols:['http/1.1']} : {})};
 }
 
-function transfer(socket,address,record,client) {
+function transfer(socket,address,record,client,serverAuthOnly=false) {
   record.connected++;
-  record.verified = socket.authorized && !socket.authorizationError &&
-    socket.getPeerCertificate().subject?.CN === 'JavaFixture' &&
-    socket.remoteAddress === address && socket.localAddress === address &&
-    socket.getProtocol() === 'TLSv1.2' && socket.getCipher().name === cipher;
-  if (!record.verified) return socket.destroy();
+  const peer = socket.getPeerCertificate();
+  record.verified = socket.authorized && !socket.authorizationError && peer?.subject?.CN === 'JavaFixture';
+  const identity = serverAuthOnly ? !peer?.raw && !record.verified : record.verified;
+  const correct = identity && socket.remoteAddress === address && socket.localAddress === address &&
+    socket.getProtocol() === version && socket.getCipher().name === cipher &&
+    (!modern || socket.alpnProtocol === 'http/1.1');
+  if (!correct) return socket.destroy();
+  const expected = modern ? (client ? response : request(address)) : bytes;
   let received = Buffer.alloc(0);
   socket.on('data',chunk=>{
-    if (received.length + chunk.length > bytes.length) return socket.destroy();
+    if (received.length + chunk.length > expected.length) return socket.destroy();
     received = Buffer.concat([received,chunk]);
-    if (received.length === bytes.length) {
-      record.bytes = received.equals(bytes) ? received.length : -1;
+    if (received.length === expected.length) {
+      record.bytes = received.equals(expected) ? received.length : -1;
       if (client) socket.end();
-      else socket.end(received);
+      else socket.end(modern ? response : received);
     }
   });
-  if (client) socket.write(bytes);
+  if (client) socket.write(modern ? request(address) : bytes);
 }
 
 function launch(host,home,classes,release,address,mode,port) {
   const server = listens(mode);
   const endpoint = (address === '::1' ? '[::1]:' : '127.0.0.1:') + port;
   const grant = '-Ddoppio.tcp.' + (server ? 'listen' : 'loopback') + '=' + endpoint;
+  const options = mode === 'denied' ? [] : [grant];
+  if (modern && host === 'node') {
+    const file = path.join(material,'profile.json');
+    const profile = {ca:path.join(material,mode==='trust' ? 'unrelated.pem' : 'trusted.pem')};
+    const identity = {cert:path.join(material,'identity.pem'),key:path.join(material,'identity.key')};
+    if (server) Object.assign(profile,{listen:endpoint,server:identity,requireClientAuth:true});
+    else Object.assign(profile,{connect:mode === 'denied' ? address+':1' : endpoint,client:identity});
+    if (mode === 'server-auth') delete profile.client;
+    fs.writeFileSync(file,JSON.stringify(profile));
+    options.length = 0;
+    if (mode !== 'disabled') options.push('-Ddoppio.tls13.profile='+file);
+  }
   const cmd = host === 'native' ? [path.join(home,'bin/java'),'-XX:-UsePerfData','-Xverify:all'] :
-    [process.execPath,'--no-deprecation',runner,'-Ddoppio.java.release='+release,...(mode==='denied'?[]:[grant])];
-  return [...cmd,'-Djdk.tls.ephemeralDHKeySize=2048','-cp',classes,mainClass,address,String(port),mode,material];
+    [process.execPath,'--no-deprecation',runner,'-Ddoppio.java.release='+release,...options];
+  return [...cmd,'-Djdk.tls.ephemeralDHKeySize=2048','-cp',classes,mainClass,address,String(port),mode,
+    modern && host === 'node' ? path.join(material,'profile.json') : material,...(modern ? [host] : [])];
 }
 
 async function javaClient(host,home,classes,release,address,mode,record) {
   const clients = new Set();
-  const server = tls.createServer({...peerOptions(mode === 'identity' ? 'mismatch' : 'peer'),
-      requestCert:true,dhparam:'auto',handshakeTimeout:120000},
-    socket => transfer(socket,address,record,false));
+  const serverAuthOnly = mode === 'server-auth';
+  const server = mode === 'timeout' ? net.createServer(socket => socket.resume()) :
+    tls.createServer({...peerOptions(mode === 'identity' ? 'mismatch' : 'peer'),
+      requestCert:!serverAuthOnly,dhparam:'auto',handshakeTimeout:120000},
+    socket => transfer(socket,address,record,false,serverAuthOnly));
   server.on('connection',socket=>{
     record.connections++;
     clients.add(socket);
@@ -139,7 +166,10 @@ async function javaServer(host,home,classes,release,address,mode,record) {
       delete options.key;
     }
     socket = tls.connect({...options,host:address,port:Number(match[1])},
-      ()=>transfer(socket,address,record,true));
+      ()=>{
+        if (modern && mode === 'client-auth') return;
+        transfer(socket,address,record,true);
+      });
     socket.once('connect',()=>{record.connections++;});
     socket.on('error',error=>record.handshakeErrors.push(error.code || error.name));
     socket.setTimeout(120000,()=>socket.destroy());
@@ -164,8 +194,10 @@ try {
       {cwd:folder,timeout:60000});
     const tree = treeDigest(classes);
     for (const [mode,address] of [['client','127.0.0.1'],['server','::1'],['identity','127.0.0.1'],
-                                  ['trust','::1'],['client-auth','127.0.0.1'],['denied','127.0.0.1']]) {
-      for (const host of mode === 'denied' ? ['node'] : ['native','node']) {
+                                  ['trust','::1'],['client-auth','127.0.0.1'],['denied','127.0.0.1'],
+                                  ...(modern ? [['alpn','::1'],['disabled','127.0.0.1'],
+                                              ['server-auth','::1'],['timeout','127.0.0.1']] : [])]) {
+      for (const host of mode === 'denied' || mode === 'disabled' ? ['node'] : ['native','node']) {
         const peer = {connections:0,connected:0,verified:false,bytes:0,handshakeErrors:[]};
         const run = listens(mode) ? javaServer : javaClient;
         const result = await run(host,home,classes,release,address,mode,peer);
@@ -175,19 +207,24 @@ try {
         assert.equal(result.status,'passed');
         assert.equal(result.exitCode,0);
         assert.equal(result.stderr,'');
-        const accepted = mode === 'client' || mode === 'server';
+        const accepted = mode === 'client' || mode === 'server' || mode === 'server-auth';
+        const positive = mode === 'server-auth' ? success.replace('mutual-auth','server-auth') : success;
         const output = listens(mode) ? result.stdout.replace(/^ready=[1-9][0-9]{0,4}\n/,'') : result.stdout;
-        assert.equal(output,accepted ? success : mode === 'denied' ? 'tls=denied\n' : 'rejected='+mode+'\n');
-        assert.equal(peer.connections,mode==='denied'?0:1);
+        assert.equal(output,accepted ? positive : mode === 'denied' || mode === 'disabled' ? 'tls='+mode+'\n' : 'rejected='+mode+'\n');
+        assert.equal(peer.connections,mode==='denied'||mode==='disabled'?0:1);
         assert.equal(peer.connected,accepted?1:0);
-        assert.equal(peer.verified,accepted);
-        assert.equal(peer.bytes,accepted?bytes.length:0);
+        assert.equal(peer.verified,accepted && mode !== 'server-auth');
+        if (modern && mode === 'client-auth') {
+          assert.ok(peer.handshakeErrors.includes('ERR_SSL_TLSV13_ALERT_CERTIFICATE_REQUIRED'));
+        }
+        const count = modern ? (listens(mode) ? response.length : request(address).length) : bytes.length;
+        assert.equal(peer.bytes,accepted ? count : 0);
         if (accepted || mode==='denied') assert.deepEqual(peer.handshakeErrors,[]);
         assert.equal(treeDigest(classes),tree);
       }
     }
   }
-  assert.equal(ledger.rows.length,22);
+  assert.equal(ledger.rows.length,modern ? 36 : 22);
   assert.equal(hash(fs.readFileSync(source)),ledger.source);
   assert.deepEqual(runtimeSnapshot(root,runner),ledger.runtime);
   assert.equal(revision(),ledger.commit);

@@ -2,7 +2,8 @@ import * as Doppio from '../doppiojvm';
 import host from '../global';
 import {loopbackHost} from '../LoopbackAddress';
 import {datagramNatives} from '../DatagramHost';
-import {LoopbackSocket, SocketChannelHost} from '../SocketHost';
+import {TLS13Settings} from '../TLS13Host';
+import {LoopbackSocket, SocketChannelHost, TLS13SocketHost} from '../SocketHost';
 import {WebSocketHost} from '../WebSocketHost';
 import JVMThread = Doppio.VM.Threading.JVMThread;
 import ReferenceClassData = Doppio.VM.ClassFile.ReferenceClassData;
@@ -686,6 +687,8 @@ export default function (): any {
     ...datagramNatives,
     'java/net/http/DoppioWebSocket': WebSocketHost,
     'sun/nio/ch/DoppioSocketChannel': SocketChannelHost,
+    'javax/net/ssl/DoppioTLS13': TLS13Settings,
+    'javax/net/ssl/DoppioTLS13Socket': TLS13SocketHost,
     'java/net/http/DoppioHttpExchange': java_net_http_DoppioHttpExchange,
     'java/net/Inet4Address': java_net_Inet4Address,
     'java/net/Inet4AddressImpl': java_net_Inet4AddressImpl,
