@@ -4,6 +4,7 @@ import type {JVMThread} from './threading';
 import {SocketPending as Pending} from './SocketPending';
 import {ServerSocketHost} from './ServerSocketHost';
 import {GuestSocketStream} from './GuestSocketStream';
+import {signalSelector} from './DatagramHost';
 import {stopWebSockets} from './WebSocketHost';
 
 type AddressContainer = {'java/net/InetAddressContainer/addr': JVMTypes.java_net_InetAddress};
@@ -44,23 +45,54 @@ export class LoopbackSocket {
     return thread.getJVM().getSystemProperty('doppio.tcp.guest') !== undefined;
   }
 
-  public static create(thread: JVMThread, owner: Owner, stream: number): void {
+  private static grant(thread: JVMThread, server: boolean): number {
     const host = typeof process !== 'undefined' && <any>process;
-    const server = !!owner['java/net/SocketImpl/serverSocket'];
     const guest = LoopbackSocket.isolated(thread);
     const grant = thread.getJVM().getSystemProperty(guest ? 'doppio.tcp.guest' : server ? 'doppio.tcp.listen' : 'doppio.tcp.loopback');
     const match = /^127\.0\.0\.1:(0|[1-9][0-9]{0,4})$/.exec(grant);
     const localNode = typeof window === 'undefined' && typeof self === 'undefined' && host &&
         host.platform === 'linux' && host.versions && host.versions.node && typeof host.getBuiltinModule === 'function';
-    if ((!guest && !localNode) || !stream || !match || ((!server || guest) && +match[1] === 0) ||
-        +match[1] > 65535 || owners.has(owner)) {
+    if ((!guest && !localNode) || !match || ((!server || guest) && +match[1] === 0) ||
+        +match[1] > 65535) return -1;
+    return +match[1];
+  }
+
+  public static supportsOptions(thread: JVMThread): boolean {
+    return !LoopbackSocket.isolated(thread) &&
+      (LoopbackSocket.grant(thread,false) > 0 || LoopbackSocket.grant(thread,true) >= 0);
+  }
+
+  public setOptions(thread: JVMThread, noDelay: boolean, keepAlive: boolean): void {
+    if (!this.ready(thread)) return;
+    if (this.socket instanceof GuestSocketStream) {
+      return thread.throwNewException(CLOSED, 'No host transport');
+    }
+    try {
+      this.socket.setNoDelay(noDelay);
+      this.socket.setKeepAlive(keepAlive);
+    } catch (error) {
+      thread.throwNewException(CLOSED, 'Cannot set TCP socket options');
+    }
+  }
+
+  public static checkClient(thread: JVMThread, port: number): void {
+    if (port <= 0 || LoopbackSocket.grant(thread,false) !== port) {
+      thread.throwNewException(CLOSED, 'TCP client denied by host');
+    }
+  }
+
+  public static create(thread: JVMThread, owner: Owner, stream: number): void {
+    const server = !!owner['java/net/SocketImpl/serverSocket'];
+    const guest = LoopbackSocket.isolated(thread);
+    const port = LoopbackSocket.grant(thread,server);
+    if (!stream || port < 0 || owners.has(owner)) {
       return thread.throwNewException(CLOSED, 'Loopback TCP unavailable or denied by host');
     }
     // FileDescriptor.valid() uses -1 as its sentinel. Never give guest file
     // operations a real (or potentially reusable) Node file descriptor.
     owner['java/net/SocketImpl/fd']['java/io/FileDescriptor/fd'] = -2;
-    const endpoint = new LoopbackSocket(thread.getJVM(), owner, +match[1], guest);
-    if (server) endpoint.listener = new ServerSocketHost(endpoint, owner, +match[1], guest);
+    const endpoint = new LoopbackSocket(thread.getJVM(), owner, port, guest);
+    if (server) endpoint.listener = new ServerSocketHost(endpoint, owner, port, guest);
     owners.set(owner, endpoint);
   }
 
@@ -96,6 +128,15 @@ export class LoopbackSocket {
     // A failed bind releases its host resource. Keep only the weak owner
     // association so a retry on the same Java object can still succeed.
     live.delete(this);
+  }
+
+  public canAccept(): boolean {
+    return !!this.listener && this.listener.canAccept();
+  }
+
+  public configureAccept(thread: JVMThread, channel: boolean, nonBlocking: boolean): void {
+    if (!this.listener || this.closed) return thread.throwNewException(CLOSED, 'TCP accept unavailable');
+    this.listener.configureAccept(channel,nonBlocking);
   }
 
   public accept(thread: JVMThread, target: JVMTypes.java_net_SocketImpl): void {
@@ -179,11 +220,12 @@ export class LoopbackSocket {
       socket.watch(ended => {
         if (ended) this.eof = true;
         this.pumpReads();
+        signalSelector(this.vm);
       });
       return;
     }
-    socket.on('readable', () => this.pumpReads());
-    socket.once('end', () => { this.eof = true; this.pumpReads(); });
+    socket.on('readable', () => { this.pumpReads(); signalSelector(this.vm); });
+    socket.once('end', () => { this.eof = true; this.pumpReads(); signalSelector(this.vm); });
     socket.on('error', () => this.close(false, this.connecting ? CONNECT : CLOSED, 'Loopback socket failed'));
     socket.once('close', () => {
       live.delete(this);
@@ -193,6 +235,7 @@ export class LoopbackSocket {
       this.outputClosed = true;
       this.eof = true;
       this.pumpReads();
+      signalSelector(this.vm);
     });
   }
 
@@ -206,6 +249,23 @@ export class LoopbackSocket {
 
   public available(thread: JVMThread): number {
     if (this.ready(thread)) return this.socket.readableLength;
+  }
+
+  // Reflect Java SelectionKey.OP_READ and OP_WRITE without consuming data.
+  public readyOps(): number {
+    if (this.closed) return 1 | 4;
+    if (!this.socket || this.connecting) return 0;
+    if (!this.eof && !this.socket.readableLength) this.socket.read(0);
+    const readable = this.eof || this.socket.readableLength > 0;
+    const writable = !this.writes.length && (!(this.socket instanceof GuestSocketStream) ||
+        this.socket.writableBytes() !== 0);
+    return (readable ? 1 : 0) | (writable ? 4 : 0);
+  }
+
+  public readChannel(thread: JVMThread, bytes: Bytes, blocking: boolean): number | void {
+    if (!this.ready(thread)) return;
+    if (!blocking && (!(this.readyOps() & 1) || this.reads.length)) return 0;
+    return this.read(thread,bytes,0,bytes.array.length,0);
   }
 
   public read(thread: JVMThread, bytes: Bytes, offset: number, length: number, timeout: number): number | void {
@@ -252,6 +312,20 @@ export class LoopbackSocket {
     if (this.writes.length === 1) this.pumpWrites();
   }
 
+  // Accept at most one in-flight chunk from a nonblocking channel.
+  // pumpWrites copies it into host-owned memory before we return to Java.
+  public writeNow(thread: JVMThread, bytes: Bytes): number | void {
+    if (!this.ready(thread)) return;
+    if (this.outputClosed) return thread.throwNewException(CLOSED, 'Socket output closed');
+    const space = this.socket instanceof GuestSocketStream ? this.socket.writableBytes() : 16384;
+    if (space < 0) return thread.throwNewException(CLOSED, 'Guest socket closed');
+    const length = Math.min(space,16384,bytes.array.length);
+    if (this.writes.length || !length) return 0;
+    this.writes.push({bytes, offset:0, length, wait:null});
+    this.pumpWrites();
+    return length;
+  }
+
   // Serialize writes and copy one bounded chunk per host acknowledgement.
   private pumpWrites(): void {
     const request = this.writes[0];
@@ -265,7 +339,8 @@ export class LoopbackSocket {
       request.length -= size;
       if (!request.length) {
         this.writes.shift();
-        request.wait.finish();
+        request.wait?.finish();
+        signalSelector(this.vm);
       }
       if (this.writes.length === 0 && this.outputClosed) this.socket.end();
       else this.pumpWrites();
@@ -281,11 +356,13 @@ export class LoopbackSocket {
       this.outputClosed = true;
       if (!this.writes.length) this.socket.end();
     }
+    signalSelector(this.vm);
   }
 
   public close(halt = false, error = CLOSED, message = 'Socket closed'): void {
     if (this.closed) return;
     this.closed = true;
+    if (!halt) signalSelector(this.vm);
     live.delete(this);
     const fd = this.owner['java/net/SocketImpl/fd'];
     if (fd) fd['java/io/FileDescriptor/fd'] = -1;
@@ -294,6 +371,48 @@ export class LoopbackSocket {
     if (this.connecting) this.connecting.finish(undefined, error, message, halt);
     this.connecting = null;
     this.reads.splice(0).concat(this.writes.splice(0))
-      .forEach(request => request.wait.finish(undefined, error, message, halt));
+      .forEach(request => request.wait?.finish(undefined, error, message, halt));
+  }
+}
+
+/** The SDK Socket and ServerSocket own the connection. Channel natives
+ * never receive a numeric descriptor or a separately accessible host peer. */
+type SocketView = {'java/net/Socket/impl': Owner};
+type ServerView = {'java/net/ServerSocket/impl': Owner};
+
+export class SocketChannelHost {
+  public static 'supportsOptions0()Z'(thread: JVMThread): boolean {
+    return LoopbackSocket.supportsOptions(thread);
+  }
+
+  public static 'setOptions0(Ljava/net/Socket;ZZ)V'(thread: JVMThread, view: SocketView,
+      noDelay: number, keepAlive: number): void {
+    LoopbackSocket.of(thread,view['java/net/Socket/impl'])?.setOptions(thread,!!noDelay,!!keepAlive);
+  }
+
+  public static 'checkClient0(I)V'(thread: JVMThread, port: number): void {
+    LoopbackSocket.checkClient(thread,port);
+  }
+
+  public static 'ready0(Ljava/net/Socket;)I'(thread: JVMThread, view: SocketView): number {
+    return LoopbackSocket.of(thread,view['java/net/Socket/impl'])?.readyOps();
+  }
+
+  public static 'read0(Ljava/net/Socket;[BZ)I'(thread: JVMThread, view: SocketView,
+      bytes: Bytes, blocking: number): number | void {
+    return LoopbackSocket.of(thread,view['java/net/Socket/impl'])?.readChannel(thread,bytes,!!blocking);
+  }
+
+  public static 'writeNow0(Ljava/net/Socket;[B)I'(thread: JVMThread, view: SocketView, bytes: Bytes): number | void {
+    return LoopbackSocket.of(thread,view['java/net/Socket/impl'])?.writeNow(thread,bytes);
+  }
+
+  public static 'canAccept0(Ljava/net/ServerSocket;)Z'(thread: JVMThread, view: ServerView): boolean {
+    return LoopbackSocket.of(thread,view['java/net/ServerSocket/impl'])?.canAccept();
+  }
+
+  public static 'configureAccept0(Ljava/net/ServerSocket;ZZ)V'(thread: JVMThread, view: ServerView,
+      channel: number, nonBlocking: number): void {
+    LoopbackSocket.of(thread,view['java/net/ServerSocket/impl'])?.configureAccept(thread,!!channel,!!nonBlocking);
   }
 }

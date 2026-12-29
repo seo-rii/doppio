@@ -2,6 +2,7 @@ import type {Server, Socket} from 'net';
 import type * as JVMTypes from '../includes/JVMTypes';
 import type {JVMThread} from './threading';
 import type {LoopbackSocket} from './SocketHost';
+import {signalSelector} from './DatagramHost';
 import {SocketPending} from './SocketPending';
 import {GuestSocketStream} from './GuestSocketStream';
 
@@ -25,6 +26,8 @@ export class ServerSocketHost {
   private server: Listener;
   private backlog = 0;
   private requests: Request[] = [];
+  private channelAccept = false;
+  private nonBlocking = false;
   private queued: (Peer | GuestSocketStream)[] = [];
 
   constructor(private endpoint: LoopbackSocket, private owner: JVMTypes.java_net_PlainSocketImpl, private grant: number,
@@ -37,6 +40,7 @@ export class ServerSocketHost {
     if (!pair) return null;
     listener.queued.push(pair[1]);
     listener.deliver();
+    signalSelector(vm);
     return pair[0];
   }
 
@@ -91,6 +95,7 @@ export class ServerSocketHost {
       peer.once('close', this.discard);
       this.queued.push(peer);
       this.deliver();
+      signalSelector(this.endpoint.vm);
     });
     server.once('listening', () => {
       if (this.server !== server) {
@@ -118,11 +123,27 @@ export class ServerSocketHost {
     this.queued = this.queued.filter(peer => !peer.destroyed);
   };
 
+  public canAccept(): boolean {
+    return this.queued.some(peer => !peer.destroyed);
+  }
+
+  // Called under the channel's accept lock before the SDK initializes a
+  // target SocketImpl. Classic ServerSocket calls retain their own timeout.
+  public configureAccept(channel: boolean, nonBlocking: boolean): void {
+    this.channelAccept = channel;
+    this.nonBlocking = nonBlocking;
+  }
+
   public accept(thread: JVMThread, target: Impl): void {
     if (this.guest ? isolated.get(this.endpoint.vm) !== this : !this.server || this.opening || !this.server.listening) {
       return thread.throwNewException(CLOSED, 'Socket is not listening');
     }
-    const timeout = this.owner['java/net/AbstractPlainSocketImpl/timeout'];
+    // A queued peer can close between a nonblocking readiness probe
+    // and the SDK's socketAccept call. Never sleep in that case.
+    if (this.nonBlocking && !this.canAccept()) {
+      return thread.throwNewException('Ljava/net/SocketTimeoutException;', 'No pending connection');
+    }
+    const timeout = this.channelAccept ? 0 : this.owner['java/net/AbstractPlainSocketImpl/timeout'];
     const request: Request = {target, wait: new SocketPending(thread, this.endpoint, timeout, () => {
       const index = this.requests.indexOf(request);
       if (index < 0) return;

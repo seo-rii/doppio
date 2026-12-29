@@ -204,6 +204,19 @@ function channelApi(p: Overlay): void {
         p.change(signature, () => pack(0xbb, word(p.cls(datagram)), 0x59, 0x2a, protocol,
           p.op(0xb7, datagram, '<init>', '(L' + provider + ';' + family + ')V'), 0xb0), 4, true);
       }
+      for (const kind of ['SocketChannel', 'ServerSocketChannel']) {
+        const implementation = 'sun/nio/ch/Doppio' + kind;
+        const result = 'Ljava/nio/channels/' + kind + ';';
+        for (const parameter of ['', family]) {
+          const descriptor = '(' + parameter + ')' + result;
+          const protocol = parameter ? pack(0x2b) : p.op(0xb2, 'java/net/StandardProtocolFamily', 'INET',
+            'Ljava/net/StandardProtocolFamily;');
+          const code = pack(0xbb, word(p.cls(implementation)), 0x59, 0x2a, protocol,
+            p.op(0xb7, implementation, '<init>', '(L' + provider + ';' + family + ')V'), 0xb0);
+          if (parameter) p.method(1, 'open' + kind, descriptor, 4, 2, code, io);
+          else p.change('open' + kind + descriptor, () => code, 4, true);
+        }
+      }
       return;
     }
     case 'sun/nio/ch/PollSelectorProvider':

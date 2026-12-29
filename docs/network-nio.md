@@ -38,6 +38,10 @@ produce no output on success. The broader transport and memory checks run with
 
 ## Host and provider boundaries
 
+* [TCP channels](tcp-channels.md) reuse the existing TCP grants for both
+  blocking operations and nonblocking selection. Run
+  `node ci/tcp_channels.mjs` for JDK 21 and 25 comparisons.
+
 * A client tracks accepted exchanges through completion. Graceful shutdown
   refuses new sends, and immediate shutdown cancels remaining futures. The
   existing Fetch origin grant and transport limits still apply. Fetch cannot

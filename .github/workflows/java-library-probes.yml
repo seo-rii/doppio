@@ -520,6 +520,8 @@ jobs:
           node --test ci/server_socket_host_test.cjs
           node ci/tcp_server.mjs
           test -s build/tcp-server-*/results.json
+          node ci/tcp_channels.mjs
+          test -s build/tcp-channels-*/results.json
 
       - name: F2 WebSocket clients on Linux and Chromium
         if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
@@ -646,6 +648,7 @@ jobs:
             build/http2-upload-*/results.json
             build/tcp-loopback-*/results.json
             build/tcp-server-*/results.json
+            build/tcp-channels-*/results.json
             build/udp-loopback-*/results.json
             build/udp-channels-*/results.json
             build/websocket-loopback-*/results.json

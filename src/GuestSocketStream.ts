@@ -51,6 +51,13 @@ export class GuestSocketStream {
     });
   }
 
+  // A channel may report only bytes it has actually enqueued in the
+  // peer ring. A closed peer is ready to report a write error.
+  public writableBytes(): number {
+    if (this.destroyed || this.peer.destroyed || this.peer.eof) return -1;
+    return LIMIT - this.peer.readableLength;
+  }
+
   public read(size: number): Buffer {
     if (size === 0) return null;
     const result = Buffer.alloc(size);
@@ -58,6 +65,7 @@ export class GuestSocketStream {
     this.ring.copy(result,0,this.head,this.head + first);
     if (first < size) this.ring.copy(result,first,0,size - first);
     this.head = (this.head + size) % LIMIT;
+    if (this.readableLength === LIMIT) this.peer.notify();
     this.readableLength -= size;
     this.flush();
     return result;
