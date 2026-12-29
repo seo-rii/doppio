@@ -129,10 +129,13 @@ The provider uses Node TLS 1.3 for record I/O, certificate verification
 and ALPN negotiation. Java receives the negotiated protocol and cipher,
 certificate and principal metadata, and a non-resumable session with a
 local opaque identifier. The peer chain comes from Node's certificate
-API and may include the trust anchor. The local chain reflects the
-configured identity, including its issuers. Node may report a configured
-client identity even when the server did not request it. Use the server's
-peer certificate to confirm client authentication.
+API and may include the trust anchor. Node exposes the configured client
+certificate even when the server did not request one. The provider uses
+the signature schemes from the TLS 1.3 certificate request, exposed by
+`getSharedSigalgs()`, to distinguish this case. Without a request, the
+client session reports no local certificates or principal. A request
+alone does not prove acceptance. Use the server's verified peer
+certificate to confirm client authentication.
 A server can require a client certificate, and
 Java cannot turn off a host requirement. The provider rejects explicit
 Java key managers, trust managers and random sources. It supports
@@ -144,9 +147,10 @@ or an HTTPS URL handler. HTTP messages in the probes use socket streams.
 ### Reproducing the TLS 1.3 comparison
 
 Run `node ci/tls_loopback.mjs --tls13` and
-`node --no-deprecation --test ci/tls13_host_test.cjs`. The 36 comparisons
+`node --no-deprecation --test ci/tls13_host_test.cjs`. The 40 comparisons
 on JDK 21 and 25 and the release CLI include authenticated IPv4 and IPv6
-connections, both socket roles, server-only and mutual authentication,
+connections, both socket roles, mutual authentication, server-only
+authentication with and without a configured client identity,
 real HTTP/1.1 requests and responses, certificate and ALPN rejection,
 timeouts, and denied or absent permissions. Host tests exercise malformed
 profiles and confirm that a connected socket cannot read or write

@@ -172,7 +172,10 @@ export function handshakeTLS13(thread: JVMThread, view: View, state: TLS13Transp
       put('cipher',cipher);
       put('application',application);
       put('remoteChain',requirePeer ? chain(peer) : '');
-      put('localChain',identity && socket.getCertificate()?.raw ? identity.chain : '');
+      // Node reports the configured client certificate even when it was not requested.
+      // In TLS 1.3 a client learns the peer's signature schemes from CertificateRequest.
+      const selected = server || socket.getSharedSigalgs().length > 0;
+      put('localChain',selected && identity && socket.getCertificate()?.raw ? identity.chain : '');
       // The public TLS API does not expose the wire session identifier.
       // Give this non-resumable SSLSession a local, non-secret identifier.
       put('identifier',native('crypto').randomBytes(32).toString('base64'));

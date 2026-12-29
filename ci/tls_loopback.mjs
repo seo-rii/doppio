@@ -43,6 +43,8 @@ const cleanup = () => fs.rmSync(material,{recursive:true,force:true});
 process.once('exit',cleanup);
 const listens = mode => mode === 'server' || mode === 'client-auth';
 
+const serverOnly = mode => mode === 'server-auth' || mode === 'configured-unused';
+
 function peerOptions(name='peer') {
   const read = item => fs.readFileSync(path.join(material,item));
   return {cert:read(name+'.pem'),key:read(name+'.key'),ca:read('trusted.pem'),
@@ -97,7 +99,7 @@ function launch(host,home,classes,release,address,mode,port) {
 
 async function javaClient(host,home,classes,release,address,mode,record) {
   const clients = new Set();
-  const serverAuthOnly = mode === 'server-auth';
+  const serverAuthOnly = serverOnly(mode);
   const server = mode === 'timeout' ? net.createServer(socket => socket.resume()) :
     tls.createServer({...peerOptions(mode === 'identity' ? 'mismatch' : 'peer'),
       requestCert:!serverAuthOnly,dhparam:'auto',handshakeTimeout:120000},
@@ -201,7 +203,8 @@ try {
     for (const [mode,address] of [['client','127.0.0.1'],['server','::1'],['identity','127.0.0.1'],
                                   ['trust','::1'],['client-auth','127.0.0.1'],['denied','127.0.0.1'],
                                   ...(modern ? [['alpn','::1'],['disabled','127.0.0.1'],
-                                              ['server-auth','::1'],['timeout','127.0.0.1']] : [])]) {
+                                              ['server-auth','::1'],['configured-unused','127.0.0.1'],
+                                              ['timeout','127.0.0.1']] : [])]) {
       for (const host of mode === 'denied' || mode === 'disabled' ? ['node'] : ['native','node']) {
         const peer = {connections:0,connected:0,verified:false,bytes:0,handshakeErrors:[]};
         const run = listens(mode) ? javaServer : javaClient;
@@ -212,13 +215,13 @@ try {
         assert.equal(result.status,'passed');
         assert.equal(result.exitCode,0);
         assert.equal(result.stderr,'');
-        const accepted = mode === 'client' || mode === 'server' || mode === 'server-auth';
-        const positive = mode === 'server-auth' ? success.replace('mutual-auth','server-auth') : success;
+        const accepted = mode === 'client' || mode === 'server' || serverOnly(mode);
+        const positive = serverOnly(mode) ? success.replace('mutual-auth','server-auth') : success;
         const output = listens(mode) ? result.stdout.replace(/^ready=[1-9][0-9]{0,4}\n/,'') : result.stdout;
         assert.equal(output,accepted ? positive : mode === 'denied' || mode === 'disabled' ? 'tls='+mode+'\n' : 'rejected='+mode+'\n');
         assert.equal(peer.connections,mode==='denied'||mode==='disabled'?0:1);
         assert.equal(peer.connected,accepted?1:0);
-        assert.equal(peer.verified,accepted && mode !== 'server-auth');
+        assert.equal(peer.verified,accepted && !serverOnly(mode));
         if (modern && mode === 'client-auth') {
           // OpenSSL uses different library prefixes for the same TLS
           // certificate_required alert. Accept only that specific alert.
@@ -231,7 +234,7 @@ try {
       }
     }
   }
-  assert.equal(ledger.rows.length,modern ? 36 : 22);
+  assert.equal(ledger.rows.length,modern ? 40 : 22);
   assert.equal(hash(fs.readFileSync(source)),ledger.source);
   assert.deepEqual(runtimeSnapshot(root,runner),ledger.runtime);
   assert.equal(revision(),ledger.commit);

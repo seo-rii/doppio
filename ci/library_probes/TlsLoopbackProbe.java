@@ -29,7 +29,7 @@ public final class TlsLoopbackProbe {
 
   // Every run uses a disposable key pair and CA. No global provider or
   // default trust-store settings are changed in either VM.
-  private static SSLContext context(Path material, boolean unrelatedCA) throws Exception {
+  private static SSLContext context(Path material, boolean unrelatedCA, boolean configured) throws Exception {
     if (modern && node) {
       SSLContext host = SSLContext.getInstance(PROTOCOL);
       check("DoppioTLS13".equals(host.getProvider().getName()),"provider");
@@ -48,7 +48,7 @@ public final class TlsLoopbackProbe {
     trust.init(load(material.resolve(unrelatedCA ? "unrelated.jks" : "trusted.jks"),password));
     Arrays.fill(password,'\0');
     SSLContext context = SSLContext.getInstance(PROTOCOL);
-    context.init(mutual ? keys.getKeyManagers() : new KeyManager[0],trust.getTrustManagers(),null);
+    context.init(configured ? keys.getKeyManagers() : new KeyManager[0],trust.getTrustManagers(),null);
     return context;
   }
 
@@ -103,6 +103,14 @@ public final class TlsLoopbackProbe {
     peer.checkValidity();
     check(peer.getSubjectX500Principal().equals(session.getPeerPrincipal()),"peer principal");
     check(peer.getSubjectX500Principal().getName().equals("CN=LoopbackPeer"),"peer identity");
+    if (modern) {
+      check(session.getPeerCertificates().length == 2,"peer chain");
+      X509Certificate issuer = (X509Certificate)session.getPeerCertificates()[1];
+      check(issuer.getSubjectX500Principal().getName().equals("CN=trusted-test-ca") &&
+          issuer.getSubjectX500Principal().equals(peer.getIssuerX500Principal()),"peer issuer");
+      check(session.getPeerHost().equals(socket.getInetAddress().getHostAddress()),"peer address");
+      check(java.util.Objects.equals(session.getLocalPrincipal(),event.getLocalPrincipal()),"listener principal");
+    }
     if (mutual) {
       check(session.getLocalCertificates().length > 0 && session.getLocalPrincipal().getName().equals("CN=JavaFixture"),"mutual TLS");
       if (modern) {
@@ -171,7 +179,7 @@ public final class TlsLoopbackProbe {
     InetAddress literal = InetAddress.getByName(args[0]);
     int port = Integer.parseInt(args[1]);
     String mode = args[2];
-    mutual = !mode.equals("server-auth");
+    mutual = !mode.equals("server-auth") && !mode.equals("configured-unused");
     modern = args.length > 4;
     node = modern && args[4].equals("node");
     if (modern) {
@@ -184,7 +192,7 @@ public final class TlsLoopbackProbe {
         return;
       }
     }
-    SSLContext context = context(Path.of(args[3]),mode.equals("trust"));
+    SSLContext context = context(Path.of(args[3]),mode.equals("trust"),!mode.equals("server-auth"));
     InetSocketAddress endpoint = new InetSocketAddress(literal,port);
     if (modern && node) {
       // A TLS profile alone never authorizes a plaintext connection or a
