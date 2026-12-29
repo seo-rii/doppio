@@ -34,3 +34,9 @@ int32_t transform(int32_t (*f)(int32_t), int32_t n) { return f(n)+f(n+1); }
 int32_t triple(int32_t n) { return n*3; }
 struct points { int32_t data[3]; };
 int32_t sum_points(struct points p) { return p.data[0]+p.data[1]+p.data[2]; }
+
+int32_t *select_max(int32_t *base,int32_t *(*select)(int32_t *,int32_t *)) {
+  if (!base) return select(NULL,NULL);
+  int32_t *best=select(base,base+1);
+  return best ? select(best,base+2) : NULL;
+}

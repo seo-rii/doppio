@@ -10,10 +10,29 @@ final class DoppioSegment implements MemorySegment {
   DoppioLinker.Function function;
   native Object upcall0(String signature, long[] words);
   Object dispatch(long[] words) throws Throwable { return DoppioLinker.dispatch(this, words); }
-  long nativeCallback(long[] words) throws Throwable {
-    Object result = dispatch(words);
-    char kind = function.signature.charAt(0);
-    return kind == 'V' ? 0 : DoppioLinker.bits(kind,result);
+  long nativeCallback(long[] words, MemorySegment[] views) throws Throwable {
+    arena.check();
+    Object[] args = new Object[words.length];
+    for (int i=0;i<words.length;i++) {
+      char kind=function.signature.charAt(i+1);
+      if (kind=='P') {
+        AddressLayout layout=(AddressLayout)function.callbackType.argumentLayouts().get(i);
+        args[i]=DoppioNativeCall.pointer(words[i],layout,views);
+      } else args[i]=DoppioLinker.scalar(kind,words[i]);
+    }
+    Object result=function.target.invokeWithArguments(args);
+    char kind=function.signature.charAt(0);
+    if (kind!='P') return kind=='V' ? 0 : DoppioLinker.bits(kind,result);
+    DoppioSegment returned=(DoppioSegment)result;
+    returned.arena.check();
+    if (returned.address()==0) return 0;
+    for (int i=1;i<views.length;i++) {
+      DoppioSegment input=(DoppioSegment)views[i];
+      if (input==null || input.region!=returned.region) continue;
+      long delta=returned.start-input.start;
+      if (delta>=0 && delta<=input.length) return ((long)i<<32)|delta;
+    }
+    throw new IllegalArgumentException("Callback pointer outside downcall inputs");
   }
   private final DoppioRegion region;
   private final int start, length;

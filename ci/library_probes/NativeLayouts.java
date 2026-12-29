@@ -7,6 +7,10 @@ import static java.lang.foreign.ValueLayout.*;
 
 public final class NativeLayouts {
   static MethodHandle triple;
+  static MemorySegment larger(MemorySegment a,MemorySegment b) {
+    if (a.address()==0 && b.address()==0) return MemorySegment.NULL;
+    return a.get(JAVA_INT,0)>b.get(JAVA_INT,0) ? a : b;
+  }
   static int throwing(int x) throws Exception { return x; }
   static int callback(int x) {
     try { return (int)triple.invokeExact(x)+2; }
@@ -98,6 +102,18 @@ public final class NativeLayouts {
       var apply=linker.downcallHandle(lib.findOrThrow("transform"),FunctionDescriptor.of(JAVA_INT,ADDRESS,JAVA_INT));
       check((int)apply.invokeExact(stub,6)==43);
       System.out.println("upcall|nested-native|callback");
+      var ptr=ADDRESS.withTargetLayout(JAVA_INT);
+      var choose=FunctionDescriptor.of(ptr,ptr,ptr);
+      var select=linker.upcallStub(MethodHandles.lookup().findStatic(NativeLayouts.class,"larger",choose.toMethodType()),
+          choose,arena);
+      var maximum=linker.downcallHandle(lib.findOrThrow("select_max"),FunctionDescriptor.of(ptr,ADDRESS,ADDRESS));
+      coords.set(JAVA_INT,4,27);
+      MemorySegment best=(MemorySegment)maximum.invokeExact(coords,select);
+      check(best.get(JAVA_INT,0)==27 && best.address()==coords.address()+4);
+      best.set(JAVA_INT,0,-1);
+      check(coords.get(JAVA_INT,4)==-1);
+      check(((MemorySegment)maximum.invokeExact(MemorySegment.NULL,select)).address()==0);
+      System.out.println("callback|pointer-args|pointer-result|alias");
     }
     try {
       int n=(int)triple.invokeExact(1);

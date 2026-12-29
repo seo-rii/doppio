@@ -82,9 +82,18 @@ final class DoppioNativeCall {
         .asType(type.insertParameterTypes(0,MemorySegment.class));
   }
 
-  Object invoke(DoppioSegment symbol,Object[] args) {
+  static MemorySegment pointer(long word, AddressLayout layout, MemorySegment[] views) {
+    if (word==0) return MemorySegment.NULL;
+    int index=(int)(word>>>32);
+    long offset=word&0xffffffffL;
+    MemoryLayout target=layout.targetLayout().orElse(null);
+    return views[index].asSlice(offset,target==null ? 0 : target.byteSize(),
+        target==null ? 1 : target.byteAlignment());
+  }
+
+  Object invoke(DoppioSegment symbol,Object[] args) throws Throwable {
     DoppioLinker.Function function=DoppioLinker.validate(symbol,signature);
-    if (function.library==null) throw new IllegalArgumentException("Not a library function");
+    if (function.library==null && function.target==null) throw new IllegalArgumentException("Unknown function");
     List<MemoryLayout> params=descriptor.argumentLayouts();
     MemoryLayout result=descriptor.returnLayout().orElse(null);
     int n=params.size(),cursor=0;
@@ -123,18 +132,15 @@ final class DoppioNativeCall {
           views[i+1]=view;
         } else words[i]=DoppioLinker.bits(DoppioLinker.kind(layout),value);
       }
+      if (function.target!=null) {
+        if (error!=null) state.set(ValueLayout.JAVA_INT,0,0);
+        return function.target.invokeWithArguments(Arrays.copyOfRange(args,cursor-n,cursor));
+      }
       long raw=DoppioLinker.callNative(function,words,views,error);
       if (error!=null) state.set(ValueLayout.JAVA_INT,0,error[0]);
       if (result==null) return null;
       if (result instanceof GroupLayout) return views[0];
-      if (result instanceof AddressLayout) {
-        if (raw==0) return MemorySegment.NULL;
-        int input=(int)(raw>>>32);
-        long offset=raw&0xffffffffL;
-        MemoryLayout target=((AddressLayout)result).targetLayout().orElse(null);
-        return views[input].asSlice(offset,target==null ? 0 : target.byteSize(),
-            target==null ? 1 : target.byteAlignment());
-      }
+      if (result instanceof AddressLayout) return pointer(raw,(AddressLayout)result,views);
       return DoppioLinker.scalar(DoppioLinker.kind(result),raw);
     } finally {
       while (used>0) held[--used].release();

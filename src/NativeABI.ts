@@ -22,6 +22,7 @@ interface Call {
   pointers: {base:Long; index:number; size:number}[];
   data: Buffer;
   error?: any;
+  invalidPointer?: boolean;
 }
 
 /** Parse only the host registration. Parentheses declare synchronous
@@ -36,7 +37,7 @@ function parse(text: string): Shape {
     if ('ZBCSIJFD'.indexOf(ch)>=0 || (!depth && ch==='P') || (!start && ch==='V')) return ch;
     if (ch==='(' && !depth && start) {
       const end=text.indexOf(')',i);
-      if (end<0 || !/^[VZBCSIJFD][ZBCSIJFD]{0,32}$/.test(text.slice(i,end))) throw bad();
+      if (end<0 || !/^[VZBCSIJFDP][ZBCSIJFDP]{0,32}$/.test(text.slice(i,end))) throw bad();
       i=end+1;
     } else if (ch==='{') {
       let count=0;
@@ -183,9 +184,25 @@ export class NativeLibrary {
       const call=this.active.pop();
       if (call.state) call.state[0]=packet.readInt32LE(8);
       if (call.error) call.thread.throwException(call.error);
+      else if (call.invalidPointer) call.thread.throwNewException(invalid,'Untracked callback pointer');
       else this.complete(call,result);
       if (!this.active.length && this.queue.length) this.submit(this.queue.shift());
     }
+  }
+  private encodePointer(call:Call,pointer:Long):Long {
+    if (pointer.isZero()) return Long.ZERO;
+    // Prefer a view that contains the address over a one-past-the-end pointer.
+    let best:Long=null, remaining=-1;
+    for (const p of call.pointers) {
+      const delta=pointer.subtract(p.base);
+      if (delta.isNegative() || delta.toNumber()>p.size) continue;
+      const available=p.size-delta.toNumber();
+      if (available>remaining) {
+        best=Long.fromBits(delta.getLowBits(),p.index);
+        remaining=available;
+      }
+    }
+    return best;
   }
   private complete(call:Call,result:Buffer):void {
     let value=Long.ZERO;
@@ -195,29 +212,39 @@ export class NativeLibrary {
     } else if (call.shape.result==='P') {
       // A returned pointer may only refer back into a live input segment.
       // Transport a view index and relative offset instead of a host address.
-      const pointer=read(result);
-      if (!pointer.isZero()) {
-        const match=call.pointers.find(p=>{
-          const delta=pointer.subtract(p.base);
-          return !delta.isNegative() && delta.toNumber()<=p.size;
-        });
-        if (!match) return call.thread.throwNewException(invalid,'Untracked pointer result');
-        value=Long.fromBits(pointer.subtract(match.base).getLowBits(),match.index);
-      }
+      value=this.encodePointer(call,read(result));
+      if (!value) return call.thread.throwNewException(invalid,'Untracked pointer result');
     } else value=read(result);
     call.thread.asyncReturn(value,null);
   }
   private callback(index:number,body:Buffer):void {
     const call=this.active[this.active.length-1], socket=this.socket;
     const words: Long[]=[];
-    for (let i=0;i<body.length;i+=8) words.push(read(body,i));
+    const signature=call.shape.arguments[index].slice(1,-1);
+    for (let i=0;i<body.length;i+=8) {
+      const raw=read(body,i);
+      const word=signature[words.length+1]==='P'?this.encodePointer(call,raw):raw;
+      if (!word) {
+        call.invalidPointer=true;
+        this.send('=',Buffer.alloc(8));
+        return;
+      }
+      words.push(word);
+    }
+    const segments=util.newArrayFromData<any>(call.thread,call.thread.getBsCl(),
+      '[Ljava/lang/foreign/MemorySegment;',call.views.map(view=>view||null));
     const values=util.newArrayFromData<any>(call.thread,call.thread.getBsCl(),'[J',words);
-    call.views[index+1]['nativeCallback([J)J'](call.thread,[values],(err:any,result:Long)=>{
+    call.views[index+1]['nativeCallback([J[Ljava/lang/foreign/MemorySegment;)J'](call.thread,[values,segments],(err:any,result:Long)=>{
       if (this.socket!==socket) return;
       call.thread.setStatus(ThreadStatus.ASYNC_WAITING);
       const reply=Buffer.alloc(8);
       if (err) call.error=err;
-      else put(reply,0,result);
+      else if (signature[0]==='P' && !result.isZero()) {
+        const p=call.pointers.find(entry=>entry.index===result.getHighBits());
+        const delta=result.getLowBits()>>>0;
+        if (!p || delta>p.size) call.invalidPointer=true;
+        else put(reply,0,p.base.add(Long.fromNumber(delta)));
+      } else put(reply,0,result);
       this.send('=',reply);
     });
   }

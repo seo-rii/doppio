@@ -49,6 +49,7 @@ public final class DoppioLinker implements Linker, SymbolLookup {
     final String name, signature;
     final Object library;
     final MethodHandle target;
+    FunctionDescriptor callbackType;
     Function(String name, String signature, MethodHandle target) {
       this(name,signature,target,null);
     }
@@ -108,7 +109,7 @@ public final class DoppioLinker implements Linker, SymbolLookup {
 
   public MemorySegment upcallStub(MethodHandle target, FunctionDescriptor descriptor, Arena arena, Option... options) {
     String abi = signature(descriptor, options);
-    if (DoppioNativeCall.extended(abi)) throw new IllegalArgumentException("Callback requires scalar carriers");
+    if (abi.indexOf('{')>=0) throw new IllegalArgumentException("Unsupported by-value callback group");
     if (options.length != 0) throw new IllegalArgumentException("Downcall options cannot be used for callbacks");
     if (!target.type().equals(descriptor.toMethodType())) throw new IllegalArgumentException("Wrong callback type");
     java.lang.reflect.Executable executable=null;
@@ -121,6 +122,7 @@ public final class DoppioLinker implements Linker, SymbolLookup {
       throw new IllegalArgumentException("Callback target declares exceptions");
     DoppioSegment stub = (DoppioSegment)arena.allocate(0);
     stub.function = new Function(null, abi, target.asFixedArity());
+    stub.function.callbackType=descriptor;
     return stub;
   }
 
@@ -264,7 +266,7 @@ public final class DoppioLinker implements Linker, SymbolLookup {
     };
   }
 
-  public static Object invokeNative(Object adapter, MemorySegment address, Object[] arguments) {
+  public static Object invokeNative(Object adapter, MemorySegment address, Object[] arguments) throws Throwable {
     return ((DoppioNativeCall)adapter).invoke((DoppioSegment)address,arguments);
   }
   static long callNative(Function f,long[] words,MemorySegment[] views,int[] state) {

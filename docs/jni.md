@@ -177,9 +177,12 @@ little-endian Linux. In addition to the scalar letters above it accepts
   aggregates and foreign allocations of unknown size are unsupported.
 * A colon before the promoted variadic arguments. Each registration fixes
   one signature and one arity, including the variadic part.
-* Parentheses for a scalar callback signature. Pass a Java upcall stub in
+* Parentheses for a callback signature with scalar or pointer carriers. Pass a Java upcall stub in
   the corresponding address argument. Calls back into Java must be synchronous
-  on the calling native thread. Nested calls into the library are supported.
+  on the calling native thread. The callback can read and return pointers
+  into the downcall input segments, including interior pointers. Use an
+  address layout with a target to bound each view. Nested calls into
+  the library are supported.
 
 A function must respect the size and access rights of every buffer and
 must never retain the pointers or callbacks after returning. The symbol

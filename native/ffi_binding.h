@@ -92,12 +92,14 @@ static int make_callback(struct native_export *f,const char **cursor,unsigned i)
   cb->index=i;
   cb->owner=pthread_self();
   const char *p=*cursor+1;
-  if (!*p || !strchr("VZBCSIJFD",*p)) return 0;
-  ffi_type *result=abi(*p++);
+  if (!*p || !strchr("VZBCSIJFDP",*p)) return 0;
+  ffi_type *result=*p=='P'?&ffi_type_pointer:abi(*p);
+  p++;
   unsigned count=0;
   while (*p!=')') {
-    if (!*p || !strchr("ZBCSIJFD",*p) || count>=32) return 0;
-    cb->arguments[count++]=abi(*p++);
+    if (!*p || !strchr("ZBCSIJFDP",*p) || count>=32) return 0;
+    cb->arguments[count++]=*p=='P'?&ffi_type_pointer:abi(*p);
+    p++;
   }
   *cursor=p+1;
   if (ffi_prep_cif(&cb->cif,FFI_DEFAULT_ABI,count,result,cb->arguments)!=FFI_OK) return 0;

@@ -93,7 +93,8 @@ try {
     if (release===25) {
       const output=[
         'struct|argument|return|padding|allocator|errno','nested|unbound|union|array','descriptor|carriers|invalid',
-        'pointer|interior|alias|null','variadic|promoted','reject-throwing','upcall|nested-native|callback','closed',''
+        'pointer|interior|alias|null','variadic|promoted','reject-throwing','upcall|nested-native|callback',
+        'callback|pointer-args|pointer-result|alias','closed',''
       ].join('\n');
       for (const [host,mode] of [['jdk','layouts'],['node','layouts'],['node','restricted-layouts']]) {
         const result=host==='jdk' ? await runCommand(path.join(home,'bin/java'),[
