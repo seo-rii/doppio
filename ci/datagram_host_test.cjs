@@ -74,7 +74,11 @@ test('host grants require exact numeric loopback addresses or one explicit multi
     '127.0.0.1:65536', '127.0.0.1:015', '127.0.0.1:80/path', '::1:4100', '[::]:4100',
     '[::1]:0', '[::1]:65536', '[::1%lo]:4100', '[::ffff:127.0.0.1]:4100',
     'multicast:239.254.1.2:4100', 'multicast:239.255.1.2:0', 'multicast:239.255.256.1:4100',
-    'isolated:239.255.1.2:65536', 'isolated:239.255.01.2:4100', 'isolated:239.255.1.2:4100/extra']) {
+    'isolated:239.255.1.2:65536', 'isolated:239.255.01.2:4100', 'isolated:239.255.1.2:4100/extra',
+    'multicast:[ff12::173:42%lo]:4100', 'multicast:[ff11::173:42]:4100',
+    'multicast:[ff11::173:42%other]:4100', 'multicast:[ff11::0:0%lo]:4100',
+    'isolated:[ff11::173:42%lo]:65536', 'isolated:[ff11::173:42%lo]:0',
+    'isolated:[ff11::173:12345%lo]:4100', 'multicast:[ff11::173:42%lo]:4100/extra']) {
     const vm = machine(grant);
     assert.deepEqual(vm.socket().results, ['Ljava/net/SocketException;']);
     vm.halt(0);

@@ -108,6 +108,36 @@ public class Udp6Probe {
     System.out.println("INET6 | selector | direct buffer | channel and socket");
   }
 
+  // The explicit host IPv6 grant is IPv6-only. Check Linux dual-stack
+  // wildcard behavior against the isolated VM with both families enabled.
+  static void dualStack() throws Exception {
+    var device = NetworkInterface.getByInetAddress(local);
+    Inet6Address binding = device.inetAddresses().filter(ip -> ip.equals(local))
+        .map(ip -> (Inet6Address) ip).findFirst().orElseThrow();
+    check(binding.getScopeId() == device.getIndex() && device.equals(binding.getScopedInterface()), "scope");
+    try (var channel = DatagramChannel.open(StandardProtocolFamily.INET6).bind(null);
+         var sender = new DatagramSocket(new InetSocketAddress(ipv4, 0));
+         var v6 = open(); var selector = Selector.open()) {
+      channel.configureBlocking(false);
+      channel.register(selector, OP_READ);
+      sender.setSoTimeout(WAIT);
+      int port = channel.socket().getLocalPort();
+      var target = new InetSocketAddress(ipv4, port);
+      sender.send(packet(target, 21, 22));
+      check(selector.select(WAIT) == 1, "IPv4 readiness on dual-stack wildcard");
+      selector.selectedKeys().clear();
+      var data = ByteBuffer.allocate(4);
+      check(sender.getLocalSocketAddress().equals(channel.receive(data)) && data.position() == 2, "IPv4 source");
+      check(channel.send(data.flip(), sender.getLocalSocketAddress()) == 2, "IPv4 reply from dual-stack socket");
+      var reply = new DatagramPacket(new byte[2], 2);
+      sender.receive(reply);
+      check(reply.getData()[0] == 21 && reply.getData()[1] == 22 && target.equals(reply.getSocketAddress()), "IPv4 reply");
+      v6.send(packet(addr(port), 23));
+      check(selector.select(WAIT) == 1 && v6.getLocalSocketAddress().equals(channel.receive(data.clear()))
+          && data.get(0) == 23, "IPv6 following IPv4 on one endpoint");
+    }
+  }
+
   static void host(int port) throws Exception {
     var peer = addr(port);
     try (var socket = open(); var channel = DatagramChannel.open(StandardProtocolFamily.INET6);
@@ -150,6 +180,7 @@ public class Udp6Probe {
     }
     sockets();
     channels();
+    if (mode.equals("host") || mode.equals("isolated")) dualStack();
     if (mode.equals("host") || mode.equals("node")) host(port);
     if (mode.equals("node")) {
       try (var socket = open()) {

@@ -13,12 +13,16 @@ import {treeDigest} from './prepare_java_compatibility_toolchains.mjs';
 import {inspectClassFiles, runCommand, runtimeSnapshot, validateToolchains} from './run_java_compatibility.mjs';
 
 assert.equal(process.platform, 'linux');
-const ipv6 = process.argv.includes('--ipv6'), multicast = process.argv.includes('--multicast');
-const group = '239.255.173.42';
+const multicast6 = process.argv.includes('--multicast6');
+const ipv6 = process.argv.includes('--ipv6') || multicast6;
+const multicast = process.argv.includes('--multicast') || multicast6;
+const group = multicast6 ? 'ff11::173:42' : '239.255.173.42';
+const scoped = multicast6 ? group + '%lo' : group;
+const groupGrant = multicast6 ? '[' + scoped + ']' : group;
 const root = process.cwd(), loopback = ipv6 ? '::1' : '127.0.0.1';
 const runner = path.resolve('build/release-cli/console/runner.js');
 const channels = process.argv.includes('--channels');
-assert.ok([ipv6, multicast, channels].filter(Boolean).length <= 1);
+assert.ok(process.argv.length <= 3 && (process.argv.length === 2 || channels || ipv6 || multicast));
 const probe = multicast ? 'UdpMulticastProbe' : ipv6 ? 'Udp6Probe' : channels ? 'UdpChannelProbe' : 'UdpLoopbackProbe';
 const source = path.resolve('ci/library_probes/' + probe + '.java');
 const mainClass = 'classes.modern_test.' + probe;
@@ -27,8 +31,9 @@ const marker = JSON.parse(fs.readFileSync('build/java-compatibility-toolchains/t
 const lock = fs.readFileSync('ci/java_compatibility_toolchains.lock.json');
 validateToolchains(marker, JSON.parse(lock), sha(lock), [21, 25]);
 const revision = () => execFileSync('git', ['rev-parse', 'HEAD'], {encoding: 'utf8'}).trim();
-const prefix = multicast ? 'multicast' : ipv6 ? '6' : channels ? 'channels' : 'loopback';
-const folder = fs.mkdtempSync(path.resolve(ipv6 ? 'build/udp6-' : 'build/udp-' + prefix + '-'));
+const prefix = multicast6 ? 'udp-multicast6' : multicast ? 'udp-multicast' :
+  ipv6 ? 'udp6' : channels ? 'udp-channels' : 'udp-loopback';
+const folder = fs.mkdtempSync(path.resolve('build/' + prefix + '-'));
 const ledger = {schemaVersion: 1, status: 'running', officialGate: false, completeJavaSe: false,
   commit: revision(), runtime: runtimeSnapshot(root, runner), source: sha(fs.readFileSync(source)),
   compilations: [], executions: []};
@@ -36,12 +41,13 @@ const save = () => fs.writeFileSync(path.join(folder, 'results.json'), JSON.stri
 const timeoutMs = 90000;
 const errors = [], denied = [];
 const transport = ipv6 ? {type: 'udp6', ipv6Only: true} : 'udp4';
-const echo = dgram.createSocket(multicast ? {type: 'udp4', reuseAddr: true} : transport), other = dgram.createSocket(transport);
+const echo = dgram.createSocket(multicast ? {type: ipv6 ? 'udp6' : 'udp4', ipv6Only: ipv6, reuseAddr: true} : transport);
+const other = dgram.createSocket(transport);
 let browser, messages, inject;
 console.log(folder);
 
 async function listen(socket) {
-  socket.bind(0, multicast && socket === echo ? group : loopback);
+  socket.bind(0, multicast && socket === echo ? scoped : loopback);
   await once(socket, 'listening');
   socket.on('error', err => errors.push(String(err)));
   return socket.address().port;
@@ -53,7 +59,7 @@ echo.on('message', (data, from) => {
   messages.push(data.toString('hex'));
   if (multicast) {
     if (data.toString('hex') === '71') {
-      other.send(Buffer.from([122, 123]), echo.address().port, group, error => {
+      other.send(Buffer.from([122, 123]), echo.address().port, scoped, error => {
         if (error) errors.push(String(error));
       });
     }
@@ -71,6 +77,30 @@ echo.on('message', (data, from) => {
   } else reply();
 });
 
+// A separate kernel lookup distinguishes a missing host multicast route
+// from a send bug. A timeout or any error other than ENETUNREACH fails.
+async function ipv6Route(port) {
+  const probe = dgram.createSocket(transport);
+  try {
+    probe.bind(0, '::1');
+    await once(probe, 'listening');
+    probe.setMulticastInterface('::%lo');
+    probe.setMulticastTTL(0);
+    return await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('UDP route lookup timed out')), 5000);
+      const done = error => {
+        clearTimeout(timer);
+        if (error && error.code !== 'ENETUNREACH') reject(error);
+        else resolve(error ? 'ENETUNREACH' : 'available');
+      };
+      probe.once('error', done);
+      probe.connect(port, scoped, done);
+    });
+  } finally {
+    probe.close();
+  }
+}
+
 function successful(result) {
   assert.equal(result.status, 'passed', JSON.stringify(result));
   assert.equal(result.timedOut, false);
@@ -87,11 +117,17 @@ try {
     {cwd: root, stdio: 'inherit', timeout: 30000});
   const port = await listen(echo), blocked = await listen(other);
   if (multicast) {
-    echo.addMembership(group, loopback);
-    other.setMulticastInterface(loopback);
+    const device = multicast6 ? '::%lo' : loopback;
+    echo.addMembership(group, device);
+    other.setMulticastInterface(device);
     other.setMulticastTTL(0);
     other.setMulticastLoopback(true);
   }
+  if (multicast6) {
+    ledger.ipv6MulticastRoute = await ipv6Route(port);
+    console.log('IPv6 multicast route', ledger.ipv6MulticastRoute);
+  }
+  const noRoute = ledger.ipv6MulticastRoute === 'ENETUNREACH';
   browser = await createBrowserSession({repoRoot: root});
   ledger.browser = browser.provenance;
   for (const release of [21, 25]) {
@@ -116,16 +152,18 @@ try {
       inject = mode === 'node';
       const args = [mode, String(port), String(blocked)];
       if (channels) args.push(String(release));
+      if (multicast6) args.push('ipv6');
       const unicast = (ipv6 ? '[::1]' : loopback) + ':' + port;
       const startup = {
-        node: multicast ? 'multicast:' + group + ':' + port : unicast,
-        isolated: multicast ? 'isolated:' + group + ':' + port : 'isolated',
+        node: multicast ? 'multicast:' + groupGrant + ':' + port : unicast,
+        isolated: multicast ? 'isolated:' + groupGrant + ':' + port : 'isolated',
         unicast,
         ungranted: 'isolated'
       }[mode];
       const grant = startup ? ['-Ddoppio.udp.loopback=' + startup] : [];
       const result = host === 'chromium' ? await browser.execute({classesPath, mainClass, arguments: args,
         timeoutMs, javaRelease: release, udpIsolated: mode === 'isolated' || mode === 'ungranted',
+        udpIsolatedGroup6: multicast6 && mode === 'isolated',
         udpIsolatedGroupPort: multicast && mode === 'isolated' ? port : undefined}) :
         await runCommand(host === 'native' ? path.join(home, 'bin/java') : process.execPath, [
           ...(host === 'native' ? ['-Xverify:all', '-XX:-UsePerfData', '-Djava.net.preferIPv4Stack=' + !ipv6] :
@@ -140,11 +178,15 @@ try {
       assert.equal(treeDigest(classesPath), compilation.digest);
       assert.deepEqual(denied, []);
       assert.deepEqual(errors, []);
-      const expected = multicast ? ['11', '21', '22', '23', '24', '71', '7a7b'] : ['ff8000017f', '', '292a2b', '2c'];
+      const expected = noRoute ? [] : multicast ? ['11', '21', '22', '23', '24', '71', '7a7b'] : ['ff8000017f', '', '292a2b', '2c'];
       assert.deepEqual(messages, mode === 'node' || mode === 'host' ? expected : []);
       if (host === 'native') {
         reference = result.stdout;
-        assert.deepEqual(reference.split('\n'), multicast ? [
+        assert.deepEqual(reference.split('\n'), noRoute ? [
+          'multicast | options | unreachable | leave',
+          'membership | source filter | drop | rejoin | close',
+          'host multicast | network unreachable', ''
+        ] : multicast ? [
           'multicast | loopback | options | fanout | leave',
           'membership | source filter | drop | rejoin | close',
           'host multicast | independent sender', ''
@@ -166,7 +208,14 @@ try {
           'host binary | empty | connected | disconnected', ''
         ]);
       } else if (mode === 'node') assert.equal(result.stdout, reference + 'host grant immutable\n');
-      else if (mode === 'isolated') assert.equal(result.stdout, reference.split(multicast ? 'host multicast' : 'host binary')[0]);
+      else if (mode === 'isolated' && noRoute) {
+        // Isolated delivery is required on both VM hosts even when Linux
+        // lacks a route. Never count it as a successful host exchange.
+        assert.deepEqual(result.stdout.split('\n'), [
+          'multicast | loopback | options | fanout | leave',
+          'membership | source filter | drop | rejoin | close', ''
+        ]);
+      } else if (mode === 'isolated') assert.equal(result.stdout, reference.split(multicast ? 'host multicast' : 'host binary')[0]);
       else if (mode === 'unicast' || mode === 'ungranted') assert.equal(result.stdout, 'multicast disabled\n');
       else assert.equal(result.stdout, 'UDP disabled\n');
     }
@@ -176,6 +225,7 @@ try {
   assert.equal(ledger.commit, revision());
   assert.deepEqual(runtimeSnapshot(root, runner), ledger.runtime);
   ledger.browserIntegrity = await browser.verifyIntegrity();
+  if (multicast6) ledger.ipv6HostDeliveryVerified = !noRoute;
   ledger.status = 'passed';
 } catch (error) {
   ledger.status = 'failed';

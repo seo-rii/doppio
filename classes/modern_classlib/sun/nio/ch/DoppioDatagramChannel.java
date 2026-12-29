@@ -345,19 +345,25 @@ final class DoppioDatagramChannel extends DatagramChannel implements DoppioReady
     return registerGroup(group, device, Objects.requireNonNull(source));
   }
 
-  private static void checkSource(InetAddress source) {
-    if (source.isAnyLocalAddress() || source.isMulticastAddress() || !(source instanceof Inet4Address))
+  private static void checkSource(InetAddress group, InetAddress source) {
+    if (source.isAnyLocalAddress() || source.isMulticastAddress() || group.getClass() != source.getClass())
       throw new IllegalArgumentException("Invalid multicast source");
-    if (!source.equals(InetAddress.getLoopbackAddress()))
-      throw new SecurityException("Multicast source outside loopback");
+    if (source instanceof Inet6Address) {
+      int scope = ((Inet6Address) source).getScopeId();
+      if (source.isLoopbackAddress() && (scope == 0 || scope == 1)) return;
+    } else {
+      byte[] bytes = source.getAddress();
+      if (bytes[0] == 127 && bytes[1] == 0 && bytes[2] == 0 && bytes[3] == 1) return;
+    }
+    throw new SecurityException("Multicast source outside loopback");
   }
 
   private MembershipKey registerGroup(InetAddress group, NetworkInterface device, InetAddress source) throws IOException {
     Objects.requireNonNull(device);
     if (!group.isMulticastAddress()) throw new IllegalArgumentException("Not a multicast group");
-    if (!(group instanceof Inet4Address) || family == StandardProtocolFamily.INET6)
-      throw new UnsupportedOperationException("IPv4 multicast only");
-    if (source != null) checkSource(source);
+    if (group instanceof Inet6Address && family == StandardProtocolFamily.INET)
+      throw new IllegalArgumentException("IPv6 group on an IPv4 channel");
+    if (source != null) checkSource(group, source);
     synchronized (state) {
       ensureOpen();
       if (membership != null && membership.group.equals(group) && membership.device.equals(device)) {
@@ -377,7 +383,7 @@ final class DoppioDatagramChannel extends DatagramChannel implements DoppioReady
     final InetAddress group;
     final NetworkInterface device;
     final InetAddress source;
-    boolean blocked;
+    InetAddress blocked;
 
     Key(InetAddress group, NetworkInterface device, InetAddress source) {
       this.group = group;
@@ -405,19 +411,19 @@ final class DoppioDatagramChannel extends DatagramChannel implements DoppioReady
     @Override public MembershipKey block(InetAddress address) {
       synchronized (state) {
         if (!isValid() || source != null) throw new IllegalStateException();
-        checkSource(address);
+        checkSource(group, address);
         blockLoopback(view, true);
-        blocked = true;
+        blocked = address;
         return this;
       }
     }
 
     @Override public MembershipKey unblock(InetAddress address) {
       synchronized (state) {
-        if (!isValid() || !blocked || !InetAddress.getLoopbackAddress().equals(address))
+        if (!isValid() || blocked == null || !blocked.equals(address))
           throw new IllegalStateException();
         blockLoopback(view, false);
-        blocked = false;
+        blocked = null;
         return this;
       }
     }

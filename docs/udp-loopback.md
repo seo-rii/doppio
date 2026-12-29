@@ -14,6 +14,8 @@ A running Java application cannot enable UDP or change the grant with
 | `-Ddoppio.udp.loopback=[::1]:8080` | One IPv6 loopback peer | Disabled |
 | `-Ddoppio.udp.loopback=isolated:239.255.173.42:8080` | VM-local multicast and unicast | VM-local multicast and unicast |
 | `-Ddoppio.udp.loopback=multicast:239.255.173.42:8080` | One IPv4 multicast group and port on loopback | Disabled |
+| `-Ddoppio.udp.loopback=isolated:[ff11::173:42%lo]:8080` | VM-local IPv6 multicast and unicast | VM-local IPv6 multicast and unicast |
+| `-Ddoppio.udp.loopback=multicast:[ff11::173:42%lo]:8080` | One interface-local IPv6 group and port on loopback | Disabled |
 
 ## Address and port scope
 
@@ -40,15 +42,19 @@ can succeed without delivery.
 
 ## Multicast
 
-The multicast profiles accept exactly one group in `239.255.0.0/16` and
-one port. Plain isolated and host unicast grants deny multicast joins and
-sends. A Java socket can select the guest loopback interface with
-`NetworkInterface.getByInetAddress(InetAddress.getByAddress(new byte[]{127,0,0,1}))`.
+Each multicast grant names one group and port. For IPv4 choose a group in
+`239.255.0.0/16`. For IPv6 use `[ff11::x:y%lo]`, where `x` and `y` are
+lowercase hexadecimal words without leading zeros. At least one word must
+be nonzero. These are transient interface-local groups. The explicit
+`%lo` zone is required in the grant. Plain isolated and host unicast grants
+deny multicast joins and sends. Applications can select the dual-stack
+loopback interface with `NetworkInterface.getByName("lo")`. The guest
+interface has index 1. Its IPv6 address carries that scope.
 Set `SO_REUSEADDR` before binding multiple receivers to the same port.
 
 For Linux host multicast the receiver binds the exact group address and joins
-on `127.0.0.1`. It accepts packets from that loopback address at any source
-port. Other local processes can also join the group and read traffic. The
+on loopback. It accepts only `127.0.0.1` for IPv4 or `::1` for IPv6, at any
+source port. Other local processes can also join the group and read traffic. The
 bridge pins the outgoing interface to loopback and sets the host multicast
 TTL to zero. The Java TTL option retains the application's requested value
 without increasing the host limit. Disabling local multicast delivery
@@ -57,9 +63,16 @@ suppresses transmission in these loopback-only profiles.
 The providers support `IP_MULTICAST_IF`, `IP_MULTICAST_TTL` and
 `IP_MULTICAST_LOOP` and the corresponding legacy socket options. NIO
 membership keys support any-source and source-specific joins, block,
-unblock, drop and invalidation on close. The only eligible source is
-`127.0.0.1`. Group filtering takes place before queueing and reporting
-read readiness.
+unblock, drop and invalidation on close. The eligible source is the loopback address of
+the group's family. Group filtering takes place before queueing and
+reporting read readiness.
+
+Some Linux systems support IPv6 membership on `lo` but have no route for
+sending to interface-local multicast groups. In that case real host sends
+and connects throw `SocketException` with “Network is unreachable”. Failed
+NIO sends leave the source position unchanged. The bridge never switches
+to another interface. VM-local multicast remains available through the
+explicit isolated profile.
 
 ## Behavior and limits
 
@@ -80,7 +93,7 @@ read readiness.
   Broadcast settings cannot extend the grant. Buffer sizes are hints.
   The VM limits each incoming queue to 512 datagrams, caps requested buffer
   sizes at 4 MiB and may drop packets when the queue is full.
-* IPv6 multicast, broadcast delivery, IP traffic-class control and Unix-domain
+* Routed multicast, broadcast delivery, IP traffic-class control and Unix-domain
   sockets are outside these profiles.
 
 ## Channels and selectors
@@ -112,7 +125,8 @@ and have separate checks.
 
 After preparing the pinned Java toolchains and release CLI and browser builds
 on Linux, run each command. The host needs IPv4 and IPv6 loopback and IPv4
-multicast support on the loopback device.
+multicast support on the loopback device. The IPv6 multicast check also
+requires IPv6 loopback membership support.
 
 | Command | Probe | Results |
 | --- | --- | --- |
@@ -120,6 +134,7 @@ multicast support on the loopback device.
 | `node ci/udp_loopback.mjs --channels` | [IPv4 channels and selectors](../ci/library_probes/UdpChannelProbe.java) | `build/udp-channels-*/results.json` |
 | `node ci/udp_loopback.mjs --ipv6` | [IPv6 sockets and channels](../ci/library_probes/Udp6Probe.java) | `build/udp6-*/results.json` |
 | `node ci/udp_loopback.mjs --multicast` | [Multicast and memberships](../ci/library_probes/UdpMulticastProbe.java) | `build/udp-multicast-*/results.json` |
+| `node ci/udp_loopback.mjs --multicast6` | [IPv6 memberships and scoped delivery](../ci/library_probes/UdpMulticastProbe.java) | `build/udp-multicast6-*/results.json` |
 
 Each command compiles its probe once per JDK release. For Java 21 and 25 the
 probes compare real Linux UDP traffic on the reference JDK and Node, isolated
@@ -127,6 +142,14 @@ two-way delivery on Node and Chromium, and denial on both VM hosts without a
 grant. The unicast probes inject a packet from an ungranted peer. The
 multicast probe checks the entire packet sequence with an independent group
 listener and sender. It also verifies denial under unicast-only grants.
+
+The IPv6 multicast check independently asks the kernel for a loopback route.
+When a route is available it requires the native JDK and Node to exchange
+actual packets with the observer. On `ENETUNREACH` it requires matching
+native and guest exceptions and no host delivery. In that branch the ledger
+records `ipv6HostDeliveryVerified: false`. The isolated checks require packet
+delivery, fanout and source filtering on Node and Chromium in either case.
+
 [Host lifecycle tests](../ci/datagram_host_test.cjs) check VM separation,
 peeking, write readiness, selector notification races, cancellation,
 teardown and real port release. These comparisons do not certify broader

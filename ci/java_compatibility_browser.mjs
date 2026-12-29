@@ -219,7 +219,7 @@ export async function createBrowserSession({ repoRoot = defaultRepoRoot,
           adapterSha256: provenance.adapter.sha256 };
       },
       async execute({ classesPath, mainClass, arguments: programArguments = [], timeoutMs, unicodeRelease, javaRelease, httpOrigin, guestTcpPort, udpIsolated, webSocketURI, guestTcpIPv6 = false,
-        udpIsolatedGroupPort, moduleName, standardInput = '', maxOutputBytes = outputLimitBytes, requestHostCollection = false }) {
+        udpIsolatedGroupPort, udpIsolatedGroup6 = false, moduleName, standardInput = '', maxOutputBytes = outputLimitBytes, requestHostCollection = false }) {
         requireCondition(!closed && !active, 'Browser sessions require one active execution at a time.');
         requireCondition(typeof mainClass === 'string' && mainClass.length > 0 &&
           Array.isArray(programArguments) && programArguments.every((argument) => typeof argument === 'string'),
@@ -249,7 +249,8 @@ export async function createBrowserSession({ repoRoot = defaultRepoRoot,
           requireCondition(udpIsolated && Number.isInteger(udpIsolatedGroupPort) &&
             udpIsolatedGroupPort > 0 && udpIsolatedGroupPort <= 65535,
           'The isolated multicast probe requires one explicit VM port.');
-          vmOptions.push('-Ddoppio.udp.loopback=isolated:239.255.173.42:' + udpIsolatedGroupPort);
+          const group = udpIsolatedGroup6 ? '[ff11::173:42%lo]' : '239.255.173.42';
+          vmOptions.push('-Ddoppio.udp.loopback=isolated:' + group + ':' + udpIsolatedGroupPort);
         } else if (udpIsolated) vmOptions.push('-Ddoppio.udp.loopback=isolated');
         if (webSocketURI !== undefined) {
           const endpoint = new URL(webSocketURI);

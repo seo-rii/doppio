@@ -389,6 +389,14 @@ export default function (): any {
           device['<init>(Ljava/lang/String;I[Ljava/net/InetAddress;)V'](thread,[name,1,array],
             (error?: JVMTypes.java_lang_Throwable) => {
               if (error) return thread.throwException(error);
+              // Native loopback bindings carry both the numeric scope and
+              // interface. Inet6Address derives multicast scope from this IP.
+              const v6 = <JVMTypes.java_net_Inet6Address>addresses[1];
+              const scope = v6['java/net/Inet6Address/holder6'];
+              scope['java/net/Inet6Address$Inet6AddressHolder/scope_id'] = 1;
+              scope['java/net/Inet6Address$Inet6AddressHolder/scope_id_set'] = 1;
+              scope['java/net/Inet6Address$Inet6AddressHolder/scope_ifname'] = device;
+              scope['java/net/Inet6Address$Inet6AddressHolder/scope_ifname_set'] = 1;
               device['java/net/NetworkInterface/displayName'] = name;
               device['java/net/NetworkInterface/bindings'] = util.newArrayFromData(thread,loader,
                 '[Ljava/net/InterfaceAddress;',bindings);

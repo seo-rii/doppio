@@ -66,8 +66,12 @@ final class DoppioDatagrams {
     return address instanceof Inet4Address && address.isAnyLocalAddress();
   }
 
+  private static native void checkGroupRoute(InetAddress address, int port) throws SocketException;
+
   static int checkedPort(InetSocketAddress address) throws SocketException {
     if (address.getPort() == 0) throw new SocketException("Cannot connect to port zero");
+    InetAddress peer = address.getAddress();
+    if (peer instanceof Inet6Address && peer.isMulticastAddress()) checkGroupRoute(peer, address.getPort());
     return address.getPort();
   }
 

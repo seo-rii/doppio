@@ -7,7 +7,7 @@ import java.util.List;
 import static java.net.StandardSocketOptions.*;
 import static java.nio.channels.SelectionKey.OP_READ;
 
-/** All multicast transmissions select the IPv4 loopback interface and TTL zero. */
+/** All multicast transmissions select the loopback interface and TTL zero. */
 @SuppressWarnings({"deprecation", "removal"})
 public class UdpMulticastProbe {
   static final int WAIT = 5000;
@@ -15,6 +15,8 @@ public class UdpMulticastProbe {
   static InetSocketAddress endpoint;
   static NetworkInterface device;
   static int port;
+  static ProtocolFamily family;
+  static boolean ipv6, hostTransport, unreachable;
 
   interface Action { void run() throws Exception; }
 
@@ -32,6 +34,15 @@ public class UdpMulticastProbe {
   }
 
   static InetAddress group(int last) throws Exception {
+    if (ipv6) {
+      byte[] ip = new byte[16];
+      ip[0] = (byte) 255;
+      ip[1] = 17;
+      ip[12] = 1;
+      ip[13] = 0x73;
+      ip[15] = (byte) last;
+      return Inet6Address.getByAddress(null, ip, device);
+    }
     return InetAddress.getByAddress(new byte[]{(byte) 239, (byte) 255, (byte) 173, (byte) last});
   }
 
@@ -65,6 +76,15 @@ public class UdpMulticastProbe {
         && data.getData()[0] == expected, "multicast source or payload");
   }
 
+  static void noRoute(Action operation) throws Exception {
+    try {
+      operation.run();
+      throw new AssertionError("Expected an unreachable IPv6 multicast route");
+    } catch (SocketException error) {
+      if (error.getClass() != SocketException.class || !"Network is unreachable".equals(error.getMessage())) throw error;
+    }
+  }
+
   static void classic() throws Exception {
     try (var legacy = new MulticastSocket((SocketAddress) null)) {
       check(legacy.getInterface().isAnyLocalAddress() && legacy.getNetworkInterface().getIndex() == 0
@@ -75,10 +95,18 @@ public class UdpMulticastProbe {
       check(legacy.getTTL() == -1 && legacy.getTimeToLive() == 255, "signed TTL");
       legacy.setTimeToLive(0);
       legacy.setNetworkInterface(device);
+      if (ipv6) {
+        Inet6Address address = (Inet6Address) legacy.getInterface();
+        check(address.getScopeId() == 0 && address.getScopedInterface() == null, "explicit IPv6 interface address");
+      }
       legacy.joinGroup(group);
       legacy.leaveGroup(group);
     }
     try (var first = receiver(); var second = new DatagramSocket((SocketAddress) null); var tx = sender()) {
+      if (ipv6) {
+        Inet6Address address = (Inet6Address) tx.getInterface();
+        check(address.getScopeId() == device.getIndex() && device.equals(address.getScopedInterface()), "IPv6 device scope");
+      }
       check(tx.supportedOptions().containsAll(List.of(IP_MULTICAST_IF, IP_MULTICAST_TTL, IP_MULTICAST_LOOP)),
           "multicast options");
       check(tx.getOption(IP_MULTICAST_TTL) == 0 && tx.getOption(IP_MULTICAST_LOOP)
@@ -95,17 +123,45 @@ public class UdpMulticastProbe {
       second.setSoTimeout(WAIT);
       second.joinGroup(endpoint, device);
       expect(SocketException.class, () -> first.joinGroup(endpoint, device));
-      tx.send(packet(17));
-      receive(first, 17, tx.getLocalPort());
-      receive(second, 17, tx.getLocalPort());
+      try {
+        tx.send(packet(17));
+      } catch (SocketException error) {
+        if (!ipv6 || !hostTransport || error.getClass() != SocketException.class
+            || !"Network is unreachable".equals(error.getMessage())) throw error;
+        unreachable = true;
+      }
+      if (unreachable) {
+        first.setSoTimeout(75);
+        second.setSoTimeout(75);
+        expect(SocketTimeoutException.class, () -> receive(first, 17, tx.getLocalPort()));
+        expect(SocketTimeoutException.class, () -> receive(second, 17, tx.getLocalPort()));
+        noRoute(() -> tx.connect(endpoint));
+        check(!tx.isConnected(), "failed connect retained");
+      } else {
+        receive(first, 17, tx.getLocalPort());
+        receive(second, 17, tx.getLocalPort());
+      }
       first.leaveGroup(endpoint, device);
       expect(SocketException.class, () -> first.leaveGroup(endpoint, device));
       second.leaveGroup(endpoint, device);
     }
-    System.out.println("multicast | loopback | options | fanout | leave");
+    System.out.println(unreachable ? "multicast | options | unreachable | leave"
+        : "multicast | loopback | options | fanout | leave");
+  }
+
+  static void emit(DatagramChannel tx, int value) throws Exception {
+    ByteBuffer data = ByteBuffer.wrap(new byte[]{(byte) value});
+    if (unreachable) {
+      noRoute(() -> tx.send(data, endpoint));
+      check(data.position() == 0, "failed send retained");
+    } else check(tx.send(data, endpoint) == 1 && data.position() == 1, "multicast send");
   }
 
   static void selected(Selector s, DatagramChannel rx, int value, SocketAddress source) throws Exception {
+    if (unreachable) {
+      check(s.select(75) == 0 && rx.receive(ByteBuffer.allocate(1)) == null, "no phantom delivery");
+      return;
+    }
     check(s.select(WAIT) == 1 && s.selectedKeys().iterator().next().isReadable(), "multicast readiness");
     s.selectedKeys().clear();
     ByteBuffer data = ByteBuffer.allocateDirect(3);
@@ -113,8 +169,8 @@ public class UdpMulticastProbe {
   }
 
   static void channels() throws Exception {
-    try (var rx = DatagramChannel.open(StandardProtocolFamily.INET);
-         var tx = DatagramChannel.open(StandardProtocolFamily.INET); var s = Selector.open()) {
+    try (var rx = DatagramChannel.open(family);
+         var tx = DatagramChannel.open(family); var s = Selector.open()) {
       check(tx.getOption(IP_MULTICAST_IF) == null, "channel default interface");
       tx.setOption(IP_MULTICAST_IF, device).setOption(IP_MULTICAST_TTL, 0).setOption(IP_MULTICAST_LOOP, true);
       tx.bind(new InetSocketAddress(loop, 0));
@@ -131,15 +187,16 @@ public class UdpMulticastProbe {
       expect(IllegalStateException.class, () -> rx.join(group, device, loop));
       expect(IllegalStateException.class, () -> key.unblock(loop));
       check(key.block(loop) == key && key.block(loop) == key, "block");
-      check(tx.send(ByteBuffer.wrap(new byte[]{33}), endpoint) == 1 && s.select(100) == 0, "blocked source");
+      emit(tx, 33);
+      check(s.select(100) == 0, "blocked source");
       check(key.unblock(loop) == key, "unblock");
-      tx.send(ByteBuffer.wrap(new byte[]{34}), endpoint);
+      emit(tx, 34);
       selected(s, rx, 34, tx.getLocalAddress());
       key.drop();
       key.drop();
       check(!key.isValid(), "dropped");
       expect(IllegalStateException.class, () -> key.block(loop));
-      tx.send(ByteBuffer.wrap(new byte[]{35}), endpoint);
+      emit(tx, 35);
       check(s.select(100) == 0, "no delivery after drop");
       var shared = rx.join(group, device);
       expect(SocketException.class, () -> rx.socket().joinGroup(endpoint, device));
@@ -152,7 +209,12 @@ public class UdpMulticastProbe {
       check(source.isValid() && loop.equals(source.sourceAddress()) && source == rx.join(group, device, loop),
           "source-specific membership");
       expect(IllegalStateException.class, () -> source.block(loop));
-      tx.send(ByteBuffer.wrap(new byte[]{36}), endpoint);
+      tx.configureBlocking(false);
+      emit(tx, 36);
+      if (unreachable) {
+        noRoute(() -> tx.connect(endpoint));
+        check(!tx.isConnected(), "failed channel connect retained");
+      }
       selected(s, rx, 36, tx.getLocalAddress());
       rx.close();
       check(!source.isValid(), "close releases memberships");
@@ -173,7 +235,7 @@ public class UdpMulticastProbe {
   }
 
   static void denied(InetAddress deniedGroup) throws Exception {
-    try (var socket = sender(); var ch = DatagramChannel.open(StandardProtocolFamily.INET)) {
+    try (var socket = sender(); var ch = DatagramChannel.open(family)) {
       var bad = new InetSocketAddress(deniedGroup, port);
       expect(SecurityException.class, () -> socket.joinGroup(bad, device));
       expect(SecurityException.class, () -> socket.send(new DatagramPacket(new byte[]{59}, 1, bad)));
@@ -190,18 +252,25 @@ public class UdpMulticastProbe {
   public static void main(String... args) throws Exception {
     String mode = args[0];
     port = Integer.parseInt(args[1]);
-    loop = InetAddress.getByAddress(new byte[]{127, 0, 0, 1});
-    group = group(42);
-    wrong = group(43);
+    ipv6 = args.length == 4 && args[3].equals("ipv6");
+    family = ipv6 ? StandardProtocolFamily.INET6 : StandardProtocolFamily.INET;
+    hostTransport = mode.equals("host") || mode.equals("node");
+    byte[] local = ipv6 ? new byte[16] : new byte[]{127, 0, 0, 1};
+    local[local.length - 1] = 1;
+    loop = InetAddress.getByAddress(local);
+    device = NetworkInterface.getByInetAddress(loop);
+    group = group(ipv6 ? 0x42 : 42);
+    wrong = group(ipv6 ? 0x43 : 43);
+    if (ipv6) check(group.isMCNodeLocal() && ((Inet6Address) group).getScopeId() == device.getIndex(),
+        "IPv6 interface-local group");
     endpoint = new InetSocketAddress(group, port);
-    System.setProperty("doppio.udp.loopback", "multicast:239.255.173.43:" + port);
+    System.setProperty("doppio.udp.loopback", (ipv6 ? "multicast:[ff11::173:43%lo]:" : "multicast:239.255.173.43:") + port);
     if (mode.equals("disabled")) {
       expect(SocketException.class, UdpMulticastProbe::sender);
       expect(SocketException.class, DatagramChannel::open);
       System.out.println("UDP disabled");
       return;
     }
-    device = NetworkInterface.getByInetAddress(loop);
     check(device != null && device.isLoopback(), "loopback interface");
     if (mode.equals("ungranted") || mode.equals("unicast")) {
       denied(group);
@@ -210,8 +279,12 @@ public class UdpMulticastProbe {
     }
     classic();
     channels();
-    if (mode.equals("host") || mode.equals("node")) host(Integer.parseInt(args[2]));
-    if (mode.equals("node") || mode.equals("isolated")) denied(wrong);
+    if (unreachable) System.out.println("host multicast | network unreachable");
+    else if (hostTransport) host(Integer.parseInt(args[2]));
+    if (mode.equals("node") || mode.equals("isolated")) {
+      denied(wrong);
+      if (ipv6) denied(Inet6Address.getByAddress(null, group.getAddress(), device.getIndex() + 1));
+    }
     if (mode.equals("node")) System.out.println("host grant immutable");
   }
 }

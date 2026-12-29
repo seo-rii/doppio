@@ -11,8 +11,9 @@ type Address = JVMTypes.java_net_InetAddress;
 type Packet = JVMTypes.java_net_DatagramPacket;
 type ObjectValue = JVMTypes.java_lang_Object;
 type Device = JVMTypes.java_net_NetworkInterface;
-type Group = {name: string; port: number; address: number};
+type Group = {name: string; port: number; address: number; v6: boolean};
 type Raw = Socket & {
+  connect(port: number, host: string, done: (error?: NodeJS.ErrnoException) => void): void;
   setMulticastInterface(address: string): void;
   setRecvBufferSize(n: number): void;
   setSendBufferSize(n: number): void;
@@ -45,9 +46,33 @@ function ipv6(address: Address): number {
   return 0;
 }
 
-function acceptsLoopback(device: Device): boolean {
+function matchesGroup(group: Group, address: Address): boolean {
+  if (!group) return false;
+  if (!group.v6) return ipv4(address) === group.address;
+  const holder = address && (<JVMTypes.java_net_Inet6Address>address)['java/net/Inet6Address/holder6'];
+  if (!holder) return false;
+  const scope = holder['java/net/Inet6Address$Inet6AddressHolder/scope_id'];
+  const ip = holder['java/net/Inet6Address$Inet6AddressHolder/ipaddress']?.array;
+  if ((scope !== 0 && scope !== 1) || !ip || ip.length !== 16 || (ip[0] & 255) !== 255 || ip[1] !== 17) return false;
+  for (let i = 2; i < 12; ++i) if (ip[i] !== 0) return false;
+  return (ip[12] << 24 | (ip[13] & 255) << 16 | (ip[14] & 255) << 8 | (ip[15] & 255)) === group.address;
+}
+
+function destination(group: Group): string {
+  return group.v6 ? group.name + '%lo' : group.name;
+}
+
+function multicastDevice(group: Group): string {
+  return group.v6 ? '::%lo' : LOOPBACK;
+}
+
+function sendError(error: NodeJS.ErrnoException): string {
+  return error.code === 'ENETUNREACH' ? 'Network is unreachable' : 'UDP send failed';
+}
+
+function acceptsLoopback(device: Device, v6: boolean): boolean {
   const addresses = device && device['java/net/NetworkInterface/addrs'];
-  return !!addresses && addresses.array.some(a => ipv4(a) === LOCAL);
+  return !!addresses && addresses.array.some(a => loopbackHost(a) === (v6 ? LOOPBACK6 : LOOPBACK));
 }
 
 function portKey(port: number, v6: boolean): number {
@@ -147,20 +172,26 @@ function network(thread: JVMThread): Network {
   const grant = vm.getSystemProperty('doppio.udp.loopback');
   const peer = /^(127\.0\.0\.1|\[::1\]):([1-9][0-9]{0,4})$/.exec(grant);
   const multicast = /^(isolated|multicast):239\.255\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2}):([1-9][0-9]{0,4})$/.exec(grant);
+  // Only transient, interface-local IPv6 groups with an explicit lo zone.
+  const multicast6 = /^(isolated|multicast):\[ff11::(0|[1-9a-f][0-9a-f]{0,3}):(0|[1-9a-f][0-9a-f]{0,3})%lo\]:([1-9][0-9]{0,4})$/.exec(grant);
   let group: Group;
   if (multicast) {
     if (+multicast[2] > 255 || +multicast[3] > 255) return null;
-    group = {name: '239.255.' + multicast[2] + '.' + multicast[3], port: +multicast[4],
+    group = {v6: false, name: '239.255.' + multicast[2] + '.' + multicast[3], port: +multicast[4],
       address: (0xefff0000 | (+multicast[2] << 8) | +multicast[3])};
+  } else if (multicast6) {
+    const address = parseInt(multicast6[2], 16) << 16 | parseInt(multicast6[3], 16);
+    if (address === 0) return null;
+    group = {v6: true, name: 'ff11::' + multicast6[2] + ':' + multicast6[3], port: +multicast6[4], address};
   }
   const port = peer ? +peer[2] : group ? group.port : 0;
   if (port > 65535 || (!port && grant !== 'isolated')) return null;
-  const isolated = grant === 'isolated' || (multicast && multicast[1] === 'isolated');
+  const isolated = grant === 'isolated' || multicast?.[1] === 'isolated' || multicast6?.[1] === 'isolated';
   const host = typeof process !== 'undefined' && <any>process;
   if (!isolated && (typeof window !== 'undefined' || typeof self !== 'undefined' ||
       !host || host.platform !== 'linux' || !host.versions ||
       !host.versions.node || typeof host.getBuiltinModule !== 'function')) return null;
-  const net = new Network(vm, isolated ? 0 : port, peer && peer[1] === '[::1]' ? LOOPBACK6 : LOOPBACK, group);
+  const net = new Network(vm, isolated ? 0 : port, (peer?.[1] === '[::1]' || group?.v6) ? LOOPBACK6 : LOOPBACK, group);
   networks.set(vm, net);
   return net;
 }
@@ -185,7 +216,7 @@ class Port {
   deliver(source: number, bytes: Buffer, address?: Address, multicast = false): void {
     if (multicast) {
       this.members.forEach(endpoint => {
-        if (endpoint.member && !endpoint.blocked) endpoint.enqueue({source, bytes});
+        if (endpoint.member && !endpoint.blocked) endpoint.enqueue({source, bytes, address});
       });
       return;
     }
@@ -200,8 +231,8 @@ class Port {
     if (!this.raw || !this.net.group || this.localPort !== this.net.group.port) return;
     const wanted = Array.from(this.members).some(member => member.member);
     if (wanted === this.joined) return;
-    if (wanted) this.raw.addMembership(this.net.group.name, LOOPBACK);
-    else this.raw.dropMembership(this.net.group.name, LOOPBACK);
+    if (wanted) this.raw.addMembership(this.net.group.name, multicastDevice(this.net.group));
+    else this.raw.dropMembership(this.net.group.name, multicastDevice(this.net.group));
     this.joined = wanted;
   }
 
@@ -228,7 +259,7 @@ class Endpoint {
   ttl = 1;
   private peerAddress: Address;
   private device: Device;
-  private interfaceSet = false;
+  private interfaceAddress: Address;
   private disableLoop = false;
   private port: Port;
   private local: Address;
@@ -245,7 +276,8 @@ class Endpoint {
   private receiveSize = 0;
   private closed = false;
 
-  constructor(readonly net: Network, private owner: Owner, private loopback: Address, private wildcard: Address) {
+  constructor(readonly net: Network, private owner: Owner, private loopback: Address, wildcard: Address,
+      private defaultInterface = wildcard) {
     this.local = wildcard;
     // Never expose a Node file descriptor to guest FileInputStream/FileOutputStream.
     owner['java/net/DatagramSocketImpl/fd']['java/io/FileDescriptor/fd'] = -2;
@@ -257,12 +289,12 @@ class Endpoint {
     if (this.port || localPort < 0 || localPort > 65535) return thread.throwNewException(BIND, 'Invalid UDP bind');
     const group = this.net.group;
     const groupReceiver = !!group && localPort === group.port;
-    if (ip !== LOCAL && ip !== 0 && six < 0 && !(groupReceiver && ip === group.address)) {
+    if (ip !== LOCAL && ip !== 0 && six < 0 && !(groupReceiver && matchesGroup(group, address))) {
       return thread.throwNewException(DENIED, 'UDP bind outside loopback');
     }
     // In isolated mode an implicit wildcard can receive either family.
-    const v4 = ip !== -1 && (!this.net.grant || this.net.host === LOOPBACK);
-    const v6 = (six >= 0 || ip === 0) && (!this.net.grant || this.net.host === LOOPBACK6);
+    const v4 = (ip !== -1 || (six === 0 && !this.net.grant)) && (!this.net.grant || this.net.host === LOOPBACK);
+    const v6 = (six >= 0 || ip === 0 || (groupReceiver && group.v6 && matchesGroup(group, address))) && (!this.net.grant || this.net.host === LOOPBACK6);
     if (!v4 && !v6) return thread.throwNewException(DENIED, 'UDP address family outside host grant');
     if (this.net.host === LOOPBACK6 && ip === 0) address = this.local;
     const active = (v4 && this.net.ports.get(localPort)) || (v6 && this.net.ports.get(portKey(localPort, true)));
@@ -284,7 +316,7 @@ class Endpoint {
     let raw: Raw;
     try {
       raw = (<any>process).getBuiltinModule('node:dgram').createSocket(
-        v6 ? {type: 'udp6', ipv6Only: true} : {type: 'udp4', reuseAddr: groupReceiver && this.reuse});
+        {type: v6 ? 'udp6' : 'udp4', ipv6Only: v6, reuseAddr: groupReceiver && this.reuse});
     } catch (_) {
       return thread.throwNewException(SOCKET, 'Host UDP unavailable');
     }
@@ -306,19 +338,19 @@ class Endpoint {
     });
     raw.on('message', (bytes: Buffer, remote: {address: string; port: number}) => {
       if (remote.address !== this.net.host) return;
-      if (groupReceiver) port.deliver(remote.port, bytes, undefined, true);
+      if (groupReceiver) port.deliver(remote.port, bytes, this.loopback, true);
       else if (!group && remote.port === this.net.grant) port.deliver(remote.port, bytes, v6 ? this.loopback : undefined);
     });
     try {
       // A multicast receiver binds the exact granted group, never an
       // all-interface wildcard. Both membership and send interface are lo.
-      raw.bind(localPort, groupReceiver ? group.name : this.net.host, () => {
+      raw.bind(localPort, groupReceiver ? destination(group) : this.net.host, () => {
         if (!this.binding) { port.release(this); return; }
         try {
           if (group) {
             // TTL changes are visible to the guest. Never allow guest options
             // to change the selected host interface or forward a packet off-host.
-            raw.setMulticastInterface(LOOPBACK);
+            raw.setMulticastInterface(multicastDevice(group));
             raw.setMulticastTTL(0);
             raw.setMulticastLoopback(true);
           }
@@ -348,23 +380,25 @@ class Endpoint {
   }
 
   private multicast(address: Address): boolean {
-    return !!this.net.group && ipv4(address) === this.net.group.address;
+    return matchesGroup(this.net.group, address);
   }
 
   private allowed(address: Address, port: number): boolean {
     if (!this.port || port <= 0 || port > 65535) return false;
-    if (this.multicast(address)) return this.port.v4 && port === this.net.group.port;
+    if (this.multicast(address)) return (this.net.group.v6 ? this.port.v6 : this.port.v4) && port === this.net.group.port;
     const v6 = ipv6(address) === 1;
     if (v6 ? !this.port.v6 : !this.port.v4 || ipv4(address) !== LOCAL) return false;
     return !this.net.grant || (!this.net.group && port === this.net.grant) || this.net.ports.has(portKey(port, v6));
   }
 
   matches(source: number, address?: Address): boolean {
-    return this.peer === source && !this.multicast(this.peerAddress) && !!address === (ipv6(this.peerAddress) === 1);
+    return this.peer === source && !this.multicast(this.peerAddress) && (ipv6(address) === 1) === (ipv6(this.peerAddress) === 1);
   }
 
   membership(thread: JVMThread, address: Address, device: Device, join: boolean): void {
-    if (!this.multicast(address) || (device && !acceptsLoopback(device)) || (this.port && !this.port.v4)) {
+    const v6 = this.net.group?.v6;
+    if (!this.multicast(address) || (device && !acceptsLoopback(device, v6)) ||
+        (this.port && !(v6 ? this.port.v6 : this.port.v4))) {
       return thread.throwNewException(DENIED, 'UDP multicast group or interface outside host grant');
     }
     if (this.member === join) return thread.throwNewException(SOCKET, join ? 'Already a member' : 'Not a member');
@@ -399,7 +433,9 @@ class Endpoint {
     if (!address || offset < 0 || length < 0 || offset > data.length - length) {
       return thread.throwNewException(ILLEGAL, 'Invalid UDP packet');
     }
-    if (!this.port || !this.port.localPort || length > (ipv6(address) === 1 ? 65527 : 65507) || !target) {
+    const group = this.multicast(address);
+    const six = group ? this.net.group.v6 : ipv6(address) === 1;
+    if (!this.port || !this.port.localPort || length > (six ? 65527 : 65507) || !target) {
       return thread.throwNewException(SOCKET, 'Invalid UDP destination or length');
     }
     if (!this.allowed(address, target)) return thread.throwNewException(DENIED, 'UDP peer outside VM grant');
@@ -414,13 +450,11 @@ class Endpoint {
     }
     if (immediate && !(this.readyOps() & 4)) return 0;
     const bytes = Buffer.from(<any>data.slice(offset, offset + length));
-    const group = this.multicast(address);
     if (group && this.disableLoop) return immediate ? 1 : undefined;
-    const six = ipv6(address) === 1;
-    const destination = group && this.net.grant ? undefined : this.net.ports.get(portKey(target, six));
-    const host = group ? this.net.group.name : this.net.host;
-    if (destination) destination.deliver(this.port.localPort, bytes, six ? address : undefined, group);
-    else if (this.net.grant && immediate) {
+    const recipient = group && this.net.grant ? undefined : this.net.ports.get(portKey(target, six));
+    const host = group ? destination(this.net.group) : this.net.host;
+    if (recipient) recipient.deliver(this.port.localPort, bytes, group ? this.loopback : address, group);
+    else if (this.net.grant && immediate && !(group && six)) {
       // A nonblocking write returns after Node accepts the packet, without
       // waiting for the completion callback. Bound outstanding payload bytes.
       const size = Math.max(1, length);
@@ -439,14 +473,17 @@ class Endpoint {
     } else if (this.net.grant) {
       const pending = new Pending(thread, this);
       this.sends.add(pending);
-      const complete = (error?: Error) => {
+      // Even a nonblocking IPv6 multicast send must report a missing kernel
+      // route before Java advances the source buffer. Only await sendmsg.
+      const complete = (error?: NodeJS.ErrnoException) => {
         if (!this.sends.delete(pending)) return;
-        if (error) pending.finish(undefined, SOCKET, 'UDP send failed');
-        else pending.finish();
+        if (error) pending.finish(undefined, SOCKET, sendError(error));
+        else pending.finish(immediate ? 1 : undefined);
       };
       // Neither the address nor the port in this call originates in guest memory.
       try { this.port.raw.send(bytes, 0, length, this.net.grant, host, complete); }
       catch (err) { complete(err); }
+      return;
     }
     if (immediate) return 1;
   }
@@ -523,14 +560,20 @@ class Endpoint {
     try {
       switch (key) {
         case MULTICAST_IF:
-          if (ipv4(<Address>value) !== LOCAL) return thread.throwNewException(DENIED, 'UDP interface outside loopback');
-          this.interfaceSet = true;
+          if (!loopbackHost(<Address>value) || ((this.net.grant || this.net.group) && loopbackHost(<Address>value) !== this.net.host))
+            return thread.throwNewException(DENIED, 'UDP interface outside loopback');
+          this.interfaceAddress = <Address>value;
           this.device = undefined;
           return;
         case MULTICAST_IF2:
-          if (!acceptsLoopback(<Device>value)) return thread.throwNewException(DENIED, 'UDP interface outside loopback');
-          this.interfaceSet = true;
+          if (!acceptsLoopback(<Device>value, this.net.host === LOOPBACK6)) return thread.throwNewException(DENIED, 'UDP interface outside loopback');
           this.device = <Device>value;
+          // An explicit legacy address retains its scope when the same
+          // device is subsequently selected through setNetworkInterface.
+          if (!this.interfaceAddress) {
+            this.interfaceAddress = this.device['java/net/NetworkInterface/addrs'].array
+              .find(address => loopbackHost(address) === this.net.host);
+          }
           return;
         case MULTICAST_LOOP: this.disableLoop = flag; return;
         case REUSE: this.reuse = flag; return;
@@ -563,9 +606,9 @@ class Endpoint {
       if (!cls) return;
       const ctor = (<ReferenceClassData<Device>>cls).getConstructor(thread);
       const network = <typeof JVMTypes.java_net_NetworkInterface>ctor;
-      if (this.interfaceSet) {
+      if (this.interfaceAddress) {
         network['java/net/NetworkInterface/getByInetAddress(Ljava/net/InetAddress;)Ljava/net/NetworkInterface;'](
-          thread, [this.loopback], (e, value) => e ? thread.throwException(e) : thread.asyncReturn(value));
+          thread, [this.interfaceAddress], (e, value) => e ? thread.throwException(e) : thread.asyncReturn(value));
       } else {
         // Legacy MulticastSocket represents the default interface with index zero.
         const result = new ctor(thread);
@@ -581,12 +624,12 @@ class Endpoint {
     const raw = this.port && this.port.raw;
     try {
       switch (key) {
-        case MULTICAST_IF: return this.interfaceSet ? this.loopback : this.wildcard;
+        case MULTICAST_IF: return this.interfaceAddress || this.defaultInterface;
         case MULTICAST_IF2: return this.interfaceOption(thread);
         case MULTICAST_LOOP: return boxPrimitiveValue(thread, 'Z', +this.disableLoop);
         case BINDADDR:
           if (!this.peer || (ipv4(this.local) !== 0 && ipv6(this.local) !== 0)) return this.local;
-          return ipv6(this.peerAddress) === 1 ? this.peerAddress : this.loopback;
+          return this.multicast(this.peerAddress) ? this.loopback : this.peerAddress;
         case REUSE: return boxPrimitiveValue(thread, 'Z', +this.reuse);
         case BROADCAST: return boxPrimitiveValue(thread, 'Z', +this.broadcast);
         case SNDBUF: return boxPrimitiveValue(thread, 'I', raw ? raw.getSendBufferSize() : this.sendSize || 212992);
@@ -671,8 +714,11 @@ class PlainDatagramSocketImpl {
           if (error) return thread.throwException(error);
           literal(0, (failure, wildcard) => {
             if (failure) return thread.throwException(failure);
-            new Endpoint(net, owner, loopback, wildcard);
-            thread.asyncReturn();
+            address['java/net/InetAddress/anyLocalAddress()Ljava/net/InetAddress;'](thread, [], (error, any) => {
+              if (error) return thread.throwException(error);
+              new Endpoint(net, owner, loopback, wildcard, any);
+              thread.asyncReturn();
+            });
           });
         });
         return;
@@ -763,6 +809,41 @@ class PlainDatagramSocketImpl {
   }
 }
 
+class DatagramSupport {
+  // The retained SDK silently falls back to Java packet filtering if native
+  // connect fails. Check the actual kernel route before entering that fallback.
+  // This temporary IPv6-only socket sends no data and never leaves loopback.
+  static 'checkGroupRoute(Ljava/net/InetAddress;I)V'(thread: JVMThread, address: Address, port: number): void {
+    const net = networks.get(thread.getJVM());
+    if (!net?.grant || !net.group?.v6 || port !== net.grant || !matchesGroup(net.group, address)) return;
+    let probe: Raw;
+    try {
+      probe = (<any>process).getBuiltinModule('node:dgram').createSocket({type: 'udp6', ipv6Only: true});
+    } catch (_) {
+      return thread.throwNewException(SOCKET, 'Host UDP unavailable');
+    }
+    let active = true;
+    const finish = (error?: NodeJS.ErrnoException, halt = false) => {
+      if (!active) return;
+      active = false;
+      try { probe.close(); } catch (_) { /* Bind may have failed. */ }
+      pending.finish(undefined, error ? SOCKET : undefined, error && sendError(error), halt);
+    };
+    const pending = new Pending(thread, () => finish(undefined, true));
+    probe.once('error', finish);
+    try {
+      probe.bind(0, LOOPBACK6, () => {
+        if (!active) return;
+        try {
+          probe.setMulticastInterface(multicastDevice(net.group));
+          probe.setMulticastTTL(0);
+          probe.connect(port, destination(net.group), finish);
+        } catch (error) { finish(error); }
+      });
+    } catch (error) { finish(error); }
+  }
+}
+
 type View = JVMTypes.java_net_DatagramSocket;
 
 class DatagramChannel {
@@ -791,6 +872,7 @@ class DatagramChannel {
 }
 
 export const datagramNatives = {
+  'java/net/DoppioDatagrams': DatagramSupport,
   'sun/nio/ch/DoppioDatagramChannel': DatagramChannel,
   'sun/nio/ch/DoppioSelector': DatagramSelector,
   'java/net/DatagramPacket': DatagramPacket,
