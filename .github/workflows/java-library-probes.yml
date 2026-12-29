@@ -536,6 +536,8 @@ jobs:
           node --test ci/datagram_host_test.cjs
           node ci/udp_loopback.mjs
           test -s build/udp-loopback-*/results.json
+          node ci/udp_loopback.mjs --channels
+          test -s build/udp-channels-*/results.json
 
       - name: F3 thread exit and management counters
         if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
@@ -645,6 +647,7 @@ jobs:
             build/tcp-loopback-*/results.json
             build/tcp-server-*/results.json
             build/udp-loopback-*/results.json
+            build/udp-channels-*/results.json
             build/websocket-loopback-*/results.json
             build/jni-*/results.json
             build/java-sequenced-collections-results.json
