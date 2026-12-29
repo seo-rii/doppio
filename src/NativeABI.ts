@@ -19,6 +19,7 @@ interface Call {
   state: {[i:number]:number};
   views: any[];
   output: Buffer;
+  records: {source:Buffer; bytes:Buffer; offsets:number[]; pointers:Buffer[]}[];
   arrays: Map<Long[],{bytes:Buffer; initial?: Long[]}>;
   pointers: {base:Long; index:number; size:number}[];
   data: Buffer;
@@ -35,12 +36,13 @@ function parse(text: string): Shape {
   function type(depth: number): string {
     const start=i, ch=text[i++];
     if (!ch || depth>16) throw bad();
-    if ('ZBCSIJFD'.indexOf(ch)>=0 || (!depth && ch==='P') || (!start && ch==='V')) return ch;
+    if ('ZBCSIJFD'.indexOf(ch)>=0 || ch==='P' || (!start && ch==='V')) return ch;
     if (ch==='(' && !depth && start) {
       const end=text.indexOf(')',i);
       const callback=text.slice(i,end);
       if (end<0 || /[(:]/.test(callback)) throw bad();
-      parse(callback);
+      const cb=parse(callback);
+      if ([cb.result,...cb.arguments].some(x=>x[0]==='{' && x.includes('P'))) throw bad();
       i=end+1;
     } else if (ch==='{') {
       let count=0;
@@ -65,6 +67,29 @@ function parse(text: string): Shape {
   }
   if (args.length>32) throw bad();
   return {text,result,arguments:args};
+}
+// Natural Linux LP64 layout. Only parse the validated host registration.
+// Relocate pointer members in private copies, never in guest-visible bytes.
+function recordShape(kind:string):{size:number; offsets:number[]} {
+  const align=(n:number,a:number)=>Math.ceil(n/a)*a;
+  const widths:{[key:string]:number}={Z:1,B:1,S:2,C:2,I:4,F:4,J:8,D:8,P:8};
+  let i=0;
+  function layout():{size:number; alignment:number; offsets:number[]} {
+    const type=kind[i++];
+    if (type!=='{') return {size:widths[type],alignment:widths[type],offsets:type==='P'?[0]:[]};
+    let size=0, alignment=1;
+    const offsets:number[]=[];
+    while (kind[i]!=='}') {
+      const field=layout();
+      size=align(size,field.alignment);
+      for (const slot of field.offsets) offsets.push(size+slot);
+      size+=field.size;
+      alignment=Math.max(alignment,field.alignment);
+    }
+    i++;
+    return {size:align(size,alignment),alignment,offsets};
+  }
+  return layout();
 }
 function read(bytes:Buffer, offset=0): Long {
   return Long.fromBits(bytes.readInt32LE(offset),bytes.readInt32LE(offset+4));
@@ -133,7 +158,7 @@ export class NativeLibrary {
       return thread.throwNewException(invalid,'Invalid native call');
     const data=Buffer.alloc(4+12*words.length);
     data.writeUInt32LE(index,0);
-    const call:Call={thread,shape,state,views,output:null,pointers:[],data,arrays:new Map()};
+    const call:Call={thread,shape,state,views,output:null,pointers:[],records:[],data,arrays:new Map()};
     const storage=(view:any):Buffer=>{
       const owner=view[segment+'region'], array=owner['java/lang/foreign/DoppioRegion/array'];
       if (!array) return memory(view);
@@ -153,6 +178,7 @@ export class NativeLibrary {
         call.output=storage(views[0]);
         if (!call.output) throw new Error('Missing return storage');
       }
+      let next=words.length+1;
       for (let i=0;i<words.length;i++) {
         const kind=shape.arguments[i], view=views[i+1], pos=4+12*i;
         if (kind[0]==='(') {
@@ -160,9 +186,27 @@ export class NativeLibrary {
           if (!callback || !callback[fn+'target'] || callback[fn+'signature'].toString()!==kind.slice(1,-1))
             throw new Error('Incompatible callback signature');
         } else if (kind==='P' || kind[0]==='{') {
-          const bytes=storage(view);
+          let bytes=storage(view);
           if (!bytes && kind==='P') continue;
           if (!bytes || !bytes.length) throw new Error('Expected an accessible segment');
+          if (kind[0]==='{' && kind.includes('P')) {
+            const record=recordShape(kind);
+            if (bytes.length<record.size) throw new Error('Truncated structure');
+            const source=bytes, pointers:Buffer[]=[];
+            bytes=Buffer.alloc(record.size);
+            call.records.push({source,bytes,offsets:record.offsets,pointers});
+            for (const slot of record.offsets) {
+              const index=next++;
+              const target=storage(views[index]);
+              if (!target) pointers.push(Buffer.alloc(8));
+              else {
+                if (!target.length) throw new Error('Untracked pointer member');
+                const address=this.binding.address(target);
+                pointers.push(address);
+                call.pointers.push({index,base:read(address),size:target.length});
+              }
+            }
+          }
           const pointer=this.binding.address(bytes);
           pointer.copy(data,pos);
           data.writeUInt32LE(bytes.length,pos+8);
@@ -180,6 +224,10 @@ export class NativeLibrary {
       mirror.initial=array.slice();
       for (let i=0;i<array.length;i++) put(mirror.bytes,i*8,array[i]);
     });
+    for (const record of call.records) {
+      record.source.copy(record.bytes,0,0,record.bytes.length);
+      record.offsets.forEach((slot,i)=>record.pointers[i].copy(record.bytes,slot));
+    }
     this.active.push(call);
     this.send('F',call.data);
   }
@@ -204,7 +252,16 @@ export class NativeLibrary {
       }
       const call=this.active.pop();
       if (call.state) call.state[0]=packet.readInt32LE(8);
-      if (call.output && result.length<=call.output.length) result.copy(call.output);
+      if (call.output && call.shape.result.includes('P')) {
+        const record=recordShape(call.shape.result);
+        if (record.size!==result.length) call.invalidPointer=true;
+        else for (const slot of record.offsets) {
+          const reference=this.encodePointer(call,read(result,slot));
+          if (!reference) { call.invalidPointer=true; break; }
+          put(result,slot,reference);
+        }
+      }
+      if (call.output && !call.invalidPointer && result.length<=call.output.length) result.copy(call.output);
       call.arrays.forEach((mirror,array)=>{
         // Keep concurrent writes to unrelated elements, including those
         // outside a slice or used solely as a by-value argument.
@@ -214,7 +271,7 @@ export class NativeLibrary {
         }
       });
       if (call.error) call.thread.throwException(call.error);
-      else if (call.invalidPointer) call.thread.throwNewException(invalid,'Untracked callback pointer');
+      else if (call.invalidPointer) call.thread.throwNewException(invalid,'Untracked native pointer');
       else this.complete(call,result);
       if (!this.active.length && this.queue.length) this.submit(this.queue.shift());
     }

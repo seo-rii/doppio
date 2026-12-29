@@ -95,7 +95,8 @@ try {
         'struct|argument|return|padding|allocator|errno','nested|unbound|union|array','descriptor|carriers|invalid',
         'pointer|interior|alias|null','critical|heap|alias|long|direct','heap-struct|by-value',
         'variadic|promoted','reject-throwing','upcall|nested-native|callback',
-        'callback|pointer-args|pointer-result|alias','callback|struct|nested|register-and-memory','closed',''
+        'callback|pointer-args|pointer-result|alias','callback|struct|nested|register-and-memory',
+        'struct|pointer-fields|interior|alias|null','closed',''
       ].join('\n');
       for (const [host,mode] of [['jdk','layouts'],['node','layouts'],['node','restricted-layouts']]) {
         const result=host==='jdk' ? await runCommand(path.join(home,'bin/java'),[
@@ -108,7 +109,7 @@ try {
         assert.equal(result.status,'passed',result.stderr);
         assert.equal(result.exitCode,0);
         assert.equal(result.stderr,'');
-        assert.equal(result.stdout,mode==='layouts'?output:'mismatch\nraw-denied\n');
+        assert.equal(result.stdout,mode==='layouts'?output:'mismatch\nraw-denied\nstruct-pointer-denied\n');
         assert.equal(treeDigest(classesPath),tree);
       }
       const mainClass='probes.NativeForeign';

@@ -109,6 +109,8 @@ public final class DoppioLinker implements Linker, SymbolLookup {
 
   public MemorySegment upcallStub(MethodHandle target, FunctionDescriptor descriptor, Arena arena, Option... options) {
     String abi = signature(descriptor, options);
+    if (DoppioNativeCall.pointerFields(abi)!=0)
+      throw new IllegalArgumentException("Embedded callback address");
     if (options.length != 0) throw new IllegalArgumentException("Downcall options cannot be used for callbacks");
     if (!target.type().equals(descriptor.toMethodType())) throw new IllegalArgumentException("Wrong callback type");
     java.lang.reflect.Executable executable=null;

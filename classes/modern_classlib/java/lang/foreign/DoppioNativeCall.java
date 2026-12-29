@@ -60,7 +60,6 @@ final class DoppioNativeCall {
         long a=field.byteAlignment();
         if (offset!=align(end,a)) throw new IllegalArgumentException("Non-native field offset");
         String member=memberShape(field);
-        if (member.indexOf('P')>=0) throw new IllegalArgumentException("Embedded native pointers");
         shape.append(member);
         end=offset+field.byteSize();
         alignment=Math.max(alignment,a);
@@ -93,15 +92,44 @@ final class DoppioNativeCall {
         target==null ? 1 : target.byteAlignment());
   }
 
+  static int pointerFields(String abi) {
+    int count=0,depth=0;
+    for (int i=0;i<abi.length();i++) {
+      char c=abi.charAt(i);
+      if (c=='{') depth++;
+      else if (c=='}') depth--;
+      else if (depth>0 && c=='P') count++;
+    }
+    return count;
+  }
+
+  private static void addresses(MemoryLayout layout,long offset,List<Long> offsets) {
+    if (layout instanceof AddressLayout) offsets.add(offset);
+    else if (layout instanceof StructLayout) {
+      for (MemoryLayout member : ((StructLayout)layout).memberLayouts()) {
+        addresses(member,offset,offsets);
+        offset+=member.byteSize();
+      }
+    } else if (layout instanceof SequenceLayout) {
+      SequenceLayout seq=(SequenceLayout)layout;
+      for (long i=0;i<seq.elementCount();i++) {
+        addresses(seq.elementLayout(),offset,offsets);
+        offset+=seq.elementLayout().byteSize();
+      }
+    }
+  }
+
   Object invoke(DoppioSegment symbol,Object[] args) throws Throwable {
     DoppioLinker.Function function=DoppioLinker.validate(symbol,signature);
     if (function.library==null && function.target==null) throw new IllegalArgumentException("Unknown function");
     List<MemoryLayout> params=descriptor.argumentLayouts();
     MemoryLayout result=descriptor.returnLayout().orElse(null);
     int n=params.size(),cursor=0;
-    MemorySegment[] views=new MemorySegment[n+1];
+    int embedded=pointerFields(signature);
+    MemorySegment[] views=new MemorySegment[n+1+embedded];
+    int next=n+1;
     long[] words=new long[n];
-    DoppioArena[] held=new DoppioArena[n+3];
+    DoppioArena[] held=new DoppioArena[n+3+embedded];
     int used=0;
     DoppioSegment state=null;
     int[] error=null;
@@ -135,6 +163,16 @@ final class DoppioNativeCall {
           if (layout instanceof AddressLayout && !view.isNative() && !allowHeap)
             throw new IllegalArgumentException("Heap access disabled");
           views[i+1]=view;
+          if (embedded!=0 && layout instanceof StructLayout) {
+            List<Long> offsets=new ArrayList<>();
+            addresses(layout,0,offsets);
+            for (long offset : offsets) {
+              DoppioSegment target=view.trackedPointer(offset);
+              target.arena.acquire();
+              held[used++]=target.arena;
+              views[next++]=target;
+            }
+          }
         } else words[i]=DoppioLinker.bits(DoppioLinker.kind(layout),value);
       }
       if (function.target!=null) {
@@ -149,7 +187,19 @@ final class DoppioNativeCall {
       long raw=DoppioLinker.callNative(function,words,views,error);
       if (error!=null) state.set(ValueLayout.JAVA_INT,0,error[0]);
       if (result==null) return null;
-      if (result instanceof GroupLayout) return views[0];
+      if (result instanceof GroupLayout) {
+        if (embedded!=0) {
+          List<Long> offsets=new ArrayList<>();
+          addresses(result,0,offsets);
+          for (long offset : offsets) {
+            long reference=views[0].get(ValueLayout.JAVA_LONG,offset);
+            MemorySegment target=reference==0 ? MemorySegment.NULL :
+                views[(int)(reference>>>32)].asSlice(reference&0xffffffffL);
+            views[0].set(ValueLayout.ADDRESS,offset,target);
+          }
+        }
+        return views[0];
+      }
       if (result instanceof AddressLayout) return pointer(raw,(AddressLayout)result,views);
       return DoppioLinker.scalar(DoppioLinker.kind(result),raw);
     } finally {

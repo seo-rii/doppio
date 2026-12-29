@@ -293,7 +293,8 @@ final class DoppioSegment implements MemorySegment {
       if (arena == null || region == null) throw new IllegalStateException("Expired address target");
       arena.check();
       if (region.address + start != address) throw new UnsupportedOperationException("Untracked address");
-      return new DoppioSegment(arena, region, start, length, readOnly).asSlice(0, layout);
+      MemorySegment value = new DoppioSegment(arena, region, start, length, readOnly);
+      return layout==null ? value : value.asSlice(0, layout);
     }
   }
 
@@ -308,6 +309,16 @@ final class DoppioSegment implements MemorySegment {
         if (region.pointers == null) region.pointers = new java.util.HashMap<>();
         region.pointers.put(slot, new Pointer((DoppioSegment)target));
       }
+    }
+  }
+
+  DoppioSegment trackedPointer(long offset) {
+    synchronized (arena) {
+      long address=read(ValueLayout.ADDRESS,offset);
+      if (address==0) return (DoppioSegment)MemorySegment.NULL;
+      Pointer pointer=region.pointers==null ? null : region.pointers.get(start+(int)offset);
+      if (pointer==null) throw new IllegalArgumentException("Untracked struct pointer");
+      return (DoppioSegment)pointer.resolve(address,null);
     }
   }
 

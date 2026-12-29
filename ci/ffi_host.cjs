@@ -7,6 +7,7 @@ const symbols={
   adjust:'{ID}{ID}D',combine:'D{{ID}{ID}}',shift_bits:'J{J}',mark:'PP',
   accumulate:'DI:DDD',transform:'I(II)I',triple:'II',sum_points:'I{{III}}',select_max:'PP(PPP)',
   bump_alias:'IPP',bump_long:'JP',
+  advance_range:'{{IP}P}{{IP}P}',unregistered_pointer:'{IP}',
   visit_pair:'{ID}({ID}{ID}I){ID}',visit_sample:'{{ID}{ID}}({{ID}{ID}}{{ID}{ID}}){{ID}{ID}}'
 };
 java(['-Ddoppio.java.release=25','-cp',classes,'probes.NativeLayouts',library,mode],

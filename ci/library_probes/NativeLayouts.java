@@ -45,6 +45,16 @@ public final class NativeLayouts {
           MemorySegment ignored=(MemorySegment)unchecked.invokeExact(MemorySegment.ofAddress(1024));
           throw new AssertionError(ignored);
         } catch (IllegalArgumentException expected) { System.out.println("raw-denied"); }
+        var shape=MemoryLayout.structLayout(JAVA_INT,MemoryLayout.paddingLayout(4),ADDRESS);
+        var foreign=linker.downcallHandle(lib.findOrThrow("unregistered_pointer"),FunctionDescriptor.of(shape));
+        MemorySegment out=arena.allocate(shape);
+        try {
+          MemorySegment ignored=(MemorySegment)foreign.invokeExact((SegmentAllocator)SegmentAllocator.slicingAllocator(out));
+          throw new AssertionError(ignored);
+        } catch (IllegalArgumentException expected) {
+          check(out.get(JAVA_LONG,8)==0);
+          System.out.println("struct-pointer-denied");
+        }
         return;
       }
       var adjust=linker.downcallHandle(lib.findOrThrow("adjust"),FunctionDescriptor.of(pair,pair,JAVA_DOUBLE),
@@ -167,6 +177,23 @@ public final class NativeLayouts {
       check(flipped.get(JAVA_INT,0)==17 && flipped.get(JAVA_DOUBLE,8)==6.5);
       check(flipped.get(JAVA_INT,16)==7 && flipped.get(JAVA_DOUBLE,24)==3.25);
       System.out.println("callback|struct|nested|register-and-memory");
+      var cursor=MemoryLayout.structLayout(JAVA_INT,MemoryLayout.paddingLayout(4),ptr);
+      var range=MemoryLayout.structLayout(cursor,ptr);
+      var advance=linker.downcallHandle(lib.findOrThrow("advance_range"),FunctionDescriptor.of(range,range));
+      MemorySegment count=arena.allocate(range);
+      count.set(JAVA_INT,0,3);
+      count.set(ADDRESS,8,coords);
+      count.set(ADDRESS,16,coords.asSlice(8));
+      int before=coords.get(JAVA_INT,0);
+      MemorySegment next=(MemorySegment)advance.invokeExact((SegmentAllocator)arena,count);
+      check(next.get(JAVA_INT,0)==2 && count.get(JAVA_INT,0)==3);
+      check(next.get(ptr,8).address()==coords.address()+4 && next.get(ptr,16).address()==coords.address()+8);
+      check(count.get(ptr,8).address()==coords.address() && coords.get(JAVA_INT,0)==before+17);
+      next.get(ptr,8).set(JAVA_INT,0,241);
+      check(coords.get(JAVA_INT,4)==241);
+      var empty=(MemorySegment)advance.invokeExact((SegmentAllocator)arena,arena.allocate(range));
+      check(empty.get(ADDRESS,8).address()==0 && empty.get(ADDRESS,16).address()==0);
+      System.out.println("struct|pointer-fields|interior|alias|null");
     }
     try {
       int n=(int)triple.invokeExact(1);

@@ -57,3 +57,19 @@ struct pair visit_pair(struct pair (*visit)(struct pair,int32_t),struct pair p) 
 struct sample visit_sample(struct sample (*visit)(struct sample),struct sample s) {
   return visit(s);
 }
+
+struct cursor { int32_t left; int32_t *data; };
+struct range { struct cursor position; int32_t *limit; };
+struct range advance_range(struct range r) {
+  if (r.position.data && r.position.left>0) {
+    *r.position.data+=17;
+    r.position.data++;
+    r.position.left--;
+  }
+  return r;
+}
+
+struct cursor unregistered_pointer(void) {
+  static int32_t sentinel;
+  return (struct cursor){1,&sentinel};
+}

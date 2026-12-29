@@ -173,8 +173,12 @@ little-endian Linux. In addition to the scalar letters above it accepts
   the corresponding single-field structure with integer priority.
 * `P` for a null pointer or a live native segment. A returned pointer
   must point into an input segment. Doppio returns an alias of that segment
-  with the target layout's size. Raw numeric addresses, pointers inside
-  aggregates and foreign allocations of unknown size are unsupported.
+  with the target layout's size. Pointer fields of by-value structures, including nested structures,
+  use the same rule. Store the target with a typed address store. Only a
+  private copy for the call carries C addresses. The binding translates
+  all pointer fields on return before updating the destination. Raw
+  numeric addresses, embedded pointers in callback aggregates and
+  foreign allocations of unknown size are unsupported.
 * A colon before the promoted variadic arguments. Each registration fixes
   one signature and one arity, including the variadic part.
 * Parentheses for a callback signature with scalar, pointer or group carriers.

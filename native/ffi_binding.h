@@ -90,7 +90,7 @@ static ffi_type *parse_type(const char **cursor,int depth) {
   if (!kind || depth>16) return NULL;
   (*cursor)++;
   if (strchr("ZBCSIJFD",kind)) return abi(kind);
-  if (kind=='P' && !depth) return &ffi_type_pointer;
+  if (kind=='P') return &ffi_type_pointer;
   if (kind!='{') return NULL;
   ffi_type *record=calloc(1,sizeof *record);
   if (!record) return NULL;
