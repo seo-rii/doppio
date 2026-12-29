@@ -49,9 +49,11 @@ export async function runFileMatrix({prefix,cases,matched,skipped = 0,generator,
         for (const host of ['native','node','chromium']) {
           const options={cwd:out,timeoutMs:90000};
           const result = host==='chromium'
-            ? await browser.execute({classesPath:out,mainClass,timeoutMs:options.timeoutMs})
+            ? await browser.execute({classesPath:out,mainClass,timeoutMs:options.timeoutMs,
+                ...(headless ? {javaRelease:release, unicodeRelease:release} : {})})
             : await runCommand(host==='native'?path.join(home,'bin/java'):process.execPath,[
-              ...(host==='native'?['-XX:-UsePerfData','-Xverify:all',...nativeOptions]:['--no-deprecation',runner]),
+              ...(host==='native'?['-XX:-UsePerfData','-Xverify:all',...nativeOptions]:['--no-deprecation',runner,
+                ...(headless ? ['-Ddoppio.java.release='+release,'-Ddoppio.unicode.release='+release] : [])]),
               ...(headless ? ['-Djava.awt.headless=true'] : []),
               '-Djava.io.tmpdir='+out,'-cp',out,mainClass],options);
           const limited = Object.hasOwn(unsupported,host);

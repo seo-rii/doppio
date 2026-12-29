@@ -25,6 +25,71 @@ public final class DoppioFontManager implements FontManager {
   private final Map<String, File> files = new HashMap<>();
   private final Map<String, Font2D> faces = new HashMap<>();
   private final Map<String, Font2D> registered = new HashMap<>();
+  private final Map<String, Font2D[]> registeredFamilies = new HashMap<>();
+
+  // Search only explicitly configured directories in the guest filesystem.
+  // The first access freezes the path, as with the JDK graphics environment.
+  private final Map<String, Font2D> installed = new HashMap<>();
+  private final Map<String, Font2D[]> installedFamilies = new HashMap<>();
+  private boolean scanned;
+
+  private void scanFonts() {
+    if (scanned) return;
+    scanned = true;
+    String path = System.getProperty("sun.java2d.fontpath");
+    if (path == null) return;
+    if (path.startsWith("append:") || path.startsWith("prepend:")) path = path.substring(path.indexOf(':')+1);
+    for (String entry : path.split(File.pathSeparator)) {
+      if (entry.isEmpty()) continue;
+      File[] sources = new File(entry).listFiles();
+      if (sources == null) continue;
+      Arrays.sort(sources);
+      for (File file : sources) {
+        String name = lower(file.getName());
+        if (!(name.endsWith(".ttf") || name.endsWith(".ttc") || name.endsWith(".otf")) || !file.isFile()) continue;
+        int count = 1;
+        for (int i = 0; i < count; i++) {
+          try {
+            TrueTypeFont face = new TrueTypeFont(file.getPath(), null, i, true);
+            count = face.getFontCount();
+            if (face.getTableSize(0x676c7966) == 0) continue; // Only glyf outlines.
+            String family = lower(face.getFamilyName(Locale.ROOT));
+            String full = lower(face.getFontName(Locale.ROOT));
+            if (reserved(family) || reserved(full) || installed.containsKey(full)) continue;
+            installed.put(full, face);
+            Font2D[] variants = installedFamilies.get(family);
+            if (variants == null) {
+              variants = new Font2D[4];
+              installedFamilies.put(family, variants);
+            }
+            if (variants[face.getStyle()] == null) variants[face.getStyle()] = face;
+          } catch (FontFormatException | SecurityException badFont) {
+            // A corrupt collection must not hide other files in this path.
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  private static boolean reserved(String name) {
+    for (String builtin : LOGICAL) if (lower(builtin).equals(name)) return true;
+    for (String builtin : FAMILIES) if (lower(builtin).equals(name)) return true;
+    return false;
+  }
+
+  private static final int[][] STYLE_ORDER = {
+    {Font.PLAIN, Font.BOLD, Font.ITALIC, Font.BOLD | Font.ITALIC},
+    {Font.BOLD, Font.PLAIN, Font.BOLD | Font.ITALIC, Font.ITALIC},
+    {Font.ITALIC, Font.PLAIN, Font.BOLD | Font.ITALIC, Font.BOLD},
+    {Font.BOLD | Font.ITALIC, Font.BOLD, Font.ITALIC, Font.PLAIN}
+  };
+
+  private static Font2D variant(Font2D[] styles, int style) {
+    for (int candidate : STYLE_ORDER[style & 3])
+      if (styles[candidate] != null) return styles[candidate];
+    return null;
+  }
 
   private DoppioFontManager() {}
 
@@ -139,7 +204,13 @@ public final class DoppioFontManager implements FontManager {
       if (requested.equals(lower(family))) return face(family, style, i, false);
       if (requested.equals(lower(family) + " bold")) return face(family, style | Font.BOLD, i, false);
     }
-    Font2D added = registered.get(requested);
+    scanFonts();
+    Font2D[] variants = installedFamilies.get(requested);
+    Font2D added = variants == null ? installed.get(requested) : variant(variants, style);
+    if (added == null) {
+      variants = registeredFamilies.get(requested);
+      added = variants == null ? registered.get(requested) : variant(variants, style);
+    }
     if (added != null) return added;
     if (fallback == NO_FALLBACK) return null;
     if (fallback == PHYSICAL_FALLBACK) return face(FAMILIES[0], style, 0, false);
@@ -158,21 +229,39 @@ public final class DoppioFontManager implements FontManager {
     if (!access.isCreatedFont(font)) return false;
     Font2D face = access.getFont2D(font);
     String family = lower(face.getFamilyName(Locale.ROOT)), name = lower(face.getFontName(Locale.ROOT));
-    for (String builtin : LOGICAL) if (lower(builtin).equals(family)) return false;
-    for (String builtin : FAMILIES) if (lower(builtin).equals(family)) return false;
-    registered.put(family, face);
+    scanFonts();
+    if (reserved(family) || reserved(name) || installed.containsKey(name) || installedFamilies.containsKey(family))
+      return false;
+    Font2D[] styles = registeredFamilies.get(family);
+    if (styles == null) {
+      styles = new Font2D[4];
+      registeredFamilies.put(family, styles);
+    }
+    styles[face.getStyle()] = face;
     registered.put(name, face);
     return true;
   }
 
   public synchronized void deRegisterBadFont(Font2D font) {
+    installed.values().removeIf(value -> value == font);
+    removeVariant(installedFamilies, font);
+    removeVariant(registeredFamilies, font);
     registered.values().removeIf(value -> value == font);
     faces.values().removeIf(value -> value == font);
+  }
+
+  private static void removeVariant(Map<String, Font2D[]> families, Font2D font) {
+    for (Font2D[] variants : families.values()) {
+      for (int i = 0; i < variants.length; i++) if (variants[i] == font) variants[i] = null;
+    }
+    families.values().removeIf(value -> variant(value, Font.PLAIN) == null);
   }
 
   public synchronized String[] families(Locale locale) {
     if (locale == null) throw new NullPointerException("locale");
     TreeSet<String> names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+    scanFonts();
+    for (Font2D face : installed.values()) names.add(face.getFamilyName(locale));
     names.addAll(Arrays.asList(LOGICAL));
     names.addAll(Arrays.asList(FAMILIES));
     for (Font2D face : registered.values()) names.add(face.getFamilyName(locale));
@@ -186,6 +275,8 @@ public final class DoppioFontManager implements FontManager {
       names.add(family);
       names.add(family + " Bold");
     }
+    scanFonts();
+    for (Font2D face : installed.values()) names.add(face.getFontName(Locale.ROOT));
     for (Font2D face : registered.values()) names.add(face.getFontName(Locale.ROOT));
     ArrayList<Font> result = new ArrayList<>();
     for (String name : names) result.add(new Font(name, Font.PLAIN, 1));
