@@ -1,7 +1,8 @@
-# TCP channels on IPv4 loopback
+# TCP channels on IPv4 and IPv6 loopback
 
 The default selector provider supports `SocketChannel` and
-`ServerSocketChannel`. Use `open()` or `open(StandardProtocolFamily.INET)`.
+`ServerSocketChannel`. Use `open()` or pass `StandardProtocolFamily.INET`
+or `StandardProtocolFamily.INET6` to select a family.
 Channels and their `socket()` views share the SDK socket, its grant and its
 close state. This feature does not add a host permission. By default,
 channel connections and listener binds are denied.
@@ -20,6 +21,12 @@ channel connections and listener binds are denied.
   isolated transport for the whole VM. It uses a fixed positive port.
   A guest cannot contact the host or another VM through this mode.
   Chromium has no raw host TCP access.
+
+To use IPv6, replace `127.0.0.1` with `[::1]` in each grant. For example,
+`-Ddoppio.tcp.loopback=[::1]:8080` accepts only the IPv6 loopback literal
+on that port. Bind or connect to `InetAddress.getByName("::1")` in Java.
+The host never substitutes an address from another family. The listener
+is IPv6-only when bound to `::1`.
 
 The host reads grants from startup configuration. Calling
 `System.setProperty` in the guest cannot enable a transport. Channel
@@ -46,13 +53,14 @@ interrupted or closed from a different thread.
 The Linux host exposes `TCP_NODELAY` and `SO_KEEPALIVE` on connected and
 accepted socket channels, including values requested before connection.
 The isolated transport and listener channels expose no typed socket
-options. Explicit client-side bind, wildcard listeners, IPv6 and
+options. Explicit client-side bind, wildcard listeners and
 Unix-domain endpoints remain unsupported.
 
 ## Verification
 
 With the release CLI and browser images, Chromium and pinned toolchains
-prepared, run `node ci/tcp_channels.mjs`. The
+prepared, run `node ci/tcp_channels.mjs` and
+`node ci/tcp_channels.mjs --ipv6`. The
 [probe](../ci/library_probes/TcpChannelProbe.java) runs the same compiled
 class tree for each release on the native JDK, Linux Node and isolated
 Node and Chromium. It checks selector readiness, cancellation, byte-buffer

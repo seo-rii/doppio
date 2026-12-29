@@ -209,7 +209,7 @@ function channelApi(p: Overlay): void {
         const result = 'Ljava/nio/channels/' + kind + ';';
         for (const parameter of ['', family]) {
           const descriptor = '(' + parameter + ')' + result;
-          const protocol = parameter ? pack(0x2b) : p.op(0xb2, 'java/net/StandardProtocolFamily', 'INET',
+          const protocol = parameter ? pack(0x2b) : p.op(0xb2, 'java/net/StandardProtocolFamily', 'INET6',
             'Ljava/net/StandardProtocolFamily;');
           const code = pack(0xbb, word(p.cls(implementation)), 0x59, 0x2a, protocol,
             p.op(0xb7, implementation, '<init>', '(L' + provider + ';' + family + ')V'), 0xb0);

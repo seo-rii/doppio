@@ -1,4 +1,4 @@
-// Run real IPv4 loopback listeners on the native JDKs and the Linux release VM.
+// Run real IPv4 or IPv6 loopback listeners on the native JDKs and the Linux release VM.
 // The browser is denied raw TCP. Both guest-only runs must succeed while
 // the same host port is occupied and records zero network contacts.
 import assert from 'node:assert/strict';
@@ -13,6 +13,9 @@ import {treeDigest} from './prepare_java_compatibility_toolchains.mjs';
 import {runCommand,runtimeSnapshot,validateToolchains} from './run_java_compatibility.mjs';
 
 assert.equal(process.platform,'linux');
+const ipv6 = process.argv.includes('--ipv6');
+const literal = ipv6 ? '::1' : '127.0.0.1';
+const address = ipv6 ? '[::1]:' : '127.0.0.1:';
 const root = process.cwd(), runner = path.resolve('build/release-cli/console/runner.js');
 const mainClass = 'classes.modern_test.TcpChannelProbe';
 const source = path.resolve('ci/library_probes/TcpChannelProbe.java');
@@ -21,7 +24,7 @@ const marker = JSON.parse(fs.readFileSync('build/java-compatibility-toolchains/t
 const lock = fs.readFileSync('ci/java_compatibility_toolchains.lock.json');
 validateToolchains(marker,JSON.parse(lock),hash(lock),[21,25]);
 const revision = () => execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
-const folder = fs.mkdtempSync(path.resolve('build/tcp-channels-'));
+const folder = fs.mkdtempSync(path.resolve(ipv6 ? 'build/tcp-ipv6-' : 'build/tcp-channels-'));
 const ledger = {commit:revision(),runtime:runtimeSnapshot(root,runner),source:hash(fs.readFileSync(source)),rows:[]};
 const save = () => fs.writeFileSync(path.join(folder,'results.json'),JSON.stringify(ledger,null,2)+'\n');
 console.log(folder);
@@ -38,7 +41,7 @@ const expected = [
 
 async function reserve(port = 0) {
   const listener = net.createServer(socket=>socket.destroy());
-  listener.listen({host:'127.0.0.1',port,exclusive:true});
+  listener.listen({host:literal,ipv6Only:ipv6,port,exclusive:true});
   await once(listener,'listening');
   const assigned = listener.address().port;
   await new Promise(resolve=>listener.close(resolve));
@@ -62,30 +65,31 @@ try {
       let contacts = 0;
       if (guest || mode === 'denied') {
         guard = net.createServer(socket=>{contacts++;socket.destroy();});
-        guard.listen(0,'127.0.0.1');
+        guard.listen({host:literal,ipv6Only:ipv6,port:0});
         await once(guard,'listening');
       }
       const port = String(guard ? guard.address().port : await reserve());
-      const grants = guest ? ['-Ddoppio.tcp.guest=127.0.0.1:'+port] : [];
+      const grants = guest ? ['-Ddoppio.tcp.guest='+address+port] : [];
       if (host === 'node' && (mode === 'listen-only' || mode === 'serve')) {
-        grants.push('-Ddoppio.tcp.listen=127.0.0.1:'+port);
+        grants.push('-Ddoppio.tcp.listen='+address+port);
       }
       if (host === 'node' && (mode === 'client-only' || mode === 'serve')) {
-        grants.push('-Ddoppio.tcp.loopback=127.0.0.1:'+port);
+        grants.push('-Ddoppio.tcp.loopback='+address+port);
       }
       if (web && !browser) browser = await createBrowserSession({repoRoot:root});
+      const args = [port,mode,literal];
       const result = web
-        ? await browser.execute({classesPath,mainClass,arguments:[port,mode],javaRelease:release,
-          guestTcpPort:guest ? Number(port) : undefined,timeoutMs:120000})
+        ? await browser.execute({classesPath,mainClass,arguments:args,javaRelease:release,
+          guestTcpPort:guest ? Number(port) : undefined,guestTcpIPv6:ipv6,timeoutMs:120000})
         : await runCommand(host === 'native' ? path.join(home,'bin/java') : process.execPath,[
           ...(host === 'native' ? ['-Xverify:all','-XX:-UsePerfData'] :
             ['--no-deprecation',runner,'-Ddoppio.java.release='+release,...grants]),
-          '-cp',classesPath,mainClass,port,mode],{cwd:folder,timeoutMs:120000});
+          '-cp',classesPath,mainClass,...args],{cwd:folder,timeoutMs:120000});
       if (guard) {
         await new Promise(resolve=>guard.close(resolve));
         guard = null;
       }
-      ledger.rows.push({release,host,mode,tree,port,contacts,result});
+      ledger.rows.push({release,host,mode,tree,literal,port,contacts,result});
       save();
       console.log(release,host,mode,result.status,result.stdout.trim(),result.stderr.slice(0,350));
       assert.equal(result.status,'passed');

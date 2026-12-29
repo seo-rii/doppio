@@ -5,6 +5,7 @@ import {SocketPending as Pending} from './SocketPending';
 import {ServerSocketHost} from './ServerSocketHost';
 import {GuestSocketStream} from './GuestSocketStream';
 import {signalSelector} from './DatagramHost';
+import {LoopbackGrant, loopbackHost, parseLoopbackGrant} from './LoopbackAddress';
 import {stopWebSockets} from './WebSocketHost';
 
 type AddressContainer = {'java/net/InetAddressContainer/addr': JVMTypes.java_net_InetAddress};
@@ -12,7 +13,6 @@ type Owner = JVMTypes.java_net_PlainSocketImpl;
 type Bytes = JVMTypes.JVMArray<number>;
 type SocketStream = Socket & {readableLength: number};
 type Transfer = {wait: Pending; bytes: Bytes; offset: number; length: number};
-const LOOPBACK = '127.0.0.1';
 const CLOSED = 'Ljava/net/SocketException;';
 const TIMEOUT = 'Ljava/net/SocketTimeoutException;';
 const CONNECT = 'Ljava/net/ConnectException;';
@@ -26,7 +26,7 @@ export function stopLoopbackSockets(vm: object): void {
   });
 }
 
-/** Linux Node IPv4 loopback with separate client and listener grants, or
+/** Linux Node IPv4 or IPv6 loopback with separate client and listener grants, or
  * an explicitly isolated VM-local transport without host network access.
  * VM ownership survives the creating thread and ends at socket close or halt. */
 export class LoopbackSocket {
@@ -39,27 +39,24 @@ export class LoopbackSocket {
   private eof = false;
   private outputClosed = false;
 
-  private constructor(public vm: object, private owner: Owner, private port: number, private guest = false) {}
+  private constructor(public vm: object, private owner: Owner, private grant: LoopbackGrant, private guest: boolean) {}
 
   public static isolated(thread: JVMThread): boolean {
     return thread.getJVM().getSystemProperty('doppio.tcp.guest') !== undefined;
   }
 
-  private static grant(thread: JVMThread, server: boolean): number {
+  private static grant(thread: JVMThread, server: boolean): LoopbackGrant {
     const host = typeof process !== 'undefined' && <any>process;
     const guest = LoopbackSocket.isolated(thread);
     const grant = thread.getJVM().getSystemProperty(guest ? 'doppio.tcp.guest' : server ? 'doppio.tcp.listen' : 'doppio.tcp.loopback');
-    const match = /^127\.0\.0\.1:(0|[1-9][0-9]{0,4})$/.exec(grant);
     const localNode = typeof window === 'undefined' && typeof self === 'undefined' && host &&
         host.platform === 'linux' && host.versions && host.versions.node && typeof host.getBuiltinModule === 'function';
-    if ((!guest && !localNode) || !match || ((!server || guest) && +match[1] === 0) ||
-        +match[1] > 65535) return -1;
-    return +match[1];
+    return guest || localNode ? parseLoopbackGrant(grant,server && !guest) : null;
   }
 
   public static supportsOptions(thread: JVMThread): boolean {
     return !LoopbackSocket.isolated(thread) &&
-      (LoopbackSocket.grant(thread,false) > 0 || LoopbackSocket.grant(thread,true) >= 0);
+      !!(LoopbackSocket.grant(thread,false) || LoopbackSocket.grant(thread,true));
   }
 
   public setOptions(thread: JVMThread, noDelay: boolean, keepAlive: boolean): void {
@@ -76,7 +73,7 @@ export class LoopbackSocket {
   }
 
   public static checkClient(thread: JVMThread, port: number): void {
-    if (port <= 0 || LoopbackSocket.grant(thread,false) !== port) {
+    if (port <= 0 || LoopbackSocket.grant(thread,false)?.port !== port) {
       thread.throwNewException(CLOSED, 'TCP client denied by host');
     }
   }
@@ -84,15 +81,15 @@ export class LoopbackSocket {
   public static create(thread: JVMThread, owner: Owner, stream: number): void {
     const server = !!owner['java/net/SocketImpl/serverSocket'];
     const guest = LoopbackSocket.isolated(thread);
-    const port = LoopbackSocket.grant(thread,server);
-    if (!stream || port < 0 || owners.has(owner)) {
+    const grant = LoopbackSocket.grant(thread,server);
+    if (!stream || !grant || owners.has(owner)) {
       return thread.throwNewException(CLOSED, 'Loopback TCP unavailable or denied by host');
     }
     // FileDescriptor.valid() uses -1 as its sentinel. Never give guest file
     // operations a real (or potentially reusable) Node file descriptor.
     owner['java/net/SocketImpl/fd']['java/io/FileDescriptor/fd'] = -2;
-    const endpoint = new LoopbackSocket(thread.getJVM(), owner, port, guest);
-    if (server) endpoint.listener = new ServerSocketHost(endpoint, owner, port, guest);
+    const endpoint = new LoopbackSocket(thread.getJVM(), owner, grant, guest);
+    if (server) endpoint.listener = new ServerSocketHost(endpoint, owner, grant, guest);
     owners.set(owner, endpoint);
   }
 
@@ -149,7 +146,7 @@ export class LoopbackSocket {
     if (!this.listener || this.closed || !impl || !impl['java/net/SocketImpl/fd']) return false;
     const previous = owners.get(impl);
     if (previous && (previous.vm !== this.vm || !previous.closed || previous.listener)) return false;
-    const endpoint = new LoopbackSocket(this.vm, impl, peer.remotePort, this.guest);
+    const endpoint = new LoopbackSocket(this.vm, impl, {host:this.grant.host, port:peer.remotePort}, this.guest);
     impl['java/net/SocketImpl/fd']['java/io/FileDescriptor/fd'] = -2;
     impl['java/net/SocketImpl/address'] = address;
     impl['java/net/SocketImpl/port'] = peer.remotePort;
@@ -167,17 +164,14 @@ export class LoopbackSocket {
       thread.throwNewException(CLOSED, 'No local address');
       return;
     }
-    // Both transport endpoints are required to be exactly 127.0.0.1.
+    // Both endpoints must use the same exact loopback literal.
     (container as JVMTypes.java_lang_Object & AddressContainer)['java/net/InetAddressContainer/addr'] =
       this.owner['java/net/SocketImpl/address'];
     return 0;
   }
 
   public connect(thread: JVMThread, address: JVMTypes.java_net_InetAddress, port: number, timeout: number): void {
-    const holder = address['java/net/InetAddress/holder'];
-    if (this.closed || this.listener || this.socket || port !== this.port || !holder ||
-        holder['java/net/InetAddress$InetAddressHolder/address'] !== 0x7f000001 ||
-        holder['java/net/InetAddress$InetAddressHolder/family'] !== 1) {
+    if (this.closed || this.listener || this.socket || port !== this.grant.port || loopbackHost(address) !== this.grant.host) {
       return thread.throwNewException(CLOSED, 'TCP endpoint outside this VM grant');
     }
     if (this.guest) {
@@ -200,7 +194,7 @@ export class LoopbackSocket {
     socket.once('connect', () => {
       if (this.closed) return;
       this.owner['java/net/SocketImpl/address'] = address;
-      this.owner['java/net/SocketImpl/port'] = this.port;
+      this.owner['java/net/SocketImpl/port'] = this.grant.port;
       this.owner['java/net/SocketImpl/localport'] = socket.localPort;
       const pending = this.connecting;
       this.connecting = null;
@@ -209,7 +203,7 @@ export class LoopbackSocket {
     this.watch(socket);
     try {
       // Pass constants plus the immutable startup port, never a guest name.
-      socket.connect(this.port, LOOPBACK);
+      socket.connect(this.grant.port, this.grant.host);
     } catch (error) {
       this.close(false, CONNECT, 'Cannot connect loopback socket');
     }

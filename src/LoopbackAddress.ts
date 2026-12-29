@@ -17,3 +17,13 @@ export function loopbackHost(address: JVMTypes.java_net_InetAddress): string {
   for (let i = 0; i < 15; i++) if (ip.array[i] !== 0) return null;
   return '::1';
 }
+
+export type LoopbackGrant = {host: '127.0.0.1' | '::1'; port: number};
+
+/** Parse startup configuration without DNS, wildcard hosts or implicit
+ * defaults. An OS-assigned port is available only to listener grants. */
+export function parseLoopbackGrant(value: string, ephemeral = false): LoopbackGrant {
+  const match = /^(127\.0\.0\.1|\[::1\]):(0|[1-9][0-9]{0,4})$/.exec(value);
+  if (!match || +match[2] > 65535 || (!ephemeral && !+match[2])) return null;
+  return {host: match[1] === '[::1]' ? '::1' : '127.0.0.1', port:+match[2]};
+}

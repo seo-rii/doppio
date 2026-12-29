@@ -11,11 +11,13 @@ import java.util.Set;
 /** TCP listener using the same grant, backlog and transport as ServerSocket. */
 public final class DoppioServerSocketChannel extends ServerSocketChannel implements DoppioReady {
   private final View view;
+  private final ProtocolFamily family;
   private final Object accepts = new Object();
 
   public DoppioServerSocketChannel(SelectorProvider provider, ProtocolFamily family) throws IOException {
     super(provider);
     DoppioSocketChannel.family(family);
+    this.family = family;
     view = new View();
   }
 
@@ -50,7 +52,7 @@ public final class DoppioServerSocketChannel extends ServerSocketChannel impleme
     synchronized (accepts) {
       ensureOpen();
       if (view.isBound()) throw new AlreadyBoundException();
-      if (local != null) DoppioSocketChannel.address(local);
+      if (local != null) DoppioSocketChannel.address(local,family);
       view.bindTransport(local,backlog);
       return this;
     }
@@ -69,7 +71,7 @@ public final class DoppioServerSocketChannel extends ServerSocketChannel impleme
       if (!view.isBound()) throw new NotYetBoundException();
       boolean block = isBlocking();
       if (!block && !DoppioSocketChannel.canAccept0(view)) return null;
-      DoppioSocketChannel peer = new DoppioSocketChannel(provider(),StandardProtocolFamily.INET);
+      DoppioSocketChannel peer = new DoppioSocketChannel(provider(),family);
       boolean accepted = false;
       if (block) begin();
       try {

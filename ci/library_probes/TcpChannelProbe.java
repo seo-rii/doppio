@@ -11,7 +11,7 @@ import java.util.concurrent.*;
 public final class TcpChannelProbe {
   private static InetSocketAddress endpoint;
   private static boolean guest;
-  private static final StandardProtocolFamily IPV4 = StandardProtocolFamily.INET;
+  private static StandardProtocolFamily family;
 
   private static void check(boolean condition, String why) {
     if (!condition) throw new AssertionError(why);
@@ -28,7 +28,7 @@ public final class TcpChannelProbe {
   }
 
   private static void nonblocking(ServerSocketChannel server) throws Exception {
-    try (Selector selector = Selector.open(); SocketChannel client = SocketChannel.open(IPV4)) {
+    try (Selector selector = Selector.open(); SocketChannel client = SocketChannel.open(family)) {
       server.configureBlocking(false);
       SelectionKey listener = server.register(selector,SelectionKey.OP_ACCEPT,"listener");
       check(server.accept() == null && selector.selectNow() == 0,"accept before connection");
@@ -249,7 +249,10 @@ public final class TcpChannelProbe {
   }
 
   public static void main(String[] args) throws Exception {
-    endpoint = new InetSocketAddress(InetAddress.getByAddress(new byte[]{127,0,0,1}),Integer.parseInt(args[0]));
+    boolean ipv6 = args[2].equals("::1");
+    endpoint = new InetSocketAddress(InetAddress.getByName(args[2]),Integer.parseInt(args[0]));
+    family = ipv6 ? StandardProtocolFamily.INET6 : StandardProtocolFamily.INET;
+    String grant = (ipv6 ? "[::1]:" : "127.0.0.1:") + args[0];
     guest = args[1].equals("guest");
     if (args[1].equals("client-only")) {
       try (ServerSocketChannel server = ServerSocketChannel.open()) {
@@ -259,6 +262,10 @@ public final class TcpChannelProbe {
       return;
     }
     if (args[1].equals("listen-only")) {
+      InetSocketAddress other = new InetSocketAddress(InetAddress.getByName(ipv6 ? "127.0.0.1" : "::1"), endpoint.getPort());
+      try (ServerSocketChannel mismatched = ServerSocketChannel.open()) {
+        expect(IOException.class,() -> mismatched.bind(other));
+      }
       try (ServerSocketChannel server = ServerSocketChannel.open();
            SocketChannel client = SocketChannel.open(); Selector selector = Selector.open()) {
         server.socket().bind(endpoint);
@@ -275,9 +282,9 @@ public final class TcpChannelProbe {
       return;
     }
     if (args[1].equals("denied")) {
-      System.setProperty("doppio.tcp.listen","127.0.0.1:"+args[0]);
-      System.setProperty("doppio.tcp.loopback","127.0.0.1:"+args[0]);
-      System.setProperty("doppio.tcp.guest","127.0.0.1:"+args[0]);
+      System.setProperty("doppio.tcp.listen",grant);
+      System.setProperty("doppio.tcp.loopback",grant);
+      System.setProperty("doppio.tcp.guest",grant);
       try (ServerSocketChannel server = ServerSocketChannel.open(); SocketChannel client = SocketChannel.open()) {
         expect(IOException.class,() -> server.bind(endpoint));
         expect(IOException.class,() -> client.connect(endpoint));
@@ -286,7 +293,7 @@ public final class TcpChannelProbe {
       System.out.println("channels=denied");
       return;
     }
-    try (ServerSocketChannel server = ServerSocketChannel.open(IPV4)) {
+    try (ServerSocketChannel server = ServerSocketChannel.open(family)) {
       check(server.provider() == SelectorProvider.provider() && server.socket().getChannel() == server,"server view");
       expect(NotYetBoundException.class,server::accept);
       check(server.bind(endpoint,5) == server && server.getLocalAddress().equals(endpoint),"channel bind");

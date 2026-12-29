@@ -88,6 +88,8 @@ async function connect(t, listener) {
 
 test('client grants, malformed grants, address families and requested ports cannot widen a listener', t=>{
   for (const props of [{},{[client]:local+':12345'},{[listen]:'localhost:0'},{[listen]:'0.0.0.0:0'},
+    {[listen]:'[::]:0'},{[listen]:'[::ffff:127.0.0.1]:0'},{[listen]:'[::2]:0'},{[listen]:'::1:0'},
+    {[listen]:'[::1%lo]:0'},{[listen]:'[::1]:65536'},{[listen]:'[::1]:01'},
     {[listen]:local+':65536'},{[listen]:local+':01'},{[listen]:local+':-1'},{[listen]:'127.0.0.2:0'}]) {
     assert.equal(provision(machine(t,props)),closed);
   }

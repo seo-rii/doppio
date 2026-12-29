@@ -2265,7 +2265,7 @@ charset, selector, mapped-segment and HTTP comparisons on Java 21 and 25.
   automatically replayed. HTTP/2 upload streaming was tested on Chromium.
   The Java response still reports HTTP/1.1 and exposes no SSL session.
 - Separate Linux Node [TCP grants](https://github.com/seo-rii/doppio/blob/modern/docs/host-feasibility.md#implemented-host-profiles)
-  support `java.net.Socket` and `java.net.ServerSocket` I/O on IPv4
+  support `java.net.Socket` and `java.net.ServerSocket` I/O on IPv4 and IPv6
   loopback. The probes cover bind, accept, `SO_TIMEOUT`, EOF, half-close,
   listener closure during accept and VM termination. Chromium cannot
   access raw TCP sockets. Both hosts support the separate

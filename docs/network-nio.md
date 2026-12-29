@@ -40,7 +40,10 @@ produce no output on success. The broader transport and memory checks run with
 
 * [TCP channels](tcp-channels.md) reuse the existing TCP grants for both
   blocking operations and nonblocking selection. Run
-  `node ci/tcp_channels.mjs` for JDK 21 and 25 comparisons.
+  `node ci/tcp_channels.mjs` and `node ci/tcp_channels.mjs --ipv6` for JDK
+  21 and 25 comparisons. The guest loopback interface is `lo` with index 1.
+  `node ci/java_loopback_interfaces_test.mjs` checks address lookups,
+  interface flags and prefix lengths.
 
 * A client tracks accepted exchanges through completion. Graceful shutdown
   refuses new sends, and immediate shutdown cancels remaining futures. The
@@ -65,7 +68,7 @@ produce no output on success. The broader transport and memory checks run with
   install providers through the protected constructors, including a datagram
   provider that records group membership calls. The
   [Linux TCP host](host-feasibility.md#implemented-host-profiles) supports
-  client and server sockets on IPv4 loopback with independent startup
+  client and server sockets on IPv4 and IPv6 loopback with independent startup
   grants. `-Ddoppio.tcp.guest=127.0.0.1:8080` selects a VM-local transport
   on Node or Chromium. Run `node ci/tcp_server.mjs` for both comparisons.
   The UNIX protocol-family constant does not enable Unix-domain endpoints.

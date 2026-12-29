@@ -17,6 +17,7 @@ public final class DoppioSocketChannel extends SocketChannel implements DoppioRe
       new java.util.HashSet<SocketOption<?>>(java.util.Arrays.asList(
           StandardSocketOptions.TCP_NODELAY,StandardSocketOptions.SO_KEEPALIVE)));
   private final View view;
+  private final ProtocolFamily family;
   private volatile boolean noDelay, keepAlive;
   private final boolean options = supportsOptions0();
   private final Object reads = new Object();
@@ -35,21 +36,22 @@ public final class DoppioSocketChannel extends SocketChannel implements DoppioRe
   static native void configureAccept0(ServerSocket server, boolean channel, boolean now) throws IOException;
 
   static void family(ProtocolFamily protocol) {
-    if (Objects.requireNonNull(protocol) != StandardProtocolFamily.INET)
-      throw new UnsupportedOperationException("Only IPv4 loopback is available");
+    if (Objects.requireNonNull(protocol) != StandardProtocolFamily.INET && protocol != StandardProtocolFamily.INET6)
+      throw new UnsupportedOperationException("Only IPv4 and IPv6 loopback are available");
   }
 
-  static InetSocketAddress address(SocketAddress value) {
+  static InetSocketAddress address(SocketAddress value, ProtocolFamily family) {
     if (!(Objects.requireNonNull(value) instanceof InetSocketAddress)) throw new UnsupportedAddressTypeException();
     InetSocketAddress inet = (InetSocketAddress) value;
     if (inet.isUnresolved()) throw new UnresolvedAddressException();
-    if (!(inet.getAddress() instanceof Inet4Address)) throw new UnsupportedAddressTypeException();
+    if (family == StandardProtocolFamily.INET && !(inet.getAddress() instanceof Inet4Address)) throw new UnsupportedAddressTypeException();
     return inet;
   }
 
   public DoppioSocketChannel(SelectorProvider provider, ProtocolFamily protocol) {
     super(provider);
     family(protocol);
+    this.family = protocol;
     view = new View();
   }
 
@@ -175,7 +177,7 @@ public final class DoppioSocketChannel extends SocketChannel implements DoppioRe
         ensureOpen();
         if (connected) throw new AlreadyConnectedException();
         if (pending) throw new ConnectionPendingException();
-        InetSocketAddress target = address(remote);
+        InetSocketAddress target = address(remote,family);
         if (!isBlocking()) {
           pending = true;
           Thread worker = new Thread(() -> completeConnect(target), "Doppio TCP connect");

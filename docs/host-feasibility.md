@@ -36,9 +36,9 @@ failures. To repeat the diagnostic run `node ci/library_probes.mjs F1`.
 
 [HttpClient](../classes/modern_classlib/java/net/http/HttpClient.java)
 uses Fetch on Node and Chromium. Linux Node can also open an outbound
-[Socket](../src/SocketHost.ts) to one explicitly granted IPv4 loopback port.
+[Socket](../src/SocketHost.ts) to one explicitly granted IPv4 or IPv6 loopback port.
 HTTP, TCP clients, TCP listeners and UDP use independent startup grants.
-All default to disabled. Linux Node supports IPv4 loopback bind, listen
+All default to disabled. Linux Node supports IPv4 and IPv6 loopback bind, listen
 and accept, and [UDP loopback](udp-loopback.md) with one approved peer.
 Both hosts also provide isolated TCP streams and datagrams inside one
 guest VM. [TCP channels](tcp-channels.md), [UDP channels](udp-loopback.md)
@@ -204,7 +204,7 @@ cancellation, queue bounds, shutdown, redirect and opening timeout checks.
 **Linux TCP.** A grant such as `-Ddoppio.tcp.loopback=127.0.0.1:8080`
 allows a client to exchange arbitrary bytes with that single local service.
 Grant it only when the guest can be trusted with the service's full protocol.
-The host checks the IPv4 address and port, then connects using the fixed
+The host checks the numeric address and port, then connects using the fixed
 loopback address and startup port. Changing a Java property cannot grant
 access to a different port. No host file descriptor is passed to the guest.
 The [TCP probe](../ci/library_probes/TcpLoopbackProbe.java) checks a read
@@ -218,14 +218,16 @@ separate VM can still receive data. It also halts a reader directly.
 `-Ddoppio.tcp.listen=127.0.0.1:8080`. Bind explicitly to
 `new InetSocketAddress(InetAddress.getLoopbackAddress(), 8080)` in Java.
 A port of `0` in both places requests an OS-assigned loopback port.
-The VM rejects a wildcard address, another IPv4 address, IPv6 and a
-different requested port. A client grant alone cannot open a listener.
+For IPv6 use `-Ddoppio.tcp.listen=[::1]:8080` and bind to
+`new InetSocketAddress(InetAddress.getByName("::1"), 8080)`.
+The VM rejects wildcard addresses, address-family mismatches and requests
+for other ports. A client grant alone cannot open a listener.
 Using both host TCP directions in one VM requires both grants.
 
 Any local process with access to the same loopback interface may connect.
 Grant a port only to a guest trusted to handle local connections there.
-The Node host uses an exclusive IPv4 listener and admits peers from
-`127.0.0.1` only. Its queue holds up to the requested backlog, capped at
+The Node host uses an exclusive listener and admits peers only from the
+granted literal, `127.0.0.1` or `::1`. Its queue holds up to the requested backlog, capped at
 128 paused connections. `ServerSocket.close()` releases the port, queued
 connections and pending accepts. Already accepted streams belong to their
 own sockets. VM halt releases streams and listeners, including operations

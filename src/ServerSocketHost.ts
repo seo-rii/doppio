@@ -3,6 +3,7 @@ import type * as JVMTypes from '../includes/JVMTypes';
 import type {JVMThread} from './threading';
 import type {LoopbackSocket} from './SocketHost';
 import {signalSelector} from './DatagramHost';
+import {LoopbackGrant, loopbackHost} from './LoopbackAddress';
 import {SocketPending} from './SocketPending';
 import {GuestSocketStream} from './GuestSocketStream';
 
@@ -13,7 +14,6 @@ type Address = JVMTypes.java_net_InetAddress;
 type Request = {wait: SocketPending; target: Impl};
 const CLOSED = 'Ljava/net/SocketException;';
 const BIND = 'Ljava/net/BindException;';
-const LOOPBACK = '127.0.0.1';
 const MAX_BACKLOG = 128;
 const isolated = new WeakMap<object,ServerSocketHost>();
 
@@ -30,12 +30,12 @@ export class ServerSocketHost {
   private nonBlocking = false;
   private queued: (Peer | GuestSocketStream)[] = [];
 
-  constructor(private endpoint: LoopbackSocket, private owner: JVMTypes.java_net_PlainSocketImpl, private grant: number,
+  constructor(private endpoint: LoopbackSocket, private owner: JVMTypes.java_net_PlainSocketImpl, private grant: LoopbackGrant,
               private guest: boolean) {}
 
   public static connectGuest(vm: object, port: number): GuestSocketStream {
     const listener = isolated.get(vm);
-    if (!listener || port !== listener.grant || listener.queued.length >= listener.backlog) return null;
+    if (!listener || port !== listener.grant.port || listener.queued.length >= listener.backlog) return null;
     const pair = GuestSocketStream.pair(vm,port);
     if (!pair) return null;
     listener.queued.push(pair[1]);
@@ -45,10 +45,7 @@ export class ServerSocketHost {
   }
 
   public bind(thread: JVMThread, address: Address, port: number): void {
-    const holder = address && address['java/net/InetAddress/holder'];
-    if (this.address || this.server || port !== this.grant || !holder ||
-        holder['java/net/InetAddress$InetAddressHolder/address'] !== 0x7f000001 ||
-        holder['java/net/InetAddress$InetAddressHolder/family'] !== 1) {
+    if (this.address || this.server || port !== this.grant.port || loopbackHost(address) !== this.grant.host) {
       return thread.throwNewException(BIND, 'TCP listen address outside this VM grant');
     }
     this.address = address;
@@ -65,7 +62,7 @@ export class ServerSocketHost {
       }
       isolated.set(this.endpoint.vm, this);
       this.owner['java/net/SocketImpl/address'] = this.address;
-      this.owner['java/net/SocketImpl/localport'] = this.grant;
+      this.owner['java/net/SocketImpl/localport'] = this.grant.port;
       return;
     }
     const net = (<any>process).getBuiltinModule('node:net');
@@ -81,11 +78,11 @@ export class ServerSocketHost {
       this.address = null;
       if (server.listening) server.close();
       this.endpoint.listenFailed();
-      wait.finish(undefined, BIND, 'Cannot bind IPv4 loopback socket');
+      wait.finish(undefined, BIND, 'Cannot bind loopback socket');
     };
     server.on('error', failure);
     server.on('connection', (peer: Peer) => {
-      if (this.server !== server || peer.remoteAddress !== LOOPBACK || peer.localAddress !== LOOPBACK ||
+      if (this.server !== server || peer.remoteAddress !== this.grant.host || peer.localAddress !== this.grant.host ||
           !peer.remotePort || this.queued.length >= this.backlog) {
         peer.destroy();
         return;
@@ -103,8 +100,8 @@ export class ServerSocketHost {
         return;
       }
       const actual = server.address();
-      if (!actual || typeof actual === 'string' || actual.address !== LOOPBACK ||
-          !actual.port || (this.grant !== 0 && actual.port !== this.grant)) return failure();
+      if (!actual || typeof actual === 'string' || actual.address !== this.grant.host ||
+          !actual.port || (this.grant.port !== 0 && actual.port !== this.grant.port)) return failure();
       this.owner['java/net/SocketImpl/address'] = this.address;
       this.owner['java/net/SocketImpl/localport'] = actual.port;
       const wait = this.opening;
@@ -113,7 +110,8 @@ export class ServerSocketHost {
     });
     try {
       // Never pass a guest-supplied hostname, wildcard, pipe or host descriptor.
-      server.listen({host:LOOPBACK, port:this.grant, backlog:this.backlog, exclusive:true});
+      server.listen({host:this.grant.host, port:this.grant.port, backlog:this.backlog, exclusive:true,
+        ipv6Only:this.grant.host === '::1'});
     } catch (error) {
       failure();
     }
