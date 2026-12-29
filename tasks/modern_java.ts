@@ -5379,6 +5379,8 @@ function modernJava(grunt: IGrunt) {
       'javax/swing/plaf/LayerUI.class',
       'javax/swing/plaf/TextUI.class',
       'javax/swing/plaf/basic/BasicGraphicsUtils.class',
+      'javax/swing/plaf/basic/BasicSpinnerUI$Handler.class',
+      'javax/swing/plaf/basic/BasicSpinnerUI.class',
       'javax/swing/plaf/basic/BasicTextUI.class',
       'javax/swing/plaf/multi/MultiTextUI.class',
       'javax/swing/plaf/synth/SynthGraphicsUtils.class',

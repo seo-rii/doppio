@@ -44,6 +44,7 @@ await runFileMatrix({
         'peers|robot|drag|drop',
         'popup|dispatch|heavy|validation',
         'chooser|install|toggle|selection|layout',
+        'spinner|install|change|editor|override',
         'controls|laf|palette|dialog',
         'files|links|icons|folders',
         ''

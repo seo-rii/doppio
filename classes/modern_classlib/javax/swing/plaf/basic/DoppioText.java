@@ -1,6 +1,7 @@
 package javax.swing.plaf.basic;
 
 import java.awt.Dimension;
+import java.awt.Font;
 import java.awt.Insets;
 import java.awt.Point;
 import java.awt.Rectangle;
@@ -9,8 +10,12 @@ import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
 import java.beans.PropertyChangeEvent;
 import javax.swing.JComponent;
+import javax.swing.JFormattedTextField;
+import javax.swing.JSpinner;
 import javax.swing.UIManager;
+import javax.swing.plaf.FontUIResource;
 import javax.swing.plaf.TextUI;
+import javax.swing.plaf.UIResource;
 import javax.swing.text.AbstractDocument;
 import javax.swing.text.BadLocationException;
 import javax.swing.text.Document;
@@ -21,6 +26,19 @@ import javax.swing.text.View;
 /** Coordinates for the legacy TextUI defaults and the BasicTextUI view tree. */
 public final class DoppioText {
   private DoppioText() {}
+
+  static Font spinnerFont(JSpinner spinner) {
+    Font font = spinner.getFont();
+    return font == null ? null : new FontUIResource(font);
+  }
+
+  static void installSpinnerFont(JSpinner spinner) {
+    JComponent editor = spinner.getEditor();
+    if (editor instanceof JSpinner.DefaultEditor) {
+      JFormattedTextField field = ((JSpinner.DefaultEditor)editor).getTextField();
+      if (field != null && field.getFont() instanceof UIResource) field.setFont(spinnerFont(spinner));
+    }
+  }
 
   static int initialMargin(JTextComponent text) {
     Object value = text.getClientProperty("caretWidth");

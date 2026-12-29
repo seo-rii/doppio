@@ -83,22 +83,47 @@ class Desktop {
     const target = this.cls(owner), pair = this.cp(bytes([12, this.utf(name), this.utf(descriptor)]));
     return this.cp(bytes([tag, target, pair]));
   }
+  private methodIndex(owner: string, name: string, descriptor: string): number {
+    const data = this.data;
+    for (let i = 1; i < this.offsets.length; i++) {
+      const offset = this.offsets[i];
+      if (offset === undefined || data[offset] !== 10) continue;
+      const host = this.offsets[data.readUInt16BE(offset + 1)], nt = this.offsets[data.readUInt16BE(offset + 3)];
+      if (this.names[data.readUInt16BE(host + 1)] === owner &&
+          this.names[data.readUInt16BE(nt + 1)] === name && this.names[data.readUInt16BE(nt + 3)] === descriptor) return i;
+    }
+    throw new Error('Missing SDK method reference ' + owner + '.' + name);
+  }
   /** Retarget only the specified symbolic method reference, without rewriting
    * instruction offsets or sharing an edited buffer with another runtime. */
   redirect(owner: string, name: string, descriptor: string, to: string, target = owner): void {
-    const data = this.data;
-    for (const offset of this.offsets) {
-      if (offset === undefined || data[offset] !== 10) continue;
-      const host = this.offsets[data.readUInt16BE(offset + 1)], nt = this.offsets[data.readUInt16BE(offset + 3)];
-      if (this.names[data.readUInt16BE(host + 1)] !== owner ||
-          this.names[data.readUInt16BE(nt + 1)] !== name || this.names[data.readUInt16BE(nt + 3)] !== descriptor) continue;
-      const pair = this.cp(bytes([12, this.utf(to), this.utf(descriptor)]));
-      this.data = Buffer.from(data);
-      if (target !== owner) this.cls(target).copy(this.data, offset + 1);
-      pair.copy(this.data, offset + 3);
-      return;
+    const offset = this.offsets[this.methodIndex(owner, name, descriptor)];
+    const pair = this.cp(bytes([12, this.utf(to), this.utf(descriptor)]));
+    this.data = Buffer.from(this.data);
+    if (target !== owner) this.cls(target).copy(this.data, offset + 1);
+    pair.copy(this.data, offset + 3);
+  }
+  spinnerEditorFont(helper: string): void {
+    // Both editor replacement and font changes use this same call pair.
+    // Keep the SDK's UIResource check, listener ordering and stack frames.
+    const getter = this.methodIndex('javax/swing/JSpinner', 'getFont', '()Ljava/awt/Font;');
+    const setter = this.methodIndex('javax/swing/JTextField', 'setFont', '(Ljava/awt/Font;)V');
+    const pattern = bytes([0xb6, u2(getter), 0xb6, u2(setter)]);
+    const replacement = bytes([0xb8, this.ref('spinnerFont', '(Ljavax/swing/JSpinner;)Ljava/awt/Font;', helper)]);
+    const m = this.find('propertyChange', '(Ljava/beans/PropertyChangeEvent;)V');
+    let attr = m.start + 8;
+    while (attr < m.end && this.names[this.data.readUInt16BE(attr)] !== 'Code')
+      attr += 6 + this.data.readUInt32BE(attr + 2);
+    if (attr >= m.end) throw new Error('Missing spinner handler code');
+    const start = attr + 14, end = start + this.data.readUInt32BE(attr + 10);
+    this.data = Buffer.from(this.data);
+    let changes = 0;
+    for (let pc = start; pc + pattern.length <= end; pc++) {
+      if (!this.data.slice(pc, pc + pattern.length).equals(pattern)) continue;
+      replacement.copy(this.data, pc);
+      changes++;
     }
-    throw new Error('Missing SDK method reference ' + owner + '.' + name);
+    if (changes !== 2) throw new Error('Unexpected spinner editor font dispatch');
   }
   fieldRef(name: string, descriptor: string, owner = this.name): Buffer {
     return this.ref(name, descriptor, owner, 9);
@@ -619,6 +644,16 @@ const overlays: {[name: string]: (c: Desktop) => void} = {
       0xb6, c.ref('imageUpdate', '(' + args + ')Z', 'javax/swing/JLayer'), 0xac
     ], '(' + args + 'Ljavax/swing/JLayer<+TV;>;)Z');
   },
+  'javax/swing/plaf/basic/BasicSpinnerUI': c => {
+    const spinner = 'Ljavax/swing/JSpinner;';
+    c.alias('installDefaults', '()V', 'doppioSpinnerDefaults', 0x1002);
+    c.method('installDefaults', '()V', 4, [
+      0x2a, 0xb7, c.ref('doppioSpinnerDefaults', '()V'),
+      0x2a, 0xb4, c.fieldRef('spinner', spinner),
+      0xb8, c.ref('installSpinnerFont', '(' + spinner + ')V', 'javax/swing/plaf/basic/DoppioText'), 0xb1
+    ]);
+  },
+  'javax/swing/plaf/basic/BasicSpinnerUI$Handler': c => c.spinnerEditorFont('javax/swing/plaf/basic/DoppioText'),
   'javax/swing/plaf/basic/BasicTextUI': c => {
     const helper = 'javax/swing/plaf/basic/DoppioText';
     const event = 'Ljava/beans/PropertyChangeEvent;', change = '(' + event + ')V';

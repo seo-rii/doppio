@@ -14,6 +14,32 @@ public class DesktopWindows {
     if (!ok) throw new AssertionError();
   }
 
+  static void editorFonts() {
+    JSpinner spinner = new JSpinner(new SpinnerNumberModel(5, 0, 100, 1));
+    JFormattedTextField field = ((JSpinner.DefaultEditor)spinner.getEditor()).getTextField();
+    check(field.getFont() instanceof javax.swing.plaf.UIResource);
+    check(field.getFont().equals(spinner.getFont()));
+    int columns = field.getColumns();
+    check(columns > 0 && field.getPreferredSize().width ==
+        columns * field.getFontMetrics(spinner.getFont()).charWidth('m') + field.getInsets().left + field.getInsets().right);
+    for (int size : new int[]{14, 18}) {
+      Font replacement = new Font("Serif", Font.BOLD, size);
+      spinner.setFont(replacement);
+      check(field.getFont() instanceof javax.swing.plaf.UIResource && field.getFont().equals(replacement));
+    }
+    JSpinner.NumberEditor editor = new JSpinner.NumberEditor(spinner);
+    spinner.setEditor(editor);
+    field = editor.getTextField();
+    check(field.getFont() instanceof javax.swing.plaf.UIResource && field.getFont().equals(spinner.getFont()));
+    Font own = new Font("Monospaced", Font.PLAIN, 13);
+    field.setFont(own);
+    spinner.setFont(new Font("Dialog", Font.ITALIC, 17));
+    check(field.getFont() == own);
+    spinner.setUI(new javax.swing.plaf.basic.BasicSpinnerUI());
+    check(field.getFont() == own);
+    System.out.println("spinner|install|change|editor|override");
+  }
+
   static class Factory extends PopupFactory {
     boolean ordinary;
     public Popup getPopup(Component owner, Component contents, int x, int y, boolean force) {
@@ -110,6 +136,7 @@ public class DesktopWindows {
     check(chooser.getColor().equals(selected));
     check(chooser.getPreferredSize().width > 0 && chooser.getPreferredSize().height > 0);
     System.out.println("chooser|install|toggle|selection|layout");
+    editorFonts();
     try { JColorChooser.showDialog(null, "title", null, false); throw new AssertionError(); }
     catch (HeadlessException expected) {}
     System.out.println("controls|laf|palette|dialog");
