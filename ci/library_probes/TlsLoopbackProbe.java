@@ -105,6 +105,13 @@ public final class TlsLoopbackProbe {
     check(peer.getSubjectX500Principal().getName().equals("CN=LoopbackPeer"),"peer identity");
     if (mutual) {
       check(session.getLocalCertificates().length > 0 && session.getLocalPrincipal().getName().equals("CN=JavaFixture"),"mutual TLS");
+      if (modern) {
+        check(session.getLocalCertificates().length == 2,"local chain");
+        check(((X509Certificate)session.getLocalCertificates()[1]).getSubjectX500Principal().getName()
+            .equals("CN=trusted-test-ca"),"local issuer");
+        session.getLocalCertificates()[0] = null;
+        check(session.getLocalCertificates()[0] != null,"local certificate array exposed");
+      }
     } else {
       check(session.getLocalCertificates() == null && session.getLocalPrincipal() == null,"unexpected client identity");
     }

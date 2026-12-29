@@ -4,7 +4,7 @@ import type {JVMThread} from './threading';
 import {LoopbackGrant, parseLoopbackGrant} from './LoopbackAddress';
 import {initString} from './util';
 
-type Identity = {cert: Buffer; key: Buffer};
+type Identity = {cert: Buffer; key: Buffer; chain: string};
 type Profile = {
   connect?: LoopbackGrant;
   listen?: LoopbackGrant;
@@ -14,7 +14,7 @@ type Profile = {
   requireClientAuth: boolean;
 };
 const profiles = new WeakMap<object, Profile>();
-const marked = new WeakSet<object>();
+const marked = new WeakMap<object,object>();
 const native = (name: string) => (<any>process).getBuiltinModule('node:' + name);
 
 /** Read the host-selected material once, before any guest code runs. The
@@ -34,11 +34,27 @@ export function configureTLS13(vm: object, properties: {[key: string]: string}):
       return native('fs').readFileSync(file);
     };
     const data = JSON.parse(read(properties[option]).toString('utf8'));
-    const identity = (files: {cert: string; key: string}): Identity => ({cert:read(files.cert),key:read(files.key)});
+    // OpenSSL can accept a CA buffer with no usable certificates. Validate
+    // each PEM block at startup and retain the complete public identity
+    // chain separately because TLSSocket.getCertificate() returns a leaf.
+    const certificates = (pem: Buffer): string => {
+      const text = pem.toString('utf8');
+      const blocks = text.match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g);
+      if (!blocks || blocks.length !== (text.match(/-----BEGIN CERTIFICATE-----/g) || []).length) throw new Error();
+      const X509 = native('crypto').X509Certificate;
+      return blocks.map(block => new X509(block).raw.toString('base64')).join('\n');
+    };
+    const identity = (files: {cert: string; key: string}): Identity => {
+      const cert = read(files.cert);
+      return {cert,key:read(files.key),chain:certificates(cert)};
+    };
     const profile: Profile = {requireClientAuth:data.requireClientAuth === true};
     if (Object.keys(data).some(key=>['connect','listen','ca','client','server','requireClientAuth'].indexOf(key) < 0) ||
         (data.requireClientAuth !== undefined && typeof data.requireClientAuth !== 'boolean')) throw new Error();
-    if (data.ca !== undefined) profile.ca = read(data.ca);
+    if (data.ca !== undefined) {
+      profile.ca = read(data.ca);
+      certificates(profile.ca);
+    }
     if (data.connect !== undefined) {
       if (typeof data.connect !== 'string') throw new Error();
       profile.connect = parseLoopbackGrant(data.connect);
@@ -73,7 +89,7 @@ export class TLS13Settings {
 
   public static 'mark0(Ljava/lang/Object;)V'(thread: JVMThread, view: object): void {
     if (!profiles.has(thread.getJVM())) return thread.throwNewException('Ljava/net/SocketException;', 'TLS 1.3 unavailable');
-    marked.add(view);
+    marked.set(view,thread.getJVM());
   }
 
   public static 'requireClientAuth0()Z'(thread: JVMThread): boolean {
@@ -82,7 +98,7 @@ export class TLS13Settings {
 }
 
 export function tls13Profile(vm: object, view: object): Profile {
-  return marked.has(view) ? profiles.get(vm) : undefined;
+  return marked.get(view) === vm ? profiles.get(vm) : undefined;
 }
 
 export type TLS13Transport = {profile: Profile; server: boolean; verified: boolean; cancel?: () => void};
@@ -115,8 +131,9 @@ export function handshakeTLS13(thread: JVMThread, view: View, state: TLS13Transp
     finish();
     return;
   }
+  const identity = server ? profile.server : profile.client;
   const options: any = {
-    ...(server ? profile.server : profile.client),
+    ...(identity ? {cert:identity.cert,key:identity.key} : {}),
     minVersion:'TLSv1.3',maxVersion:'TLSv1.3',ciphers:ciphers.join(':'),
     rejectUnauthorized:true,allowHalfOpen:true
   };
@@ -155,7 +172,7 @@ export function handshakeTLS13(thread: JVMThread, view: View, state: TLS13Transp
       put('cipher',cipher);
       put('application',application);
       put('remoteChain',requirePeer ? chain(peer) : '');
-      put('localChain',chain(socket.getCertificate()));
+      put('localChain',identity && socket.getCertificate()?.raw ? identity.chain : '');
       // The public TLS API does not expose the wire session identifier.
       // Give this non-resumable SSLSession a local, non-secret identifier.
       put('identifier',native('crypto').randomBytes(32).toString('base64'));

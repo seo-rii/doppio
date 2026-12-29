@@ -80,7 +80,10 @@ can use the following profile.
 
 Omit `ca` to use Node's configured trust roots. To present a client
 certificate when requested, add a `client` object with absolute `cert`
-and `key` paths. A listener needs a `server` identity. The following
+and `key` paths. The certificate file can contain a PEM chain with the
+leaf first. The host parses certificate and CA bundles at startup and
+rejects an empty or malformed certificate list. A listener needs a
+`server` identity. The following
 profile also requires an authenticated client. Use port zero for an
 OS-assigned loopback port or specify a fixed port.
 
@@ -125,7 +128,12 @@ try (SSLSocket socket = (SSLSocket) context.getSocketFactory()
 The provider uses Node TLS 1.3 for record I/O, certificate verification
 and ALPN negotiation. Java receives the negotiated protocol and cipher,
 certificate and principal metadata, and a non-resumable session with a
-local opaque identifier. A server can require a client certificate, and
+local opaque identifier. The peer chain comes from Node's certificate
+API and may include the trust anchor. The local chain reflects the
+configured identity, including its issuers. Node may report a configured
+client identity even when the server did not request it. Use the server's
+peer certificate to confirm client authentication.
+A server can require a client certificate, and
 Java cannot turn off a host requirement. The provider rejects explicit
 Java key managers, trust managers and random sources. It supports
 unlayered stream sockets, visible ASCII ALPN values and the host's

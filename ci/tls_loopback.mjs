@@ -81,7 +81,7 @@ function launch(host,home,classes,release,address,mode,port) {
   if (modern && host === 'node') {
     const file = path.join(material,'profile.json');
     const profile = {ca:path.join(material,mode==='trust' ? 'unrelated.pem' : 'trusted.pem')};
-    const identity = {cert:path.join(material,'identity.pem'),key:path.join(material,'identity.key')};
+    const identity = {cert:path.join(material,'identity-bundle.pem'),key:path.join(material,'identity.key')};
     if (server) Object.assign(profile,{listen:endpoint,server:identity,requireClientAuth:true});
     else Object.assign(profile,{connect:mode === 'denied' ? address+':1' : endpoint,client:identity});
     if (mode === 'server-auth') delete profile.client;
@@ -92,7 +92,7 @@ function launch(host,home,classes,release,address,mode,port) {
   const cmd = host === 'native' ? [path.join(home,'bin/java'),'-XX:-UsePerfData','-Xverify:all'] :
     [process.execPath,'--no-deprecation',runner,'-Ddoppio.java.release='+release,...options];
   return [...cmd,'-Djdk.tls.ephemeralDHKeySize=2048','-cp',classes,mainClass,address,String(port),mode,
-    modern && host === 'node' ? path.join(material,'profile.json') : material,...(modern ? [host] : [])];
+    modern && host === 'node' ? (mode === 'disabled' ? path.join(material,'profile.json') : '-') : material,...(modern ? [host] : [])];
 }
 
 async function javaClient(host,home,classes,release,address,mode,record) {
@@ -140,6 +140,8 @@ function createMaterial(directory,keytool) {
     run('openssl',['x509','-req','-in',name+'.csr','-CA','trusted.pem','-CAkey','trusted.key',
       '-CAcreateserial','-out',name+'.pem','-days','2','-sha256','-extfile','certificate.ext']);
   }
+  fs.writeFileSync(path.join(directory,'identity-bundle.pem'),Buffer.concat(['identity.pem','trusted.pem']
+    .map(name=>fs.readFileSync(path.join(directory,name)))));
   run('openssl',['pkcs12','-export','-in','identity.pem','-inkey','identity.key','-certfile','trusted.pem',
     '-out','identity.p12','-passout','pass:'+password]);
   run(keytool,['-importkeystore','-noprompt','-srckeystore','identity.p12','-srcstoretype','PKCS12',
@@ -171,7 +173,10 @@ async function javaServer(host,home,classes,release,address,mode,record) {
         transfer(socket,address,record,true);
       });
     socket.once('connect',()=>{record.connections++;});
-    socket.on('error',error=>record.handshakeErrors.push(error.code || error.name));
+    socket.on('error',error=>{
+      record.handshakeErrors.push(error.code || error.name);
+      if (/certificate required/i.test(error.reason || '')) record.certificateRequired = true;
+    });
     socket.setTimeout(120000,()=>socket.destroy());
     done = new Promise(resolve=>socket.once('close',resolve));
   });
@@ -215,7 +220,9 @@ try {
         assert.equal(peer.connected,accepted?1:0);
         assert.equal(peer.verified,accepted && mode !== 'server-auth');
         if (modern && mode === 'client-auth') {
-          assert.ok(peer.handshakeErrors.includes('ERR_SSL_TLSV13_ALERT_CERTIFICATE_REQUIRED'));
+          // OpenSSL uses different library prefixes for the same TLS
+          // certificate_required alert. Accept only that specific alert.
+          assert.ok(peer.certificateRequired || peer.handshakeErrors.some(code=>/_ALERT_CERTIFICATE_REQUIRED$/.test(code)));
         }
         const count = modern ? (listens(mode) ? response.length : request(address).length) : bytes.length;
         assert.equal(peer.bytes,accepted ? count : 0);

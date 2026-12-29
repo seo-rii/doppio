@@ -9,7 +9,7 @@ const path = require('node:path');
 const {test} = require('node:test');
 const {setTimeout: delay} = require('node:timers/promises');
 const root = process.env.DOPPIO_RELEASE_CLI_ROOT || path.resolve(__dirname,'../build/release-cli');
-const {configureTLS13,TLS13Settings} = require(path.join(root,'src/TLS13Host'));
+const {configureTLS13,TLS13Settings,tls13Profile} = require(path.join(root,'src/TLS13Host'));
 const {LoopbackSocket,stopLoopbackSockets} = require(path.join(root,'src/SocketHost'));
 
 const property = 'doppio.tls13.profile';
@@ -30,6 +30,7 @@ test('absent and malformed TLS grants cannot install a provider', t=>{
     {},{connect:'localhost:1'},{connect:'[::]:2'},{listen:'0.0.0.0:5'},
     {connect:'127.0.0.1:0'},{connect:'127.0.0.1:65536'},{connect:'::1:443'},
     {listen:'[::1]:0'},{connect:'127.0.0.1:443',ca:'relative.pem'},
+    {connect:'127.0.0.1:443',ca:profile},
     {connect:'127.0.0.1:443',rejectUnauthorized:false},
     {connect:'[::1]:443',client:{key:profile,cert:profile}},
     {listen:'127.0.0.1:0',requireClientAuth:'yes'}
@@ -54,6 +55,8 @@ test('a marked socket cannot pass raw bytes before TLS or activate the other add
     const vm = {getSystemProperty:()=>undefined};
     const options = configureTLS13(vm,{[property]:profile,other:'kept'});
     assert.deepEqual(options,{other:'kept'});
+    const otherVM = {};
+    configureTLS13(otherVM,{[property]:profile});
     fs.writeFileSync(profile,'{}');
     let peer;
     t.after(()=>{stopLoopbackSockets(vm);if (peer) peer.destroy();server.close();});
@@ -69,6 +72,8 @@ test('a marked socket cannot pass raw bytes before TLS or activate the other add
     LoopbackSocket.create(thread,impl,1);
     assert.deepEqual(errors.splice(0),[denied]);
     TLS13Settings['mark0(Ljava/lang/Object;)V'](thread,view);
+    assert.equal(tls13Profile(vm,view).connect.port,port);
+    assert.equal(tls13Profile(otherVM,view),undefined);
     LoopbackSocket.create(thread,impl,1);
     const transport = LoopbackSocket.of(thread,impl);
     const literal = family=>({'java/net/InetAddress/holder':{
