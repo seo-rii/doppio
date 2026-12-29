@@ -431,8 +431,60 @@ static void invoke(unsigned char *msg,size_t len) {
   ffi_call(&cif,FFI_FN(proc),&result,args);
   done(0,result);
 }
+/* Foreign Function & Memory has no JNIEnv or receiver argument. Only
+ * embedding-supplied name/signature pairs are resolved. A call packet holds
+ * an index and fixed-width scalar slots, never an address or a type string. */
+struct scalar_function {
+  void (*proc)(void);
+  ffi_cif cif;
+  ffi_type *types[32];
+};
+static int scalar_loop(int count,char **pairs) {
+  jvalue zero={.j=0};
+  if (count<=0 || count%2 || count>512) return 2;
+  size_t size=count/2;
+  struct scalar_function *functions=calloc(size,sizeof *functions);
+  if (!functions) return 2;
+  for (size_t i=0;i<size;i++) {
+    struct scalar_function *f=functions+i;
+    const char *signature=pairs[2*i+1];
+    size_t n=strlen(signature);
+    if (!n || n>33 || !strchr("VZBCSIJFD",signature[0]) ||
+        strspn(signature+1,"ZBCSIJFD")!=n-1) return 2;
+    f->proc=FFI_FN(dlsym(library,pairs[2*i]));
+    if (!f->proc) { done(2,zero); return 1; }
+    for (size_t j=1;j<n;j++) f->types[j-1]=abi(signature[j]);
+    if (ffi_prep_cif(&f->cif,FFI_DEFAULT_ABI,n-1,abi(signature[0]),f->types)!=FFI_OK) return 2;
+  }
+  done(0,zero);
+  for (;;) {
+    size_t len;
+    unsigned char *msg=receive(&len);
+    if (*msg=='Q') { free(msg); break; }
+    if (*msg!='F' || len<5) _exit(80);
+    uint32_t key;
+    memcpy(&key,msg+1,4);
+    if (key>=size) _exit(81);
+    struct scalar_function *f=functions+key;
+    if (len!=5+8*f->cif.nargs) _exit(82);
+    jvalue args[32], result={.j=0};
+    void *values[32];
+    memcpy(args,msg+5,len-5);
+    free(msg);
+    for (unsigned j=0;j<f->cif.nargs;j++) values[j]=args+j;
+    errno=0;
+    ffi_call(&f->cif,f->proc,&result,values);
+    int error=errno;
+    send_request("done",0,error,0,0,&result,8);
+  }
+  free(functions);
+  dlclose(library);
+  return 0;
+}
 int main(int argc,char **argv) {
-  if (argc!=3) return 2;
+  if (argc<3) return 2;
+  int scalar=strcmp(argv[2],"--scalar")==0;
+  if (!scalar && argc!=3) return 2;
   owner=pthread_self();
   version=atoi(argv[2])<<16;
   environment=&env_table;
@@ -440,6 +492,7 @@ int main(int argc,char **argv) {
   library=dlopen(argv[1],RTLD_LOCAL | RTLD_NOW);
   jvalue zero={.j=0};
   if (!library) { done(2,zero); return 1; }
+  if (scalar) return scalar_loop(argc-3,argv+3);
   jint (*load)(JavaVM *,void *)=dlsym(library,"JNI_OnLoad");
   if (load && !supported(load(&vm,NULL))) { done(3,zero); return 1; }
   done(0,zero);

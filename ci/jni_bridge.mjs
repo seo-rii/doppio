@@ -34,7 +34,8 @@ try {
   for (const {home,feature:release} of marker.toolchains) {
     const classesPath=path.join(temp,String(release));
     execFileSync(path.join(home,'bin/javac'),['--release',String(release),'-g','-encoding','UTF-8','-proc:none',
-      '-d',classesPath,'ci/library_probes/NativeProbe.java','ci/library_probes/NativeAccess.java']);
+      '-d',classesPath,'ci/library_probes/NativeProbe.java','ci/library_probes/NativeAccess.java',
+      ...(release===25?['ci/library_probes/NativeForeign.java']:[])]);
     const tree=treeDigest(classesPath);
     let reference;
     for (const [host,mode] of [['jdk','native'],['node','native'],['node','denied'],['node','restricted'],
@@ -62,6 +63,28 @@ try {
       }
       const expected=mode==='native'?reference:mode==='denied'?denied:mode==='restricted'?'denied\n':'denied\ndenied\n';
       assert.equal(result.stdout,expected);
+    }
+    if (release===25) {
+      const mainClass='probes.NativeForeign';
+      const expected='wide=9007199254740991\nreal=-0.0|-3.125\nshort=-39\nerrno=123\nshared=123\nclosed\n';
+      for (const [host,mode] of [['jdk','scalar'],['node','scalar'],['node','scalar-restricted'],
+          ['node','scalar-denied'],['chromium','scalar-denied']]) {
+        const result=host==='chromium' ? await browser.execute({
+          classesPath,mainClass,arguments:['/libdoppio_test.so','denied'],javaRelease:release,timeoutMs
+        }) : host==='jdk' ? await runCommand(path.join(home,'bin/java'),[
+          '-Xverify:all','--enable-native-access=ALL-UNNAMED','-cp',classesPath,mainClass,library],
+          {cwd:root,timeoutMs}) : await runCommand(process.execPath,['--no-deprecation','ci/jni_host.cjs',
+          String(release),classesPath,helper,library,mode],{cwd:root,timeoutMs});
+        ledger.rows.push({release,host,mode,tree,result});
+        save();
+        console.log(release,host,mode,result.status);
+        assert.equal(result.status,'passed',result.stderr);
+        assert.equal(result.exitCode,0);
+        assert.equal(result.stderr,'');
+        assert.deepEqual(result.browserErrors||[],[]);
+        assert.equal(treeDigest(classesPath),tree);
+        assert.equal(result.stdout,mode==='scalar'?expected:'denied\n');
+      }
     }
   }
   ledger.browserIntegrity=await browser.verifyIntegrity();

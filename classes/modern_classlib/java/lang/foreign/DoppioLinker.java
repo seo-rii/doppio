@@ -5,7 +5,7 @@ import java.nio.ByteOrder;
 import java.util.*;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Scalar calls to fixed WebAssembly exports and arena-owned guest callbacks.
+/** Scalar calls to host-granted functions, fixed WebAssembly exports and arena-owned guest callbacks.
  * A numeric address is never a capability to invoke code. */
 public final class DoppioLinker implements Linker, SymbolLookup {
   static final DoppioLinker INSTANCE = new DoppioLinker();
@@ -47,8 +47,13 @@ public final class DoppioLinker implements Linker, SymbolLookup {
 
   static final class Function {
     final String name, signature;
+    final Object library;
     final MethodHandle target;
     Function(String name, String signature, MethodHandle target) {
+      this(name,signature,target,null);
+    }
+    Function(String name, String signature, MethodHandle target, Object library) {
+      this.library = library;
       this.name = name;
       this.signature = signature;
       this.target = target;
@@ -164,19 +169,38 @@ public final class DoppioLinker implements Linker, SymbolLookup {
 
   public static Object invokeCaptured(boolean errno, String abi, MemorySegment address,
                                       MemorySegment state, Object[] arguments) {
-    ((DoppioSegment)state).check(0,4,4,true);
-    Object result = invoke(abi,address,arguments);
-    // The WebAssembly scalar exports have no host C runtime or errno.
-    if (errno) state.set(ValueLayout.JAVA_INT,0,0);
-    return result;
+    DoppioArena scope = ((DoppioSegment)state).arena;
+    scope.acquire();
+    try {
+      ((DoppioSegment)state).check(0,4,4,true);
+      int[] capture = errno ? new int[1] : null;
+      Object result = invoke0(abi,address,arguments,capture);
+      if (errno) state.set(ValueLayout.JAVA_INT,0,capture[0]);
+      return result;
+    } finally {
+      scope.release();
+    }
   }
 
   public static Object invoke(String abi, MemorySegment address, Object[] arguments) {
+    return invoke0(abi,address,arguments,null);
+  }
+
+  private static Object invoke0(String abi, MemorySegment address, Object[] arguments, int[] state) {
     DoppioSegment symbol = (DoppioSegment)address;
     Function function = validate(symbol, abi);
     if (abi.length() != arguments.length + 1) throw new IllegalArgumentException("Wrong argument count");
     long[] words = new long[arguments.length];
     for (int i = 0; i < words.length; i++) words[i] = bits(abi.charAt(i + 1), arguments[i]);
+    if (function.library != null) {
+      symbol.arena.acquire();
+      try {
+        long result = nativeCall0(function.library, function.name, abi, words, state);
+        return abi.charAt(0) == 'V' ? null : scalar(abi.charAt(0), result);
+      } finally {
+        symbol.arena.release();
+      }
+    }
     if (function.target != null) {
       // Keep the arena alive across reentrant calls, without holding its monitor
       // while arbitrary guest code runs in the callback.
@@ -195,6 +219,37 @@ public final class DoppioLinker implements Linker, SymbolLookup {
     return function.target.invokeWithArguments(arguments);
   }
 
+  static SymbolLookup library(String name, DoppioArena scope) {
+    Object token = new Object();
+    scope.acquire();
+    try {
+      open0(token, name);
+      // Keep the cleanup token independent of the auto arena's reachability.
+      scope.onClose(() -> close0(token));
+    } finally {
+      scope.release();
+    }
+    Map<String, MemorySegment> exports = new HashMap<>();
+    return symbol -> {
+      Objects.requireNonNull(symbol);
+      scope.check();
+      synchronized (exports) {
+        MemorySegment cached = exports.get(symbol);
+        if (cached != null) return Optional.of(cached);
+        String abi = find0(token, symbol);
+        if (abi == null) return Optional.empty();
+        DoppioSegment address = (DoppioSegment)scope.allocate(0);
+        address.function = new Function(symbol, abi, null, token);
+        exports.put(symbol, address);
+        return Optional.of(address);
+      }
+    };
+  }
+
+  private static native void open0(Object token, String name);
+  private static native void close0(Object token);
+  private static native String find0(Object token, String name);
+  private static native long nativeCall0(Object token, String name, String abi, long[] words, int[] state);
   private static native String signature0(String name);
   private static native long call0(String name, long[] words);
 }

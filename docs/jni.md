@@ -76,3 +76,32 @@ tests remain necessary for each library.
 See the [JNI design](https://docs.oracle.com/en/java/javase/25/docs/specs/jni/design.html)
 and [JNI functions](https://docs.oracle.com/en/java/javase/25/docs/specs/jni/functions.html)
 for the reference interfaces.
+
+## Java 25 scalar library lookup
+
+The same helper supports a separate grant for fixed-signature C exports.
+
+```js
+vm.registerForeignLibrary({
+  name: 'numbers',
+  path: '/opt/example/libnumbers.so',
+  helper: '/opt/example/jni-bridge',
+  symbols: {add_delta: 'JJI', scale: 'DFD'}
+});
+```
+
+In Java, use `SymbolLookup.libraryLookup("numbers", arena)` or the
+registered absolute path. Each signature starts with the result kind,
+followed by up to 32 input kinds. Use JVM primitive letters
+`Z B C S I J F D` and `V` for a void result. For example, `JJI` takes
+a 64-bit integer and a 32-bit integer and returns a 64-bit integer.
+Only grant functions whose actual C ABI matches the declaration exactly.
+Pointers, structures, native upcalls and variadic C functions are outside
+this interface.
+
+Overlapping lookups of a library in one VM share a helper and native state.
+Closing the last arena releases the helper. The symbol and the optional
+call-state segment stay acquired across each call. The comparison includes
+a native `errno` value, signed zero, narrow arguments, 64-bit results,
+two overlapping arenas and invocation after close. Unlisted symbols stay
+hidden. JNI grants and foreign function grants are independent.

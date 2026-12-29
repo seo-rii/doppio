@@ -110,3 +110,12 @@ JNIEXPORT jint JNICALL PROBE(roundtrip)(JNIEnv *e,jclass cls,jint n) {
 }
 
 JNIEXPORT jint JNICALL Java_probes_NativeAccess_blocked(JNIEnv *e,jclass cls) { return 42; }
+
+#include <errno.h>
+static jint stored;
+jlong doppio_adjust(jlong a, jint b) { return a+b; }
+jdouble doppio_mix(jfloat a, jdouble b) { return a*b; }
+jshort doppio_narrow(jchar a, jshort b, jbyte c, jboolean d) { return a+b+(d?c:-c); }
+void doppio_set_error(jint error) { stored=error; errno=error; }
+jint doppio_read(void) { return stored; }
+jint doppio_unlisted(void) { return -1; }

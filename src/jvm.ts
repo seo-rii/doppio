@@ -1,3 +1,4 @@
+import {registerForeign, stopForeign, ForeignLibrary} from './ForeignLibraries';
 import {registerJNI, stopJNI, JNILibrary} from './JNI';
 import {are_in_browser, initCarr, merge, asyncForEach, asyncSeries, ext_classname, initString, int_classname, descriptor2typestr} from './util';
 import SafeMap from './SafeMap';
@@ -317,6 +318,7 @@ class JVM {
       // 'terminated' status.
       setImmediate(() => {
         if (err) {
+          stopForeign(this);
           stopJNI(this);
           this.status = JVMStatus.TERMINATED;
           cb(err);
@@ -623,6 +625,7 @@ class JVM {
           dumpStats();
         }
 
+        stopForeign(this);
         stopJNI(this);
         this.status = JVMStatus.TERMINATED;
         if (this.terminationCb) {
@@ -647,6 +650,7 @@ class JVM {
     if (this.status === JVMStatus.TERMINATED) return;
     this.exitCode = status;
     this.status = JVMStatus.TERMINATING;
+    stopForeign(this);
     stopJNI(this);
     stopChildProcesses(this);
     stopLoopbackSockets(this);
@@ -761,6 +765,11 @@ class JVM {
    */
   public registerJNILibrary(options: JNILibrary): void {
     registerJNI(this,options);
+  }
+
+  /** Register an exact set of scalar FFM downcalls for this VM. */
+  public registerForeignLibrary(options: ForeignLibrary): void {
+    registerForeign(this,options);
   }
 
   public registerNatives(newNatives: { [clsName: string]: { [methSig: string]: Function } }): void {

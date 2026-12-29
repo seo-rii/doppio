@@ -1,3 +1,4 @@
+import {openForeign, closeForeign, lookupForeign, callForeign} from '../ForeignLibraries';
 import {foreignSignature, foreignCall, foreignCallback} from '../ForeignCalls';
 import * as JVMTypes from '../../includes/JVMTypes';
 import * as Doppio from '../doppiojvm';
@@ -416,6 +417,23 @@ export default function (): any {
   }
 
   class ForeignLinker {
+    public static 'open0(Ljava/lang/Object;Ljava/lang/String;)V'(thread: JVMThread, token: object,
+        name: JVMTypes.java_lang_String): void {
+      openForeign(thread,token,name && name.toString());
+    }
+    public static 'close0(Ljava/lang/Object;)V'(thread: JVMThread, token: object): void {
+      closeForeign(token);
+    }
+    public static 'find0(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/String;'(thread: JVMThread,
+        token: object, name: JVMTypes.java_lang_String): JVMTypes.java_lang_String {
+      const abi = lookupForeign(token,name && name.toString());
+      return abi ? Doppio.VM.Util.initString(thread.getBsCl(),abi) : null;
+    }
+    public static 'nativeCall0(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;[J[I)J'(
+        thread: JVMThread, token: object, name: JVMTypes.java_lang_String, abi: JVMTypes.java_lang_String,
+        words: JVMTypes.JVMArray<Long>, state: JVMTypes.JVMArray<number>): void {
+      callForeign(thread,token,name && name.toString(),abi && abi.toString(),words && words.array,state && state.array);
+    }
     public static 'signature0(Ljava/lang/String;)Ljava/lang/String;'(thread: JVMThread,
         name: JVMTypes.java_lang_String): JVMTypes.java_lang_String {
       const signature = foreignSignature(name.toString());
