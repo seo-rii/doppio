@@ -109,7 +109,6 @@ public final class DoppioLinker implements Linker, SymbolLookup {
 
   public MemorySegment upcallStub(MethodHandle target, FunctionDescriptor descriptor, Arena arena, Option... options) {
     String abi = signature(descriptor, options);
-    if (abi.indexOf('{')>=0) throw new IllegalArgumentException("Unsupported by-value callback group");
     if (options.length != 0) throw new IllegalArgumentException("Downcall options cannot be used for callbacks");
     if (!target.type().equals(descriptor.toMethodType())) throw new IllegalArgumentException("Wrong callback type");
     java.lang.reflect.Executable executable=null;

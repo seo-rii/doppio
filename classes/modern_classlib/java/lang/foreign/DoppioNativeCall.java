@@ -139,7 +139,12 @@ final class DoppioNativeCall {
       }
       if (function.target!=null) {
         if (error!=null) state.set(ValueLayout.JAVA_INT,0,0);
-        return function.target.invokeWithArguments(Arrays.copyOfRange(args,cursor-n,cursor));
+        Object returned=function.target.invokeWithArguments(Arrays.copyOfRange(args,cursor-n,cursor));
+        if (result instanceof GroupLayout) {
+          views[0].copyFrom(((MemorySegment)returned).asSlice(0,result.byteSize()));
+          return views[0];
+        }
+        return returned;
       }
       long raw=DoppioLinker.callNative(function,words,views,error);
       if (error!=null) state.set(ValueLayout.JAVA_INT,0,error[0]);

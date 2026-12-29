@@ -38,7 +38,9 @@ function parse(text: string): Shape {
     if ('ZBCSIJFD'.indexOf(ch)>=0 || (!depth && ch==='P') || (!start && ch==='V')) return ch;
     if (ch==='(' && !depth && start) {
       const end=text.indexOf(')',i);
-      if (end<0 || !/^[VZBCSIJFDP][ZBCSIJFDP]{0,32}$/.test(text.slice(i,end))) throw bad();
+      const callback=text.slice(i,end);
+      if (end<0 || /[(:]/.test(callback)) throw bad();
+      parse(callback);
       i=end+1;
     } else if (ch==='{') {
       let count=0;
@@ -191,7 +193,7 @@ export class NativeLibrary {
       this.bytes=packet.slice(40+length);
       const op=packet.toString('ascii',20,40).split('\0')[0];
       if (op==='upcall') {
-        this.callback(packet.readUInt32LE(4),result);
+        this.callback(packet.readUInt32LE(4),packet.readUInt32LE(8),result);
         continue;
       }
       if (op!=='done' || packet.readUInt32LE(4)!==0) return this.fail();
@@ -244,13 +246,19 @@ export class NativeLibrary {
     } else value=read(result);
     call.thread.asyncReturn(value,null);
   }
-  private callback(index:number,body:Buffer):void {
+  private callback(index:number,outputSize:number,body:Buffer):void {
     const call=this.active[this.active.length-1], socket=this.socket;
     const words: Long[]=[];
-    const signature=call.shape.arguments[index].slice(1,-1);
-    for (let i=0;i<body.length;i+=8) {
-      const raw=read(body,i);
-      const word=signature[words.length+1]==='P'?this.encodePointer(call,raw):raw;
+    const signature=parse(call.shape.arguments[index].slice(1,-1));
+    const offset=signature.arguments.length*8;
+    if (offset>body.length || outputSize>32*1024*1024 ||
+        !!outputSize!==(signature.result[0]==='{')) return this.fail();
+    let length=offset;
+    for (let i=0;i<signature.arguments.length;i++) {
+      const raw=read(body,i*8);
+      const kind=signature.arguments[i];
+      if (kind[0]==='{') length+=raw.toNumber();
+      const word=kind==='P'?this.encodePointer(call,raw):raw;
       if (!word) {
         call.invalidPointer=true;
         this.send('=',Buffer.alloc(8));
@@ -258,15 +266,21 @@ export class NativeLibrary {
       }
       words.push(word);
     }
+    if (length!==body.length) return this.fail();
+    const records=util.newArray<number>(call.thread,call.thread.getBsCl(),'[B',length-offset);
+    for (let i=offset;i<length;i++) records.array[i-offset]=body.readInt8(i);
+    const output=util.newArray<number>(call.thread,call.thread.getBsCl(),'[B',outputSize);
     const segments=util.newArrayFromData<any>(call.thread,call.thread.getBsCl(),
       '[Ljava/lang/foreign/MemorySegment;',call.views.map(view=>view||null));
     const values=util.newArrayFromData<any>(call.thread,call.thread.getBsCl(),'[J',words);
-    call.views[index+1]['nativeCallback([J[Ljava/lang/foreign/MemorySegment;)J'](call.thread,[values,segments],(err:any,result:Long)=>{
+    call.views[index+1]['nativeCallback([J[Ljava/lang/foreign/MemorySegment;[B[B)J'](
+      call.thread,[values,segments,records,output],(err:any,result:Long)=>{
       if (this.socket!==socket) return;
       call.thread.setStatus(ThreadStatus.ASYNC_WAITING);
       const reply=Buffer.alloc(8);
       if (err) call.error=err;
-      else if (signature[0]==='P' && !result.isZero()) {
+      else if (outputSize) return this.send('=',Buffer.from(output.array as any));
+      else if (signature.result==='P' && !result.isZero()) {
         const p=call.pointers.find(entry=>entry.index===result.getHighBits());
         const delta=result.getLowBits()>>>0;
         if (!p || delta>p.size) call.invalidPointer=true;

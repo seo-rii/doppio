@@ -177,7 +177,11 @@ little-endian Linux. In addition to the scalar letters above it accepts
   aggregates and foreign allocations of unknown size are unsupported.
 * A colon before the promoted variadic arguments. Each registration fixes
   one signature and one arity, including the variadic part.
-* Parentheses for a callback signature with scalar or pointer carriers. Pass a Java upcall stub in
+* Parentheses for a callback signature with scalar, pointer or group carriers.
+  For example, `{ID}({ID}{ID}I){ID}` takes a callback and a structure.
+  The callback accepts a structure and an integer and returns a structure.
+  Each by-value argument has independent storage scoped to its invocation.
+  The result is copied back before that storage is released. Pass a Java upcall stub in
   the corresponding address argument. Calls back into Java must be synchronous
   on the calling native thread. The callback can read and return pointers
   into the downcall input segments, including interior pointers. Use an

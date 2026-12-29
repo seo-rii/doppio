@@ -48,3 +48,12 @@ int32_t bump_alias(int32_t *base, int32_t *second) {
   return base[1];
 }
 int64_t bump_long(int64_t *p) { return ++*p; }
+
+struct pair visit_pair(struct pair (*visit)(struct pair,int32_t),struct pair p) {
+  struct pair value=visit(p,5);
+  value.key+=p.key;
+  return value;
+}
+struct sample visit_sample(struct sample (*visit)(struct sample),struct sample s) {
+  return visit(s);
+}

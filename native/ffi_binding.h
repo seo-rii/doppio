@@ -25,12 +25,32 @@ static void foreign_invoke(const unsigned char *message,size_t length);
 
 static void callback_entry(ffi_cif *cif,void *output,void **arguments,void *data) {
   struct native_callback *callback=data;
-  uint64_t slots[32]={0};
+  size_t aggregate=cif->rtype->type==FFI_TYPE_STRUCT ? cif->rtype->size : 0;
   uint64_t result=0;
+  if (aggregate) memset(output,0,aggregate);
   if (pthread_equal(callback->owner,pthread_self()) && session) {
-    for (unsigned i=0;i<cif->nargs;i++)
-      memcpy(&slots[i],arguments[i],cif->arg_types[i]->size);
-    send_request("upcall",callback->index,0,0,0,slots,8*cif->nargs);
+    // Scalar slots carry raw bits. A by-value aggregate has a length slot
+    // and an exact byte copy following the entire slot array.
+    size_t header=8*cif->nargs,total=header;
+    for (unsigned i=0;i<cif->nargs;i++) {
+      ffi_type *type=cif->arg_types[i];
+      if (type->type==FFI_TYPE_STRUCT) total+=type->size;
+    }
+    if (total>LIMIT || aggregate>=LIMIT) stop_transport(82);
+    unsigned char *payload=calloc(1,total?total:1);
+    if (!payload) stop_transport(72);
+    size_t offset=header;
+    for (unsigned i=0;i<cif->nargs;i++) {
+      ffi_type *type=cif->arg_types[i];
+      if (type->type==FFI_TYPE_STRUCT) {
+        uint64_t size=type->size;
+        memcpy(payload+8*i,&size,8);
+        memcpy(payload+offset,arguments[i],size);
+        offset+=size;
+      } else memcpy(payload+8*i,arguments[i],type->size);
+    }
+    send_request("upcall",callback->index,aggregate,0,0,payload,total);
+    free(payload);
     for (;;) {
       size_t length;
       unsigned char *message=receive(&length);
@@ -39,12 +59,15 @@ static void callback_entry(ffi_cif *cif,void *output,void **arguments,void *data
         free(message);
         continue;
       }
-      if (*message=='=' && length==9) memcpy(&result,message+1,8);
+      if (*message=='=') {
+        if (aggregate && length==aggregate+1) memcpy(output,message+1,aggregate);
+        else if (!aggregate && length==9) memcpy(&result,message+1,8);
+      }
       free(message);
       break;
     }
   }
-  if (cif->rtype!=&ffi_type_void) {
+  if (!aggregate && cif->rtype!=&ffi_type_void) {
     size_t width=cif->rtype->size;
     if (width<4 || cif->rtype==&ffi_type_sint32) {
       if (cif->rtype==&ffi_type_sint8) result=(int8_t)result;
@@ -92,14 +115,15 @@ static int make_callback(struct native_export *f,const char **cursor,unsigned i)
   cb->index=i;
   cb->owner=pthread_self();
   const char *p=*cursor+1;
-  if (!*p || !strchr("VZBCSIJFDP",*p)) return 0;
-  ffi_type *result=*p=='P'?&ffi_type_pointer:abi(*p);
-  p++;
+  ffi_type *result;
+  if (*p=='V') { p++; result=&ffi_type_void; }
+  else result=parse_type(&p,0);
+  if (!result) return 0;
+  cb->cif.rtype=result;
   unsigned count=0;
   while (*p!=')') {
-    if (!*p || !strchr("ZBCSIJFDP",*p) || count>=32) return 0;
-    cb->arguments[count++]=*p=='P'?&ffi_type_pointer:abi(*p);
-    p++;
+    if (count>=32 || !(cb->arguments[count]=parse_type(&p,0))) return 0;
+    count++;
   }
   *cursor=p+1;
   if (ffi_prep_cif(&cb->cif,FFI_DEFAULT_ABI,count,result,cb->arguments)!=FFI_OK) return 0;
@@ -176,6 +200,8 @@ static void free_session(void *data) {
     for (unsigned j=0;j<32;j++) {
       if (f->callbacks[j]) {
         if (f->callbacks[j]->closure) ffi_closure_free(f->callbacks[j]->closure);
+        for (unsigned k=0;k<32;k++) destroy_type(f->callbacks[j]->arguments[k]);
+        destroy_type(f->callbacks[j]->cif.rtype);
         free(f->callbacks[j]);
       }
       destroy_type(f->types[j]);

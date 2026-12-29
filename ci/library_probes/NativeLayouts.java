@@ -11,6 +11,19 @@ public final class NativeLayouts {
     if (a.address()==0 && b.address()==0) return MemorySegment.NULL;
     return a.get(JAVA_INT,0)>b.get(JAVA_INT,0) ? a : b;
   }
+  static Arena owner;
+  static MemorySegment change(MemorySegment pair,int n) {
+    var copy=owner.allocate(16,8);
+    copy.set(JAVA_INT,0,pair.get(JAVA_INT,0)+n);
+    copy.set(JAVA_DOUBLE,8,pair.get(JAVA_DOUBLE,8)*2);
+    return copy;
+  }
+  static MemorySegment swap(MemorySegment sample) {
+    var copy=owner.allocate(32,8);
+    copy.asSlice(0,16).copyFrom(sample.asSlice(16,16));
+    copy.asSlice(16,16).copyFrom(sample.asSlice(0,16));
+    return copy;
+  }
   static int throwing(int x) throws Exception { return x; }
   static int callback(int x) {
     try { return (int)triple.invokeExact(x)+2; }
@@ -139,6 +152,21 @@ public final class NativeLayouts {
       check(coords.get(JAVA_INT,4)==-1);
       check(((MemorySegment)maximum.invokeExact(MemorySegment.NULL,select)).address()==0);
       System.out.println("callback|pointer-args|pointer-result|alias");
+      owner=arena;
+      var op=FunctionDescriptor.of(pair,pair,JAVA_INT);
+      var visit=linker.upcallStub(MethodHandles.lookup().findStatic(NativeLayouts.class,"change",op.toMethodType()),
+          op,arena);
+      var visitPair=linker.downcallHandle(lib.findOrThrow("visit_pair"),FunctionDescriptor.of(pair,ADDRESS,pair));
+      var updated=(MemorySegment)visitPair.invokeExact((SegmentAllocator)arena,visit,input);
+      check(updated.get(JAVA_INT,0)==19 && updated.get(JAVA_DOUBLE,8)==6.5);
+      var flip=FunctionDescriptor.of(sample,sample);
+      var reverse=linker.upcallStub(MethodHandles.lookup().findStatic(NativeLayouts.class,"swap",flip.toMethodType()),
+          flip,arena);
+      var visitSample=linker.downcallHandle(lib.findOrThrow("visit_sample"),FunctionDescriptor.of(sample,ADDRESS,sample));
+      var flipped=(MemorySegment)visitSample.invokeExact((SegmentAllocator)arena,reverse,data);
+      check(flipped.get(JAVA_INT,0)==17 && flipped.get(JAVA_DOUBLE,8)==6.5);
+      check(flipped.get(JAVA_INT,16)==7 && flipped.get(JAVA_DOUBLE,24)==3.25);
+      System.out.println("callback|struct|nested|register-and-memory");
     }
     try {
       int n=(int)triple.invokeExact(1);

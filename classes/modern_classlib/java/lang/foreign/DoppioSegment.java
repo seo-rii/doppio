@@ -10,20 +10,36 @@ final class DoppioSegment implements MemorySegment {
   DoppioLinker.Function function;
   native Object upcall0(String signature, long[] words);
   Object dispatch(long[] words) throws Throwable { return DoppioLinker.dispatch(this, words); }
-  long nativeCallback(long[] words, MemorySegment[] views) throws Throwable {
+  long nativeCallback(long[] words, MemorySegment[] views, byte[] records, byte[] output) throws Throwable {
     arena.check();
     Object[] args = new Object[words.length];
-    for (int i=0;i<words.length;i++) {
-      char kind=function.signature.charAt(i+1);
-      if (kind=='P') {
-        AddressLayout layout=(AddressLayout)function.callbackType.argumentLayouts().get(i);
-        args[i]=DoppioNativeCall.pointer(words[i],layout,views);
-      } else args[i]=DoppioLinker.scalar(kind,words[i]);
+    try (Arena temporary=records.length==0 ? null : Arena.ofConfined()) {
+      int offset=0;
+      for (int i=0;i<words.length;i++) {
+        MemoryLayout layout=function.callbackType.argumentLayouts().get(i);
+        if (layout instanceof AddressLayout) {
+          args[i]=DoppioNativeCall.pointer(words[i],(AddressLayout)layout,views);
+        } else if (layout instanceof GroupLayout) {
+          if (layout.byteSize()!=words[i]) throw new IllegalArgumentException("Struct argument size mismatch");
+          MemorySegment value=temporary.allocate(layout);
+          value.copyFrom(MemorySegment.ofArray(records).asSlice(offset,words[i]));
+          offset+=Math.toIntExact(words[i]);
+          args[i]=value;
+        } else args[i]=DoppioLinker.scalar(DoppioLinker.kind(layout),words[i]);
+      }
+      Object result=function.target.invokeWithArguments(args);
+      if (output.length!=0) {
+        if (function.callbackType.returnLayout().get().byteSize()!=output.length)
+          throw new IllegalArgumentException("Struct result size mismatch");
+        MemorySegment.ofArray(output).copyFrom(((MemorySegment)result).asSlice(0,output.length));
+        return 0;
+      }
+      char kind=function.signature.charAt(0);
+      if (kind!='P') return kind=='V' ? 0 : DoppioLinker.bits(kind,result);
+      return callbackPointer((DoppioSegment)result,views);
     }
-    Object result=function.target.invokeWithArguments(args);
-    char kind=function.signature.charAt(0);
-    if (kind!='P') return kind=='V' ? 0 : DoppioLinker.bits(kind,result);
-    DoppioSegment returned=(DoppioSegment)result;
+  }
+  private static long callbackPointer(DoppioSegment returned,MemorySegment[] views) {
     returned.arena.check();
     if (returned.address()==0) return 0;
     for (int i=1;i<views.length;i++) {

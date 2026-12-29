@@ -95,7 +95,7 @@ try {
         'struct|argument|return|padding|allocator|errno','nested|unbound|union|array','descriptor|carriers|invalid',
         'pointer|interior|alias|null','critical|heap|alias|long|direct','heap-struct|by-value',
         'variadic|promoted','reject-throwing','upcall|nested-native|callback',
-        'callback|pointer-args|pointer-result|alias','closed',''
+        'callback|pointer-args|pointer-result|alias','callback|struct|nested|register-and-memory','closed',''
       ].join('\n');
       for (const [host,mode] of [['jdk','layouts'],['node','layouts'],['node','restricted-layouts']]) {
         const result=host==='jdk' ? await runCommand(path.join(home,'bin/java'),[
