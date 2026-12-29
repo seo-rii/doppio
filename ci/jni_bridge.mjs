@@ -75,19 +75,19 @@ try {
     }
     const sharing='native|direct|shared|alias|bulk\nguest|slice|int-view|heap-denied|reentrant\n'+
       'pthread|4 callbacks|group|daemon|nested|detached|joined|unlocked\n';
-    for (const host of ['jdk','node']) {
+    for (const [host,mode] of [['jdk','sharing'],['node','sharing'],['node','helper']]) {
       const result=host==='jdk' ? await runCommand(path.join(home,'bin/java'),[
         '-Xverify:all','--enable-native-access=ALL-UNNAMED','-Djava.library.path='+temp,
         '-cp',classesPath,'probes.NativeSharing'],{cwd:root,timeoutMs}) :
         await runCommand(process.execPath,['--no-deprecation','ci/jni_sharing_host.cjs',String(release),
-          classesPath,binding,shared],{cwd:root,timeoutMs});
-      ledger.rows.push({release,host,mode:'sharing',tree,result});
+          classesPath,mode==='helper'?helper:binding,shared,mode],{cwd:root,timeoutMs});
+      ledger.rows.push({release,host,mode,tree,result});
       save();
-      console.log(release,host,'sharing',result.status);
+      console.log(release,host,mode,result.status);
       assert.equal(result.status,'passed',result.stderr);
       assert.equal(result.exitCode,0);
       assert.equal(result.stderr,'');
-      assert.equal(result.stdout,sharing);
+      assert.equal(result.stdout,mode==='helper'?'isolated|no-address|no-attach|alive\n':sharing);
       assert.equal(treeDigest(classesPath),tree);
     }
     if (release===25) {

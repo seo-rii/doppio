@@ -179,10 +179,13 @@ EXPORT jint detach(JavaVM *v) {
 }
 #else
 EXPORT jint attach(JavaVM *v, void **out, void *args) {
+  /* The process helper has a single callback stream. A foreign pthread
+   * has no thread-local bridge and cannot take over the owner's stream. */
+  if (!bridge) { *out=NULL; return JNI_ERR; }
   return get_env(v,out,bridge->version);
 }
 #define attach_daemon attach
-EXPORT jint detach(JavaVM *v) { return pthread_equal(bridge->owner,pthread_self())?JNI_ERR:JNI_OK; }
+EXPORT jint detach(JavaVM *v) { return bridge && v==&bridge->handle ? JNI_ERR : JNI_OK; }
 #endif
 EXPORT jint get_vm(JNIEnv *e, JavaVM **out) { *out=&bridge->handle; return JNI_OK; }
 EXPORT jint get_version(JNIEnv *e) { return bridge->version; }

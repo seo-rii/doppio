@@ -33,6 +33,11 @@ public final class NativeSharing {
   }
   public static void main(String[] args) throws Exception {
     System.loadLibrary("shared");
+    if (args.length>0 && args[0].equals("helper")) {
+      check(memory()==null && runWorkers(new ThreadGroup("attached"))==0 && count.get()==0);
+      System.out.println("isolated|no-address|no-attach|alive");
+      return;
+    }
     ByteBuffer storage = memory();
     check(storage.isDirect() && storage.capacity()==64 && storage.order()==ByteOrder.BIG_ENDIAN);
     storage.put(7,(byte)91);
