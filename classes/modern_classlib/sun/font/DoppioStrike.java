@@ -1,6 +1,5 @@
 package sun.font;
 
-import java.awt.Font;
 import java.awt.Rectangle;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.GeneralPath;
@@ -47,7 +46,7 @@ final class DoppioStrike extends FontStrike {
     user = new AffineTransform(inverse);
     user.concatenate(device);
     user.setTransform(user.getScaleX(), user.getShearY(), user.getShearX(), user.getScaleY(), 0, 0);
-    if ((desc.style & Font.ITALIC) != 0 && (face.getStyle() & Font.ITALIC) == 0) device.shear(0.2, 0);
+    if (DoppioFontManager.syntheticItalic(face, desc.style)) device.shear(0.2, 0);
 
     int top = horizontal.getShort(4);
     int bottom = horizontal.getShort(6);

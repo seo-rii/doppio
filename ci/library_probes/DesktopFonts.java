@@ -1,6 +1,11 @@
 package classes.modern_test;
 
+import java.awt.AlphaComposite;
+import java.awt.Color;
 import java.awt.Font;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.image.BufferedImage;
 import java.awt.FontMetrics;
 import java.awt.GraphicsEnvironment;
 import java.awt.Toolkit;
@@ -98,6 +103,66 @@ public class DesktopFonts {
     close(font.getStringBounds("AA", scaled).getWidth(), 20);
   }
 
+  static void raster(Font created) {
+    BufferedImage image = new BufferedImage(54, 26, BufferedImage.TYPE_INT_ARGB);
+    Graphics2D g = image.createGraphics();
+    try {
+      Font font = created.deriveFont(20f);
+      g.setFont(font);
+      check(g.getFontMetrics().charWidth('A') == 10);
+      g.setColor(Color.RED);
+      g.drawString("A", 3, 16);
+      check(image.getRGB(7, 12) == 0xffff0000 && image.getRGB(3, 7) == 0);
+
+      Graphics2D child = (Graphics2D)g.create();
+      try {
+        child.translate(15, 0);
+        child.clipRect(0, 0, 7, 16);
+        child.setColor(Color.BLUE);
+        child.drawGlyphVector(font.createGlyphVector(child.getFontRenderContext(), "A"), 3, 16);
+        check(image.getRGB(20, 13) == 0xff0000ff && image.getRGB(22, 13) == 0);
+      } finally { child.dispose(); }
+      check(g.getColor().equals(Color.RED) && g.getClip() == null);
+
+      g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+      check(g.getFontRenderContext().isAntiAliased());
+      g.drawString("A", 31, 16);
+      int partial = 0, solid = 0;
+      for (int y = 0; y < 20; y++) for (int x = 28; x < 41; x++) {
+        int alpha = image.getRGB(x, y) >>> 24;
+        if (alpha == 255) solid++;
+        else if (alpha != 0) partial++;
+      }
+      check(partial > 0 && solid > 0);
+
+      g.copyArea(3, 6, 8, 10, 40, 0);
+      check(image.getRGB(47, 12) == 0xffff0000);
+      g.setComposite(AlphaComposite.SrcOver.derive(0.5f));
+      g.setColor(Color.BLUE);
+      g.fillRect(46, 11, 2, 2);
+      int blend = image.getRGB(47, 12);
+      check(blend >>> 24 == 255 && (blend & 255) >= 127 && (blend >>> 16 & 255) >= 127);
+      g.setPaintMode();
+      check(g.drawImage(image, 5, 20, 9, 25, 3, 6, 11, 16, null));
+      check(image.getRGB(7, 23) == 0xffff0000);
+    } finally { g.dispose(); }
+    BufferedImage label = new BufferedImage(64, 24, BufferedImage.TYPE_INT_ARGB);
+    Graphics2D painter = label.createGraphics();
+    try {
+      painter.setColor(Color.BLUE);
+      painter.drawLine(3, 23, 13, 23);
+      check(label.getRGB(3, 23) == 0xff0000ff && label.getRGB(13, 23) == 0xff0000ff);
+      javax.swing.JLabel control = new javax.swing.JLabel("A\u00e9");
+      control.setSize(60, 20);
+      control.paint(painter);
+      int area = 0;
+      for (int y = 0; y < 20; y++) for (int x = 0; x < 60; x++)
+        if ((label.getRGB(x, y) >>> 24) != 0) area++;
+      check(area > 0 && area < 500);
+    } finally { painter.dispose(); }
+    System.out.println("raster|metrics|triangle|clip|antialias|copy|blend|swing");
+  }
+
   static void logical() {
     GraphicsEnvironment ge = GraphicsEnvironment.getLocalGraphicsEnvironment();
     java.util.List<String> names = java.util.Arrays.asList(ge.getAvailableFontFamilyNames());
@@ -117,6 +182,10 @@ public class DesktopFonts {
       check(vector.getGlyphOutline(1).getBounds2D().getHeight() > 0);
       check(!vector.getPixelBounds(fm.getFontRenderContext(), 0, 0).isEmpty());
     }
+    Font plain = new Font("Dialog", Font.PLAIN, 24);
+    FontRenderContext frc = new FontRenderContext(null, true, true);
+    double upright = plain.createGlyphVector(frc, "|").getVisualBounds().getWidth();
+    check(plain.deriveFont(Font.ITALIC).createGlyphVector(frc, "|").getVisualBounds().getWidth() > upright);
     check(new Font("Doppio unknown family", Font.PLAIN, 11).getFamily().equals("Dialog"));
     check(ge.getAllFonts().length >= 5);
     check(!ge.registerFont(new Font("Dialog", Font.PLAIN, 12)));
@@ -173,6 +242,7 @@ public class DesktopFonts {
       }
       Font first = Font.createFont(Font.TRUETYPE_FONT, file);
       metrics(first);
+      raster(first);
       metrics(Font.createFont(Font.TRUETYPE_FONT, new ByteArrayInputStream(body)));
       check(GraphicsEnvironment.getLocalGraphicsEnvironment().registerFont(first));
       check(new Font("Orbit Sans", Font.PLAIN, 20).canDisplay('A'));

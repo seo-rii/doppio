@@ -15,6 +15,13 @@ final class DoppioCutout implements SpanIterator {
     return (int)Math.ceil(position - 0.5);
   }
 
+  static DoppioCutout raster(Shape deviceShape, int scale, int width, int height) {
+    AffineTransform sampling = AffineTransform.getScaleInstance(scale, scale);
+    DoppioCutout spans = new DoppioCutout(new FlatteningPathIterator(deviceShape.getPathIterator(sampling), 1.0 / 32));
+    spans.intersectClipBox(0, 0, width * scale, height * scale);
+    return spans;
+  }
+
   static Region getInstance(Shape shape, AffineTransform transform) {
     if (shape instanceof Rectangle2D && transform == null) {
       Rectangle2D rect = (Rectangle2D)shape;

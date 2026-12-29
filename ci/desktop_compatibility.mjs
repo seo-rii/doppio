@@ -28,6 +28,7 @@ await runFileMatrix({
       name: 'DesktopFonts',
       expected: [
         'layout|ranges|bounds',
+        'raster|metrics|triangle|clip|antialias|copy|blend|swing',
         'opentype|collection|file|stream|cmap|invalid',
         'strike|advance|line|glyph|bounds|transform|register',
         'logical|families|metrics|monospaced|outlines',

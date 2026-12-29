@@ -59,6 +59,12 @@ public final class DoppioFontManager implements FontManager {
     public String getPostscriptName() { return getFontName(Locale.ROOT); }
   }
 
+  static boolean syntheticItalic(TrueTypeFont face, int requested) {
+    // Logical names advertise their requested style even though the
+    // bundled font files provide only the two upright weights.
+    return (requested & Font.ITALIC) != 0 && (face instanceof LogicalFace || (face.getStyle() & Font.ITALIC) == 0);
+  }
+
   private Font2D face(String family, int style, int physical, boolean logical) {
     String key = family + "/" + style;
     Font2D value = faces.get(key);
