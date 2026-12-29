@@ -27,9 +27,11 @@ const requiredEntries = [
   'dist/release-cli/src/doppiojvm.js',
   'dist/typings/src/doppiojvm.d.ts',
   'docs/README.md',
+  'docs/jni.md',
   'docs/modern-java.md',
   'docs/support.md',
   'install.js',
+  'native/jni_bridge.c',
   'package.json',
   'prepack.cjs',
   'types/public.d.ts'
@@ -151,9 +153,11 @@ assert.deepEqual(manifest.files, [
   'bin',
   'dist',
   'docs/README.md',
+  'docs/jni.md',
   'docs/modern-java.md',
   'docs/support.md',
   'install.js',
+  'native/jni_bridge.c',
   'prepack.cjs',
   'types/public.d.ts'
 ]);

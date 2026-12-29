@@ -1,3 +1,4 @@
+import {registerJNI, stopJNI, JNILibrary} from './JNI';
 import {are_in_browser, initCarr, merge, asyncForEach, asyncSeries, ext_classname, initString, int_classname, descriptor2typestr} from './util';
 import SafeMap from './SafeMap';
 import {dumpStats, Method} from './methods';
@@ -315,6 +316,7 @@ class JVM {
       // 'terminated' status.
       setImmediate(() => {
         if (err) {
+          stopJNI(this);
           this.status = JVMStatus.TERMINATED;
           cb(err);
         } else {
@@ -620,6 +622,7 @@ class JVM {
           dumpStats();
         }
 
+        stopJNI(this);
         this.status = JVMStatus.TERMINATED;
         if (this.terminationCb) {
           this.terminationCb(this.exitCode);
@@ -643,6 +646,7 @@ class JVM {
     if (this.status === JVMStatus.TERMINATED) return;
     this.exitCode = status;
     this.status = JVMStatus.TERMINATING;
+    stopJNI(this);
     stopChildProcesses(this);
     stopLoopbackSockets(this);
     closeDirectories(this);
@@ -751,8 +755,12 @@ class JVM {
   }
 
   /**
-   * Register native methods with the virtual machine.
+   * Authorize a host-supplied JNI library and its exact native entry points.
    */
+  public registerJNILibrary(options: JNILibrary): void {
+    registerJNI(this,options);
+  }
+
   public registerNatives(newNatives: { [clsName: string]: { [methSig: string]: Function } }): void {
     var clsName: string, methSig: string;
     for (clsName in newNatives) {

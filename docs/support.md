@@ -205,3 +205,8 @@ grunt --stack test-modern-java17 --grunt-ignore-compile-errors
 The compiler manifest enumerates the full Kotlin, Scala, Groovy, Clojure, and
 JRuby script set; use it rather than a hand-maintained partial list when
 certifying a release.
+
+## JNI host integration
+
+The [Linux Node JNI bridge](jni.md) lets a host application register selected
+methods of a trusted native library. Chromium does not load shared objects.

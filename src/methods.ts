@@ -1,3 +1,4 @@
+import {loadJNI, tryJNI} from './JNI';
 import {readMapped, storeMapped} from './MappedFiles';
 import {constructReference, constructSoftReference, readSoftReference, reachabilityFence} from './ReferenceProcessing';
 import {Flags, descriptor2typestr, forwardResult, initString, reescapeJVMName, getTypes} from './util';
@@ -290,24 +291,12 @@ var trapped_methods: { [clsName: string]: { [methodName: string]: Function } } =
     '<init>(Ljava/lang/Object;Ljava/lang/ref/ReferenceQueue;)V': constructReference
   },
   'java/lang/System': {
-    'loadLibrary(Ljava/lang/String;)V': function (thread: JVMThread, libName: JVMTypes.java_lang_String): void {
-      // Some libraries test if native libraries are available,
-      // and expect an exception if they are not.
-      // List all of the native libraries we support.
-      var lib = libName.toString();
-      switch (lib) {
-        case 'zip':
-        case 'net':
-        case 'nio':
-        case 'awt':
-        case 'fontmanager':
-        case 'management':
-          return;
-        default:
-          thread.throwNewException('Ljava/lang/UnsatisfiedLinkError;', `no ${lib} in java.library.path`);
-          break;
-      }
-    }
+    'loadLibrary(Ljava/lang/String;)V': (thread: JVMThread, name: any) => loadJNI(thread,name,false),
+    'load(Ljava/lang/String;)V': (thread: JVMThread, name: any) => loadJNI(thread,name,true)
+  },
+  'java/lang/Runtime': {
+    'loadLibrary(Ljava/lang/String;)V': (thread: JVMThread, self: any, name: any) => loadJNI(thread,name,false),
+    'load(Ljava/lang/String;)V': (thread: JVMThread, self: any, name: any) => loadJNI(thread,name,true)
   },
   'java/lang/Terminator': {
     'setup()V': function (thread: JVMThread): void {
@@ -939,7 +928,10 @@ export class Method extends AbstractMethodField {
       this.code = trappedMethod;
       this.accessFlags.setNative(true);
     } else if (this.accessFlags.isNative()) {
-      if (this.signature.indexOf('registerNatives()V', 0) < 0 && this.signature.indexOf('initIDs()V', 0) < 0) {
+      // Only the retained SDK uses VM-internal registration stubs. The offline
+      // class reader has no live class loader.
+      if ((this.signature !== 'registerNatives()V' && this.signature !== 'initIDs()V') ||
+          (this.cls.getLoader() && this.cls.getLoader().getLoaderObject())) {
         // The first version of the native method attempts to fetch itself and
         // rewrite itself.
         var self = this;
@@ -948,6 +940,7 @@ export class Method extends AbstractMethodField {
           var jvm = thread.getJVM(),
             c = jvm.getNative(clsName, self.signature);
           if (c == null) {
+            if (tryJNI(thread,self,arguments)) return;
             thread.throwNewException('Ljava/lang/UnsatisfiedLinkError;', `Native method '${self.getFullSignature()}' not implemented.\nPlease fix or file a bug at https://github.com/plasma-umass/doppio/issues`);
           } else {
             self.code = c;

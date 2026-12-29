@@ -65,9 +65,11 @@ export function checkPackageArtifactContract(sources) {
     'bin',
     'dist',
     'docs/README.md',
+    'docs/jni.md',
     'docs/modern-java.md',
     'docs/support.md',
     'install.js',
+    'native/jni_bridge.c',
     'prepack.cjs',
     'types/public.d.ts'
   ];
