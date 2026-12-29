@@ -2,10 +2,12 @@ package sun.font;
 
 import java.awt.Font;
 import java.awt.FontFormatException;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -19,6 +21,7 @@ public final class DoppioFontManager implements FontManager {
   private static final String[] LOGICAL = {"Dialog", "DialogInput", "SansSerif", "Serif", "Monospaced"};
   private static final String[] FAMILIES = {"DejaVu Sans", "DejaVu Serif", "DejaVu Sans Mono"};
   private static final String[] STYLES = {"plain", "bold", "italic", "bolditalic"};
+  private final Map<String, ByteBuffer> widths = new HashMap<>();
   private final Map<String, File> files = new HashMap<>();
   private final Map<String, Font2D> faces = new HashMap<>();
   private final Map<String, Font2D> registered = new HashMap<>();
@@ -47,10 +50,41 @@ public final class DoppioFontManager implements FontManager {
     return file;
   }
 
-  private static final class LogicalFace extends TrueTypeFont {
-    final String logicalFamily;
-    LogicalFace(String path, String family, int style) throws FontFormatException {
+  // Only faces created from our own resources can use the companion
+  // tables. User-supplied fonts with matching names may have different glyphs.
+  private static class PackagedFace extends TrueTypeFont {
+    final String resource;
+    PackagedFace(String path, String resource) throws FontFormatException {
       super(path, null, 0, true);
+      this.resource = resource;
+    }
+  }
+
+  synchronized ByteBuffer deviceMetrics(TrueTypeFont face) {
+    // Without a TrueType font program the reference scaler uses unhinted
+    // advances even if the face contains a device table.
+    if (!(face instanceof PackagedFace))
+      return face.getTableSize(0x6670676d) == 0 ? null : face.getTableBuffer(0x68646d78); // fpgm, hdmx
+    String name = ((PackagedFace)face).resource.replace(".ttf", ".hdmx");
+    ByteBuffer data = widths.get(name);
+    if (data != null) return data;
+    try (InputStream input = DoppioFontManager.class.getResourceAsStream("/fonts/" + name)) {
+      if (input == null) throw new IOException("Missing device metrics " + name);
+      ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+      byte[] block = new byte[16384];
+      for (int n; (n = input.read(block)) != -1;) bytes.write(block, 0, n);
+      data = ByteBuffer.wrap(bytes.toByteArray()).asReadOnlyBuffer();
+      widths.put(name, data);
+      return data;
+    } catch (IOException unavailable) {
+      throw new InternalError("Cannot open packaged font metrics " + name, unavailable);
+    }
+  }
+
+  private static final class LogicalFace extends PackagedFace {
+    final String logicalFamily;
+    LogicalFace(String path, String resource, String family, int style) throws FontFormatException {
+      super(path, resource);
       this.logicalFamily = family;
       this.style = style;
     }
@@ -72,7 +106,7 @@ public final class DoppioFontManager implements FontManager {
       String name = FAMILIES[physical].replace(" ", "") + ((style & Font.BOLD) == 0 ? "" : "-Bold") + ".ttf";
       try {
         String path = materialize(name).getPath();
-        value = logical ? new LogicalFace(path, family, style) : new TrueTypeFont(path, null, 0, true);
+        value = logical ? new LogicalFace(path, name, family, style) : new PackagedFace(path, name);
       } catch (IOException | FontFormatException unavailable) {
         throw new InternalError("Cannot open packaged font " + name, unavailable);
       }

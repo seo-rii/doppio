@@ -59,7 +59,7 @@ test('verify desktop Code, release selection and immutable stock inputs', t => {
 test('packaged headless fonts include each source file and its notices', () => {
   const jar = path.join(root, 'vendor/java_home/lib/doppio.jar');
   const files = ['AUTHORS.txt', 'LICENSE.txt', ...['DejaVuSans', 'DejaVuSansMono', 'DejaVuSerif']
-    .flatMap(name => [name + '.ttf', name + '-Bold.ttf'])];
+    .flatMap(name => [name + '.ttf', name + '-Bold.ttf', name + '.hdmx', name + '-Bold.hdmx'])];
   for (const file of files) {
     const entry = execFileSync('unzip', ['-p', jar, 'fonts/' + file], {timeout: 10000});
     const source = require('node:fs').readFileSync(path.join(root, 'classes/fonts', file));

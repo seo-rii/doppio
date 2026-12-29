@@ -13,6 +13,7 @@ import java.nio.ByteBuffer;
 final class DoppioStrike extends FontStrike {
   private final TrueTypeFont face;
   private final ByteBuffer widths;
+  private final ByteBuffer hinted;
   private final int metricsCount;
   private final int units;
   private final AffineTransform user;
@@ -31,6 +32,8 @@ final class DoppioStrike extends FontStrike {
     metricsCount = horizontal.getShort(34) & 0xffff;
     if (units < 16 || units > 16384 || metricsCount == 0 || widths == null || metricsCount * 4 > widths.limit())
       throw new InternalError("Invalid TrueType horizontal metrics");
+
+    hinted = deviceWidths(description);
 
     // glyphTx maps em units to device space. Swing requests advances in
     // user space, while non-fractional advances are rounded on the device.
@@ -68,6 +71,30 @@ final class DoppioStrike extends FontStrike {
         1, 0, leading.x, leading.y, maximum.x, maximum.y);
   }
 
+  // OpenType hdmx stores grid-fitted advances for unrotated square pixels.
+  // Fractional and transformed requests continue using the design metrics.
+  private ByteBuffer deviceWidths(FontStrikeDesc description) {
+    AffineTransform tx = description.glyphTx;
+    int size = (int)tx.getScaleY();
+    if (description.fmHint == 2 || size <= 0 || size > 255 || tx.getScaleY() != size ||
+        tx.getScaleX() != size || tx.getShearY() != 0 || tx.getShearX() != 0) return null;
+    ByteBuffer data = DoppioFontManager.INSTANCE.deviceMetrics(face);
+    if (data == null || data.limit() < 8 || data.getShort(0) != 0) return null;
+    int records = data.getShort(2) & 0xffff;
+    int stride = data.getInt(4);
+    if (stride < getNumGlyphs() + 2 || records > (data.limit() - 8) / stride) return null;
+    for (int i = 0; i < records; i++) {
+      int start = 8 + i * stride;
+      if ((data.get(start) & 255) == size) {
+        ByteBuffer row = data.duplicate();
+        row.position(start + 2);
+        row.limit(start + 2 + getNumGlyphs());
+        return row.slice();
+      }
+    }
+    return null;
+  }
+
   private static Point2D.Float vector(AffineTransform transform, float x, float y) {
     Point2D.Float result = new Point2D.Float(x, y);
     transform.deltaTransform(result, result);
@@ -83,7 +110,9 @@ final class DoppioStrike extends FontStrike {
     // The trailing left side bearings share the last full advance entry.
     int advance = widths.getShort(4 * Math.min(glyph, metricsCount - 1)) & 0xffff;
     Point2D.Float position = vector(device, advance, 0);
-    if (desc.fmHint != 2) {
+    if (hinted != null) {
+      position.x = hinted.get(glyph) & 255;
+    } else if (desc.fmHint != 2) {
       if (position.y == 0) position.x = Math.round(position.x);
       else if (position.x == 0) position.y = Math.round(position.y);
     }
@@ -158,6 +187,10 @@ final class DoppioStrike extends FontStrike {
 
   void getGlyphImageBounds(int glyph, Point2D.Float origin, Rectangle bounds) {
     GeneralPath path = deviceOutline(glyph);
+    if (path.getCurrentPoint() == null) {
+      bounds.setBounds(Math.round(origin.x), Math.round(origin.y), 0, 0);
+      return;
+    }
     path.transform(AffineTransform.getTranslateInstance(Math.round(origin.x), Math.round(origin.y)));
     bounds.setBounds(path.getBounds());
   }

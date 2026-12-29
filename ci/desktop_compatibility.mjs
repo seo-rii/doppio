@@ -30,7 +30,7 @@ await runFileMatrix({
         'layout|ranges|bounds',
         'raster|metrics|triangle|clip|antialias|copy|blend|swing',
         'opentype|collection|file|stream|cmap|invalid',
-        'strike|advance|line|glyph|bounds|transform|register',
+        'strike|advance|hdmx|line|glyph|bounds|transform|register',
         'logical|families|metrics|monospaced|outlines',
         'layout|nfc|rtl|arabic|kerning|ligatures',
         ''

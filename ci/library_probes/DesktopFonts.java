@@ -32,6 +32,13 @@ public class DesktopFonts {
         .putShort(42,(short)500).array());
     tables.put("hhea", ByteBuffer.allocate(36).putInt(0x10000).putShort((short)800).putShort((short)-200)
         .putShort((short)0).putShort((short)500).putShort(34,(short)2).array());
+    if (family.equals("Orbit Mono")) {
+      // A small TrueType font program (set vector to Y, then back to X)
+      // and grid-fitted widths for two device sizes. Unlisted sizes and
+      // fractional requests must still use the design advances.
+      tables.put("fpgm", new byte[]{0, 1});
+      tables.put("hdmx", new byte[]{0,0,0,2,0,0,0,4, 12,7,6,7, 20,11,10,11});
+    }
     tables.put("hmtx", ByteBuffer.allocate(8).putInt(500 << 16).putInt(500 << 16).array());
     tables.put("maxp", ByteBuffer.allocate(32).putInt(0x10000).putShort((short)2).putShort((short)3)
         .putShort((short)1).putShort(14,(short)1).array());
@@ -59,7 +66,8 @@ public class DesktopFonts {
     }
     tables.put("name", name.array());
     int start = image.position();
-    image.putInt(0x10000).putShort((short)tables.size()).putShort((short)128).putShort((short)3).putShort((short)16);
+    image.putInt(0x10000).putShort((short)tables.size()).putShort((short)128).putShort((short)3)
+        .putShort((short)(tables.size() * 16 - 128));
     int offset = start + 12 + 16 * tables.size();
     for (Map.Entry<String,byte[]> entry : tables.entrySet()) {
       byte[] data = entry.getValue();
@@ -185,6 +193,9 @@ public class DesktopFonts {
     Font plain = new Font("Dialog", Font.PLAIN, 24);
     FontRenderContext frc = new FontRenderContext(null, true, true);
     double upright = plain.createGlyphVector(frc, "|").getVisualBounds().getWidth();
+    GlyphVector spaced = plain.createGlyphVector(frc, "a A");
+    java.awt.Rectangle gap = spaced.getGlyphPixelBounds(1, frc, 3, -4);
+    check(gap.isEmpty() && gap.x == Math.round(spaced.getGlyphPosition(1).getX() + 3) && gap.y == -4);
     check(plain.deriveFont(Font.ITALIC).createGlyphVector(frc, "|").getVisualBounds().getWidth() > upright);
     check(new Font("Doppio unknown family", Font.PLAIN, 11).getFamily().equals("Dialog"));
     check(ge.getAllFonts().length >= 5);
@@ -238,6 +249,11 @@ public class DesktopFonts {
         check(fonts[0].getName().equals("Orbit Sans") && fonts[1].getFamily().equals("Orbit Mono"));
         check(fonts[1].getPSName().equals("OrbitMono") && fonts[0].getNumGlyphs() == 2);
         check(fonts[1].getSize() == 1 && fonts[0].getStyle() == Font.PLAIN);
+        FontRenderContext grid = new FontRenderContext(null, false, false);
+        check(fonts[1].deriveFont(12f).getStringBounds("AA", grid).getWidth() == 14);
+        check(fonts[1].deriveFont(20f).getStringBounds("AA", grid).getWidth() == 22);
+        check(fonts[1].deriveFont(22f).getStringBounds("AA", grid).getWidth() == 22);
+        close(fonts[1].deriveFont(20f).getStringBounds("AA", new FontRenderContext(null, true, true)).getWidth(), 20);
         check(fonts[1].canDisplay('A') && !fonts[1].canDisplay('B'));
       }
       Font first = Font.createFont(Font.TRUETYPE_FONT, file);
@@ -251,7 +267,7 @@ public class DesktopFonts {
     try { Font.createFonts(new ByteArrayInputStream(new byte[32])); throw new AssertionError(); }
     catch (FontFormatException expected) {}
     System.out.println("opentype|collection|file|stream|cmap|invalid");
-    System.out.println("strike|advance|line|glyph|bounds|transform|register");
+    System.out.println("strike|advance|hdmx|line|glyph|bounds|transform|register");
     logical();
     typography();
   }
