@@ -1,0 +1,107 @@
+package probes;
+
+import java.lang.foreign.*;
+import java.lang.invoke.*;
+import java.nio.file.Path;
+import static java.lang.foreign.ValueLayout.*;
+
+public final class NativeLayouts {
+  static MethodHandle triple;
+  static int throwing(int x) throws Exception { return x; }
+  static int callback(int x) {
+    try { return (int)triple.invokeExact(x)+2; }
+    catch (Throwable failure) { return -1; }
+  }
+  static void check(boolean ok) { if (!ok) throw new AssertionError(); }
+  public static void main(String[] args) throws Throwable {
+    Linker linker=Linker.nativeLinker();
+    StructLayout pair=MemoryLayout.structLayout(JAVA_INT,MemoryLayout.paddingLayout(4),JAVA_DOUBLE);
+    try (Arena arena=Arena.ofConfined()) {
+      SymbolLookup lib=SymbolLookup.libraryLookup(Path.of(args[0]),arena);
+      if (args.length>1 && args[1].equals("restricted")) {
+        try {
+          linker.downcallHandle(lib.findOrThrow("adjust"),FunctionDescriptor.of(JAVA_LONG,JAVA_LONG));
+          throw new AssertionError();
+        } catch (IllegalArgumentException expected) { System.out.println("mismatch"); }
+        try {
+          var unchecked=linker.downcallHandle(lib.findOrThrow("mark"),FunctionDescriptor.of(ADDRESS,ADDRESS));
+          MemorySegment ignored=(MemorySegment)unchecked.invokeExact(MemorySegment.ofAddress(1024));
+          throw new AssertionError(ignored);
+        } catch (IllegalArgumentException expected) { System.out.println("raw-denied"); }
+        return;
+      }
+      var adjust=linker.downcallHandle(lib.findOrThrow("adjust"),FunctionDescriptor.of(pair,pair,JAVA_DOUBLE),
+          Linker.Option.captureCallState("errno"));
+      MemorySegment state=arena.allocate(Linker.Option.captureStateLayout());
+      var sample=MemoryLayout.structLayout(pair,pair);
+      MemorySegment data=arena.allocate(sample);
+      data.set(JAVA_INT,0,7);
+      data.set(JAVA_DOUBLE,8,3.25);
+      MemorySegment input=data.asSlice(0,pair);
+      MemorySegment result=(MemorySegment)adjust.invokeExact((SegmentAllocator)arena,state,input,2.0);
+      check(state.get(JAVA_INT,0)==63 && input.get(JAVA_INT,0)==7);
+      check(result.get(JAVA_INT,0)==17 && result.get(JAVA_DOUBLE,8)==6.5);
+      System.out.println("struct|argument|return|padding|allocator|errno");
+      data.asSlice(16,pair).copyFrom(result);
+      var combine=linker.downcallHandle(FunctionDescriptor.of(JAVA_DOUBLE,sample));
+      check((double)combine.invokeExact(lib.findOrThrow("combine"),data)==133.25);
+      var slot=MemoryLayout.unionLayout(JAVA_LONG,JAVA_DOUBLE);
+      var shift=linker.downcallHandle(lib.findOrThrow("shift_bits"),FunctionDescriptor.of(JAVA_LONG,slot));
+      MemorySegment word=arena.allocate(slot);
+      word.set(JAVA_LONG,0,0x1234567890123456L);
+      check((long)shift.invokeExact(word)==0x091a2b3c48091a2bL);
+      SequenceLayout coordinates=MemoryLayout.sequenceLayout(3,JAVA_INT);
+      StructLayout points=MemoryLayout.structLayout(coordinates);
+      MemorySegment coords=arena.allocate(points);
+      coords.set(JAVA_INT,0,3); coords.set(JAVA_INT,4,-26); coords.set(JAVA_INT,8,8);
+      var sumPoints=linker.downcallHandle(lib.findOrThrow("sum_points"),FunctionDescriptor.of(JAVA_INT,points));
+      check((int)sumPoints.invokeExact(coords)==-15);
+      System.out.println("nested|unbound|union|array");
+      FunctionDescriptor sequence=FunctionDescriptor.of(JAVA_LONG,coordinates);
+      check(sequence.toMethodType().equals(MethodType.methodType(long.class,MemorySegment.class)));
+      check(sequence.equals(FunctionDescriptor.of(JAVA_LONG,coordinates)));
+      check(ADDRESS.withTargetLayout(sample).withName("p").toString().equals("a8(p):[[i4x4d8][i4x4d8]]"));
+      check(slot.toString().equals("[j8|d8]") && sequence.toString().equals("([3:i4])j8"));
+      check(FunctionDescriptor.ofVoid(JAVA_INT).toString().equals("(i4)v"));
+      try {
+        linker.downcallHandle(sequence);
+        throw new AssertionError();
+      } catch (IllegalArgumentException expected) { }
+      try {
+        FunctionDescriptor.ofVoid(MemoryLayout.paddingLayout(4));
+        throw new AssertionError();
+      } catch (IllegalArgumentException expected) { }
+      System.out.println("descriptor|carriers|invalid");
+      var pointer=linker.downcallHandle(lib.findOrThrow("mark"),
+          FunctionDescriptor.of(ADDRESS.withTargetLayout(JAVA_INT),ADDRESS));
+      MemorySegment buf=arena.allocate(8,4);
+      MemorySegment alias=(MemorySegment)pointer.invokeExact(buf);
+      check(alias.address()==buf.address()+4 && alias.byteSize()==4 && buf.get(JAVA_INT,0)==71);
+      alias.set(JAVA_INT,0,-36);
+      check(buf.get(JAVA_INT,4)==-36);
+      check(((MemorySegment)pointer.invokeExact(MemorySegment.NULL)).address()==0);
+      System.out.println("pointer|interior|alias|null");
+      var sum=linker.downcallHandle(lib.findOrThrow("accumulate"),
+          FunctionDescriptor.of(JAVA_DOUBLE,JAVA_INT,JAVA_DOUBLE,JAVA_DOUBLE,JAVA_DOUBLE),
+          Linker.Option.firstVariadicArg(1));
+      check((double)sum.invokeExact(3,1.25,2.5,-7.0)==-3.25);
+      System.out.println("variadic|promoted");
+      var unary=FunctionDescriptor.of(JAVA_INT,JAVA_INT);
+      triple=linker.downcallHandle(lib.findOrThrow("triple"),unary);
+      MethodHandle throwing=MethodHandles.lookup().findStatic(NativeLayouts.class,"throwing",unary.toMethodType());
+      try {
+        linker.upcallStub(throwing,unary,arena);
+        throw new AssertionError("declared exception accepted");
+      } catch (IllegalArgumentException expected) { System.out.println("reject-throwing"); }
+      var stub=linker.upcallStub(MethodHandles.lookup().findStatic(NativeLayouts.class,"callback",unary.toMethodType()),
+          unary,arena);
+      var apply=linker.downcallHandle(lib.findOrThrow("transform"),FunctionDescriptor.of(JAVA_INT,ADDRESS,JAVA_INT));
+      check((int)apply.invokeExact(stub,6)==43);
+      System.out.println("upcall|nested-native|callback");
+    }
+    try {
+      int n=(int)triple.invokeExact(1);
+      throw new AssertionError(n);
+    } catch (IllegalStateException expected) { System.out.println("closed"); }
+  }
+}

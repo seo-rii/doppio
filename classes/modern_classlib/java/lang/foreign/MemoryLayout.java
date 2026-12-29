@@ -79,6 +79,36 @@ abstract class DoppioLayout implements MemoryLayout {
     this.alignment = alignment;
     this.label = name;
   }
+  public final String toString() {
+    String name=label==null ? "" : "("+label+")";
+    if (this instanceof PaddingLayout) return "x"+size+name;
+    long natural;
+    String text;
+    if (this instanceof ValueLayout) {
+      ValueLayout value=(ValueLayout)this;
+      Class<?> type=value.carrier();
+      char kind=type==boolean.class ? 'z' : type==long.class ? 'j' :
+          this instanceof AddressLayout ? 'a' : type.getName().charAt(0);
+      if (value.order()==java.nio.ByteOrder.BIG_ENDIAN) kind=Character.toUpperCase(kind);
+      natural=size;
+      text=String.valueOf(kind)+size;
+      if (this instanceof AddressLayout) {
+        MemoryLayout target=((AddressLayout)this).targetLayout().orElse(null);
+        if (target!=null) name+=":"+target;
+      }
+    } else if (this instanceof SequenceLayout) {
+      SequenceLayout sequence=(SequenceLayout)this;
+      natural=sequence.elementLayout().byteAlignment();
+      text="["+sequence.elementCount()+":"+sequence.elementLayout()+"]";
+    } else {
+      GroupLayout group=(GroupLayout)this;
+      natural=DoppioGroup.natural(group.memberLayouts());
+      java.util.StringJoiner fields=new java.util.StringJoiner(this instanceof UnionLayout ? "|" : "","[","]");
+      for (MemoryLayout field : group.memberLayouts()) fields.add(field.toString());
+      text=fields.toString();
+    }
+    return (natural==alignment ? "" : alignment+"%")+text+name;
+  }
   public final long byteSize() { return size; }
   public final long byteAlignment() { return alignment; }
   public final Optional<String> name() { return Optional.ofNullable(label); }

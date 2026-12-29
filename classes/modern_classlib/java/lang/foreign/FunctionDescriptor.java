@@ -36,10 +36,24 @@ final class DoppioDescriptor implements FunctionDescriptor {
   DoppioDescriptor(MemoryLayout result, MemoryLayout[] args) {
     this.result = result;
     this.args = List.of(args);
+    if (result instanceof PaddingLayout || this.args.stream().anyMatch(x -> x instanceof PaddingLayout))
+      throw new IllegalArgumentException("Unexpected padding layout");
+  }
+  public boolean equals(Object other) {
+    if (!(other instanceof DoppioDescriptor)) return false;
+    DoppioDescriptor that=(DoppioDescriptor)other;
+    return Objects.equals(result,that.result) && args.equals(that.args);
+  }
+  public int hashCode() { return Objects.hash(args,result); }
+  public String toString() {
+    StringBuilder text=new StringBuilder("(");
+    for (MemoryLayout arg : args) text.append(arg);
+    return text.append(')').append(result==null ? "v" : result.toString()).toString();
   }
   public Optional<MemoryLayout> returnLayout() { return Optional.ofNullable(result); }
   public List<MemoryLayout> argumentLayouts() { return args; }
   private static Class<?> carrier(MemoryLayout layout) {
+    if (layout instanceof GroupLayout || layout instanceof SequenceLayout) return MemorySegment.class;
     if (!(layout instanceof ValueLayout)) throw new IllegalArgumentException("Scalar layout required");
     return ((ValueLayout)layout).carrier();
   }

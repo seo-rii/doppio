@@ -53,6 +53,10 @@ static void *run(void *argument) {
     if ((*e)->ExceptionCheck(e)) (*e)->ExceptionDescribe(e);
     else if (n==w->id+120) w->ok=1;
   }
+  /* Detach must release outstanding JNI locks, including recursive holds. */
+  if (w->id==0 && ((*e)->MonitorEnter(e,w->owner)!=JNI_OK ||
+                   (*e)->MonitorEnter(e,w->owner)!=JNI_OK ||
+                   (*e)->MonitorExit(e,w->owner)!=JNI_OK)) w->ok=0;
   if ((*vm)->DetachCurrentThread(vm)!=JNI_OK ||
       (*vm)->GetEnv(vm,&again,JNI_VERSION_1_8)!=JNI_EDETACHED || again) w->ok=0;
   return NULL;

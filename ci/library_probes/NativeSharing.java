@@ -57,7 +57,7 @@ public final class NativeSharing {
       worker.join(5000);
       check(!worker.isAlive());
     }
-    check(count.get()==4);
-    System.out.println("pthread|4 callbacks|group|daemon|nested|detached|joined");
+    synchronized (NativeSharing.class) { check(count.get()==4); }
+    System.out.println("pthread|4 callbacks|group|daemon|nested|detached|joined|unlocked");
   }
 }

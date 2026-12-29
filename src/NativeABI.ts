@@ -1,0 +1,252 @@
+import * as util from './util';
+import type {JVMThread} from './threading';
+import Long from './gLong';
+import {ThreadStatus} from './enums';
+
+const invalid='Ljava/lang/IllegalArgumentException;';
+const closed='Ljava/lang/IllegalStateException;';
+const segment='java/lang/foreign/DoppioSegment/';
+const fn='java/lang/foreign/DoppioLinker$Function/';
+
+interface Shape {
+  text: string;
+  result: string;
+  arguments: string[];
+}
+interface Call {
+  thread: JVMThread;
+  shape: Shape;
+  state: {[i:number]:number};
+  views: any[];
+  output: Buffer;
+  pointers: {base:Long; index:number; size:number}[];
+  data: Buffer;
+  error?: any;
+}
+
+/** Parse only the host registration. Parentheses declare synchronous
+ * callbacks. The Java descriptor represents such an argument as ADDRESS. */
+function parse(text: string): Shape {
+  const bad=()=>new TypeError('Invalid native ABI signature');
+  if (text.length>512) throw bad();
+  let i=0;
+  function type(depth: number): string {
+    const start=i, ch=text[i++];
+    if (!ch || depth>16) throw bad();
+    if ('ZBCSIJFD'.indexOf(ch)>=0 || (!depth && ch==='P') || (!start && ch==='V')) return ch;
+    if (ch==='(' && !depth && start) {
+      const end=text.indexOf(')',i);
+      if (end<0 || !/^[VZBCSIJFD][ZBCSIJFD]{0,32}$/.test(text.slice(i,end))) throw bad();
+      i=end+1;
+    } else if (ch==='{') {
+      let count=0;
+      while (text[i]!=='}') { type(depth+1); count++; }
+      i++;
+      if (count<1 || count>256) throw bad();
+    } else throw bad();
+    return text.slice(start,i);
+  }
+  const result=type(0), args:string[]=[];
+  let variadic=false;
+  while (i<text.length) {
+    if (text[i]===':') {
+      if (variadic) throw bad();
+      variadic=true;
+      i++;
+      continue;
+    }
+    const arg=type(0);
+    if (variadic && 'ZBCSF'.indexOf(arg)>=0) throw bad();
+    args.push(arg);
+  }
+  if (args.length>32) throw bad();
+  return {text,result,arguments:args};
+}
+function read(bytes:Buffer, offset=0): Long {
+  return Long.fromBits(bytes.readInt32LE(offset),bytes.readInt32LE(offset+4));
+}
+function put(bytes:Buffer, offset:number, value:Long): void {
+  bytes.writeInt32LE(value.getLowBits(),offset);
+  bytes.writeInt32LE(value.getHighBits(),offset+4);
+}
+
+export class NativeLibrary {
+  public symbols=new Map<string,string>();
+  private exports: Shape[]=[];
+  private socket:any;
+  private opened=false;
+  private binding:any;
+  private tokens=new Set<object>();
+  private opening:JVMThread[]=[];
+  private active:Call[]=[];
+  private queue:Call[]=[];
+  private bytes=Buffer.alloc(0);
+
+  constructor(public name:string, public path:string, private addon:string, symbols:Map<string,string>) {
+    symbols.forEach((value,key)=>{
+      this.exports.push(parse(value));
+      this.symbols.set(key,value.replace(/\([^)]*\)/g,'P'));
+    });
+  }
+
+  public open(thread:JVMThread, token:object): void {
+    this.tokens.add(token);
+    if (this.opened) return;
+    thread.setStatus(ThreadStatus.ASYNC_WAITING);
+    this.opening.push(thread);
+    if (this.socket) return;
+    try {
+      const host=<any>process;
+      if (host.platform!=='linux' || typeof host.getBuiltinModule!=='function') return this.fail();
+      this.binding=host.getBuiltinModule('node:module').createRequire(this.addon)(this.addon);
+      const fd=this.binding.openForeign(this.path,24,()=>{});
+      const Socket=host.getBuiltinModule('node:net').Socket;
+      const socket=this.socket=new Socket({fd,readable:true,writable:true});
+      const failure=()=>{ if (this.socket===socket) this.fail(); };
+      socket.on('close',failure);
+      socket.on('error',failure);
+      socket.on('data',(data:Buffer)=>{
+        if (this.socket!==socket) return;
+        try { this.receive(data); } catch (err) { failure(); }
+      });
+      let body='', i=0;
+      this.symbols.forEach((_,key)=>body+=key+'\0'+this.exports[i++].text+'\0');
+      this.send('B',Buffer.from(body));
+    } catch (err) { this.fail(); }
+  }
+
+  private send(tag:string, data=Buffer.alloc(0)): void {
+    const head=Buffer.alloc(5);
+    head.writeUInt32LE(1+data.length,0);
+    head[4]=tag.charCodeAt(0);
+    this.socket.write(Buffer.concat([head,data]));
+  }
+
+  public call(thread:JVMThread,name:string,words:Long[],state:Call['state'],views:any[]=[],memory?:(segment:any)=>Buffer): void {
+    if (!this.opened) return thread.throwNewException(closed,'Native library unavailable');
+    const index=Array.from(this.symbols.keys()).indexOf(name), shape=this.exports[index];
+    if (!shape || !words || words.length!==shape.arguments.length)
+      return thread.throwNewException(invalid,'Invalid native call');
+    const data=Buffer.alloc(4+12*words.length);
+    data.writeUInt32LE(index,0);
+    const call:Call={thread,shape,state,views,output:null,pointers:[],data};
+    try {
+      if (shape.result[0]==='{') {
+        call.output=memory(views[0]);
+        if (!call.output) throw new Error('Missing return storage');
+      }
+      for (let i=0;i<words.length;i++) {
+        const kind=shape.arguments[i], view=views[i+1], pos=4+12*i;
+        if (kind[0]==='(') {
+          const callback=view[segment+'function'];
+          if (!callback || !callback[fn+'target'] || callback[fn+'signature'].toString()!==kind.slice(1,-1))
+            throw new Error('Incompatible callback signature');
+        } else if (kind==='P' || kind[0]==='{') {
+          const bytes=memory(view);
+          if (!bytes && kind==='P') continue;
+          if (!bytes || !bytes.length) throw new Error('Expected an accessible segment');
+          const pointer=this.binding.address(bytes);
+          pointer.copy(data,pos);
+          data.writeUInt32LE(bytes.length,pos+8);
+          if (kind==='P') call.pointers.push({index:i+1,base:read(pointer),size:bytes.length});
+        } else put(data,pos,words[i]);
+      }
+    } catch (err) { return thread.throwNewException(invalid,String(err)); }
+    thread.setStatus(ThreadStatus.ASYNC_WAITING);
+    const top=this.active[this.active.length-1];
+    if (top && top.thread!==thread) this.queue.push(call);
+    else this.submit(call);
+  }
+  private submit(call:Call):void {
+    this.active.push(call);
+    this.send('F',call.data);
+  }
+  private receive(data:Buffer):void {
+    this.bytes=Buffer.concat([this.bytes,data]);
+    while (this.bytes.length>=40) {
+      const packet=this.bytes, length=packet.readUInt32LE(0);
+      if (length>32*1024*1024) return this.fail();
+      if (packet.length<40+length) return;
+      const result=packet.slice(40,40+length);
+      this.bytes=packet.slice(40+length);
+      const op=packet.toString('ascii',20,40).split('\0')[0];
+      if (op==='upcall') {
+        this.callback(packet.readUInt32LE(4),result);
+        continue;
+      }
+      if (op!=='done' || packet.readUInt32LE(4)!==0) return this.fail();
+      if (!this.opened) {
+        this.opened=true;
+        for (const thread of this.opening.splice(0)) thread.asyncReturn();
+        continue;
+      }
+      const call=this.active.pop();
+      if (call.state) call.state[0]=packet.readInt32LE(8);
+      if (call.error) call.thread.throwException(call.error);
+      else this.complete(call,result);
+      if (!this.active.length && this.queue.length) this.submit(this.queue.shift());
+    }
+  }
+  private complete(call:Call,result:Buffer):void {
+    let value=Long.ZERO;
+    if (call.output) {
+      if (result.length>call.output.length) return call.thread.throwNewException(invalid,'Struct return size mismatch');
+      result.copy(call.output);
+    } else if (call.shape.result==='P') {
+      // A returned pointer may only refer back into a live input segment.
+      // Transport a view index and relative offset instead of a host address.
+      const pointer=read(result);
+      if (!pointer.isZero()) {
+        const match=call.pointers.find(p=>{
+          const delta=pointer.subtract(p.base);
+          return !delta.isNegative() && delta.toNumber()<=p.size;
+        });
+        if (!match) return call.thread.throwNewException(invalid,'Untracked pointer result');
+        value=Long.fromBits(pointer.subtract(match.base).getLowBits(),match.index);
+      }
+    } else value=read(result);
+    call.thread.asyncReturn(value,null);
+  }
+  private callback(index:number,body:Buffer):void {
+    const call=this.active[this.active.length-1], socket=this.socket;
+    const words: Long[]=[];
+    for (let i=0;i<body.length;i+=8) words.push(read(body,i));
+    const values=util.newArrayFromData<any>(call.thread,call.thread.getBsCl(),'[J',words);
+    call.views[index+1]['nativeCallback([J)J'](call.thread,[values],(err:any,result:Long)=>{
+      if (this.socket!==socket) return;
+      call.thread.setStatus(ThreadStatus.ASYNC_WAITING);
+      const reply=Buffer.alloc(8);
+      if (err) call.error=err;
+      else put(reply,0,result);
+      this.send('=',reply);
+    });
+  }
+  public release(token:object):void {
+    if (this.tokens.delete(token) && this.tokens.size===0) this.stop();
+  }
+  private fail():void {
+    const waiting=this.opening.splice(0);
+    const pending=this.active.concat(this.queue);
+    this.stop();
+    for (const t of waiting) t.throwNewException(invalid,'Failed to load native symbols');
+    const seen=new Set<JVMThread>();
+    for (const call of pending) if (!seen.has(call.thread)) {
+      seen.add(call.thread);
+      call.thread.throwNewException(closed,'Native library stopped');
+    }
+  }
+  public stop():void {
+    if (this.socket) {
+      if (this.active.length || !this.opened) this.socket.destroy();
+      else this.socket.end(Buffer.from([1,0,0,0,81]));
+    }
+    this.socket=null;
+    this.binding=null;
+    this.tokens.clear();
+    this.active=[];
+    this.queue=[];
+    this.opening=[];
+    this.opened=false;
+    this.bytes=Buffer.alloc(0);
+  }
+}

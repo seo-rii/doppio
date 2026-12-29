@@ -58,8 +58,8 @@ stream, local references, pending exception and Java platform thread. The
 attachment arguments supply the group and name. Native code must detach
 each worker before it exits, and join workers before unloading the library.
 Detaching inside a Java-to-native callback returns `JNI_ERR`. Ordinary and
-daemon attachment, nested callbacks and Java join are exercised on both
-release profiles.
+daemon attachment, nested callbacks, release of JNI monitors at detach
+and Java join are exercised on both release profiles.
 
 Direct buffers share the original byte storage. Guest offsets are translated
 inside the binding. Java receives no host pointer. As with the JDK, the
@@ -140,3 +140,51 @@ call-state segment stay acquired across each call. The comparison includes
 a native `errno` value, signed zero, narrow arguments, 64-bit results,
 two overlapping arenas and invocation after close. Unlisted symbols stay
 hidden. JNI grants and foreign function grants are independent.
+
+## Java 25 in-process C calls
+
+Use the same Node-API binding built above for Java 25 libraries that
+need aggregate types, pointers, variable arguments or callbacks. Each
+registration chooses one transport. The binding runs in the host process
+and requires trusted Java and native code.
+
+```js
+vm.registerForeignLibrary({
+  name: 'layouts',
+  path: '/opt/example/liblayouts.so',
+  binding: '/path/to/doppio-jni.node',
+  symbols: {
+    adjust: '{ID}{ID}D',
+    mark: 'PP',
+    accumulate: 'DI:DDD',
+    transform: 'I(II)I'
+  }
+});
+```
+
+The binding uses libffi's default calling convention on 64-bit
+little-endian Linux. In addition to the scalar letters above it accepts
+
+* Braces for naturally aligned structures. `{ID}` describes a 32-bit
+  integer and a double. Specify the four padding bytes in the Java
+  layout. The binding checks the offsets before calling C. Nest braces
+  for substructures or a fixed array, as in `{{III}}` for a structure
+  containing three integers in an array. An equal-width scalar union uses
+  the corresponding single-field structure with integer priority.
+* `P` for a null pointer or a live native segment. A returned pointer
+  must point into an input segment. Doppio returns an alias of that segment
+  with the target layout's size. Raw numeric addresses, pointers inside
+  aggregates and foreign allocations of unknown size are unsupported.
+* A colon before the promoted variadic arguments. Each registration fixes
+  one signature and one arity, including the variadic part.
+* Parentheses for a scalar callback signature. Pass a Java upcall stub in
+  the corresponding address argument. Calls back into Java must be synchronous
+  on the calling native thread. Nested calls into the library are supported.
+
+A function must respect the size and access rights of every buffer and
+must never retain the pointers or callbacks after returning. The symbol
+arena, argument segments, result storage and optional call-state segment
+are held for the call. Doppio rejects guest declarations incompatible
+with the registration. It cannot verify a registration against C source.
+Use up to 32 arguments and 512 characters per signature. The [native probes](https://github.com/seo-rii/doppio/blob/modern/ci/library_probes/NativeLayouts.java)
+include a struct return with an allocator and captured errno.

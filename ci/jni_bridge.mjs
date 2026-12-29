@@ -27,7 +27,10 @@ const nodeInclude=process.env.NODE_INCLUDE_DIR || path.resolve(path.dirname(proc
 const binding=path.join(temp,'doppio.node'), shared=path.join(temp,'libshared.so');
 cc('-fPIC','-shared','-I'+nodeInclude,'native/jni_node.c','-lffi','-ldl','-pthread','-o',binding);
 cc('-fPIC','-shared','ci/library_probes/NativeSharing.c','-pthread','-o',shared);
-const hashFiles=()=>[helper,library,bad,binding,shared,'native/jni_node.c',
+const layouts=path.join(temp,'liblayouts.so');
+cc('-fPIC','-shared','ci/library_probes/NativeLayouts.c','-o',layouts);
+const hashFiles=()=>[helper,library,bad,binding,shared,layouts,'ci/library_probes/NativeLayouts.c','ci/ffi_host.cjs',
+  'native/jni_node.c','native/ffi_binding.h',
   'ci/library_probes/NativeSharing.c','ci/jni_sharing_host.cjs','native/jni_bridge.c',source,'ci/jni_host.cjs'].map(f=>sha(fs.readFileSync(f)));
 const ledger={commit:revision(),runtime:runtimeSnapshot(root,runner),files:hashFiles(),rows:[]};
 const save=()=>fs.writeFileSync(path.join(temp,'results.json'),JSON.stringify(ledger,null,2)+'\n');
@@ -40,7 +43,7 @@ try {
     const classesPath=path.join(temp,String(release));
     execFileSync(path.join(home,'bin/javac'),['--release',String(release),'-g','-encoding','UTF-8','-proc:none',
       '-d',classesPath,'ci/library_probes/NativeProbe.java','ci/library_probes/NativeSharing.java','ci/library_probes/NativeAccess.java',
-      ...(release===25?['ci/library_probes/NativeForeign.java']:[])]);
+      ...(release===25?['ci/library_probes/NativeForeign.java','ci/library_probes/NativeLayouts.java']:[])]);
     const tree=treeDigest(classesPath);
     let reference;
     for (const [host,mode] of [['jdk','native'],['node','native'],['node','bound'],['node','denied'],['node','restricted'],
@@ -71,7 +74,7 @@ try {
       assert.equal(result.stdout,expected);
     }
     const sharing='native|direct|shared|alias|bulk\nguest|slice|int-view|heap-denied|reentrant\n'+
-      'pthread|4 callbacks|group|daemon|nested|detached|joined\n';
+      'pthread|4 callbacks|group|daemon|nested|detached|joined|unlocked\n';
     for (const host of ['jdk','node']) {
       const result=host==='jdk' ? await runCommand(path.join(home,'bin/java'),[
         '-Xverify:all','--enable-native-access=ALL-UNNAMED','-Djava.library.path='+temp,
@@ -88,6 +91,24 @@ try {
       assert.equal(treeDigest(classesPath),tree);
     }
     if (release===25) {
+      const output=[
+        'struct|argument|return|padding|allocator|errno','nested|unbound|union|array','descriptor|carriers|invalid',
+        'pointer|interior|alias|null','variadic|promoted','reject-throwing','upcall|nested-native|callback','closed',''
+      ].join('\n');
+      for (const [host,mode] of [['jdk','layouts'],['node','layouts'],['node','restricted-layouts']]) {
+        const result=host==='jdk' ? await runCommand(path.join(home,'bin/java'),[
+          '-Xverify:all','--enable-native-access=ALL-UNNAMED','-cp',classesPath,'probes.NativeLayouts',layouts],
+          {cwd:root,timeoutMs}) : await runCommand(process.execPath,['--no-deprecation','ci/ffi_host.cjs',
+          classesPath,binding,layouts,mode==='layouts'?'reference':'restricted'],{cwd:root,timeoutMs});
+        ledger.rows.push({release,host,mode,tree,result});
+        save();
+        console.log(release,host,mode,result.status);
+        assert.equal(result.status,'passed',result.stderr);
+        assert.equal(result.exitCode,0);
+        assert.equal(result.stderr,'');
+        assert.equal(result.stdout,mode==='layouts'?output:'mismatch\nraw-denied\n');
+        assert.equal(treeDigest(classesPath),tree);
+      }
       const mainClass='probes.NativeForeign';
       const expected='wide=9007199254740991\nreal=-0.0|-3.125\nshort=-39\nerrno=123\nshared=123\nclosed\n';
       for (const [host,mode] of [['jdk','scalar'],['node','scalar'],['node','scalar-restricted'],

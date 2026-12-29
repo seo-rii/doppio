@@ -1,4 +1,4 @@
-import {openForeign, closeForeign, lookupForeign, callForeign} from '../ForeignLibraries';
+import {openForeign, closeForeign, lookupForeign, callForeign, callExtended} from '../ForeignLibraries';
 import {foreignSignature, foreignCall, foreignCallback} from '../ForeignCalls';
 import * as JVMTypes from '../../includes/JVMTypes';
 import * as Doppio from '../doppiojvm';
@@ -417,6 +417,22 @@ export default function (): any {
   }
 
   class ForeignLinker {
+    public static 'extended0(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;[J[Ljava/lang/foreign/MemorySegment;[I)J'(
+        thread:JVMThread, token:object, name:JVMTypes.java_lang_String, abi:JVMTypes.java_lang_String,
+        words:JVMTypes.JVMArray<Long>, views:JVMTypes.JVMArray<any>, state:JVMTypes.JVMArray<number>):void {
+      callExtended(thread,token,name.toString(),abi.toString(),words.array,views.array,state && state.array,view=>{
+        const owner=view['java/lang/foreign/DoppioSegment/region'];
+        const start=view['java/lang/foreign/DoppioSegment/start'];
+        const length=view['java/lang/foreign/DoppioSegment/length'];
+        const region=regions.get(owner);
+        if (!region) {
+          if (length===0 && start===0 && owner['java/lang/foreign/DoppioRegion/address'].isZero()) return null;
+          throw new Error('Native pointer requires a live arena allocation');
+        }
+        if (start<0 || length<0 || length>region.size-start) throw new Error('Invalid native segment bounds');
+        return thread.getJVM().getHeap().get_buffer(region.base+start,length);
+      });
+    }
     public static 'open0(Ljava/lang/Object;Ljava/lang/String;)V'(thread: JVMThread, token: object,
         name: JVMTypes.java_lang_String): void {
       openForeign(thread,token,name && name.toString());

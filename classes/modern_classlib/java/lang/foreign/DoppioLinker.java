@@ -5,7 +5,7 @@ import java.nio.ByteOrder;
 import java.util.*;
 import static java.lang.foreign.ValueLayout.*;
 
-/** Scalar calls to host-granted functions, fixed WebAssembly exports and arena-owned guest callbacks.
+/** Native calls to host-granted functions, fixed WebAssembly exports and arena-owned guest callbacks.
  * A numeric address is never a capability to invoke code. */
 public final class DoppioLinker implements Linker, SymbolLookup {
   static final DoppioLinker INSTANCE = new DoppioLinker();
@@ -60,9 +60,10 @@ public final class DoppioLinker implements Linker, SymbolLookup {
     }
   }
 
-  private static char kind(MemoryLayout layout) {
+  static char kind(MemoryLayout layout) {
     if (layout instanceof ValueLayout && layout.byteAlignment() == layout.byteSize()
         && ((ValueLayout)layout).order() == ByteOrder.nativeOrder()) {
+      if (layout instanceof AddressLayout) return 'P';
       if (layout instanceof OfBoolean) return 'Z';
       if (layout instanceof OfByte) return 'B';
       if (layout instanceof OfShort) return 'S';
@@ -76,32 +77,48 @@ public final class DoppioLinker implements Linker, SymbolLookup {
   }
 
   private static String signature(FunctionDescriptor descriptor, Option[] options) {
-    int seen = 0;
+    int seen = 0, variadic = -1;
     for (Option option : options) {
       DoppioOption setting = (DoppioOption)Objects.requireNonNull(option);
       int bit = 1 << setting.kind;
       if ((seen & bit) != 0) throw new IllegalArgumentException("Duplicate linker option");
       seen |= bit;
       if (setting.kind == 2) {
+        variadic = setting.value;
         if (setting.value > descriptor.argumentLayouts().size()) throw new IllegalArgumentException("Invalid variadic index");
         for (int i = setting.value; i < descriptor.argumentLayouts().size(); i++) {
-          if ("IJD".indexOf(kind(descriptor.argumentLayouts().get(i))) < 0)
+          if (descriptor.argumentLayouts().get(i) instanceof ValueLayout &&
+              "IJDP".indexOf(kind(descriptor.argumentLayouts().get(i))) < 0)
             throw new IllegalArgumentException("Variadic arguments must be promoted");
         }
       }
     }
     if ((seen & 3) == 3 || descriptor.argumentLayouts().size() > 32)
-      throw new IllegalArgumentException("Unsupported WebAssembly call shape");
+      throw new IllegalArgumentException("Unsupported native call shape");
     StringBuilder result = new StringBuilder();
-    result.append(descriptor.returnLayout().isPresent() ? kind(descriptor.returnLayout().get()) : 'V');
-    for (MemoryLayout layout : descriptor.argumentLayouts()) result.append(kind(layout));
+    result.append(descriptor.returnLayout().isPresent() ? DoppioNativeCall.shape(descriptor.returnLayout().get()) : "V");
+    int i=0;
+    for (MemoryLayout layout : descriptor.argumentLayouts()) {
+      if (i++==variadic) result.append(':');
+      result.append(DoppioNativeCall.shape(layout));
+    }
+    if (i==variadic) result.append(':');
     return result.toString();
   }
 
   public MemorySegment upcallStub(MethodHandle target, FunctionDescriptor descriptor, Arena arena, Option... options) {
     String abi = signature(descriptor, options);
+    if (DoppioNativeCall.extended(abi)) throw new IllegalArgumentException("Callback requires scalar carriers");
     if (options.length != 0) throw new IllegalArgumentException("Downcall options cannot be used for callbacks");
     if (!target.type().equals(descriptor.toMethodType())) throw new IllegalArgumentException("Wrong callback type");
+    java.lang.reflect.Executable executable=null;
+    try {
+      executable=MethodHandles.reflectAs(java.lang.reflect.Executable.class,target);
+    } catch (IllegalArgumentException | ClassCastException indirect) {
+      // An adapter need not expose a member with an exception table.
+    }
+    if (executable!=null && executable.getExceptionTypes().length!=0)
+      throw new IllegalArgumentException("Callback target declares exceptions");
     DoppioSegment stub = (DoppioSegment)arena.allocate(0);
     stub.function = new Function(null, abi, target.asFixedArity());
     return stub;
@@ -117,6 +134,7 @@ public final class DoppioLinker implements Linker, SymbolLookup {
     try {
       DoppioOption capture = null;
       for (Option option : options) if (((DoppioOption)option).kind == 0) capture = (DoppioOption)option;
+      if (DoppioNativeCall.extended(abi)) return new DoppioNativeCall(abi,descriptor,capture).handle();
       MethodHandle adapter = capture == null ?
           MethodHandles.publicLookup().findStatic(DoppioLinker.class, "invoke",
               MethodType.methodType(Object.class, String.class, MemorySegment.class, Object[].class)) :
@@ -133,7 +151,7 @@ public final class DoppioLinker implements Linker, SymbolLookup {
     }
   }
 
-  private static Function validate(DoppioSegment symbol, String abi) {
+  static Function validate(DoppioSegment symbol, String abi) {
     symbol.arena.check();
     Function function = symbol.function;
     if (function == null || !function.signature.equals(abi))
@@ -143,7 +161,7 @@ public final class DoppioLinker implements Linker, SymbolLookup {
 
   // Transport the raw bits of every scalar, including negative zero and
   // integers outside the precise range of JavaScript Number.
-  private static long bits(char type, Object value) {
+  static long bits(char type, Object value) {
     switch (type) {
       case 'Z': return (boolean)value ? 1 : 0;
       case 'C': return (char)value;
@@ -153,7 +171,7 @@ public final class DoppioLinker implements Linker, SymbolLookup {
     }
   }
 
-  private static Object scalar(char type, long value) {
+  static Object scalar(char type, long value) {
     switch (type) {
       case 'Z': return value != 0;
       case 'B': return (byte)value;
@@ -245,6 +263,14 @@ public final class DoppioLinker implements Linker, SymbolLookup {
       }
     };
   }
+
+  public static Object invokeNative(Object adapter, MemorySegment address, Object[] arguments) {
+    return ((DoppioNativeCall)adapter).invoke((DoppioSegment)address,arguments);
+  }
+  static long callNative(Function f,long[] words,MemorySegment[] views,int[] state) {
+    return extended0(f.library,f.name,f.signature,words,views,state);
+  }
+  private static native long extended0(Object token,String name,String abi,long[] words,MemorySegment[] views,int[] state);
 
   private static native void open0(Object token, String name);
   private static native void close0(Object token);

@@ -10,6 +10,11 @@ final class DoppioSegment implements MemorySegment {
   DoppioLinker.Function function;
   native Object upcall0(String signature, long[] words);
   Object dispatch(long[] words) throws Throwable { return DoppioLinker.dispatch(this, words); }
+  long nativeCallback(long[] words) throws Throwable {
+    Object result = dispatch(words);
+    char kind = function.signature.charAt(0);
+    return kind == 'V' ? 0 : DoppioLinker.bits(kind,result);
+  }
   private final DoppioRegion region;
   private final int start, length;
   private final boolean readOnly;

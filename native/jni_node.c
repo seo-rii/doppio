@@ -5,6 +5,7 @@
 #include <sys/socket.h>
 #define DOPPIO_NODE 1
 #include "jni_bridge.c"
+#include "ffi_binding.h"
 
 static void disconnect(void) {
   if (!bridge) return;
@@ -33,7 +34,7 @@ static void finalize_state(napi_env env,void *ptr,void *hint) {
     state->registered_methods=r->next;
     free(r);
   }
-  /* A native library can own buffers still visible to other references.
+  /* A JNI library can own buffers still visible to other references.
    * The module is kept mapped for the lifetime of this Node process. */
   if (state->library) dlclose(state->library);
   pthread_mutex_destroy(&state->lock);
@@ -54,10 +55,15 @@ static void *worker(void *arg) {
   environment=&env_table;
   channel=bridge->start_fd;
   bridge->owner=pthread_self();
-  bridge->library=dlopen(bridge->path,RTLD_LOCAL|RTLD_NOW|RTLD_NODELETE);
+  bridge->library=dlopen(bridge->path,RTLD_LOCAL|RTLD_NOW|(bridge->foreign ? 0 : RTLD_NODELETE));
   jvalue zero={.j=0};
   if (!bridge->library) {
     done(2,zero);
+    disconnect();
+    return NULL;
+  }
+  if (bridge->foreign) {
+    process_foreign();
     disconnect();
     return NULL;
   }
@@ -93,7 +99,8 @@ static napi_value open_bridge(napi_env env,napi_callback_info info) {
   size_t n=3, len=0;
   napi_value args[3],name,result;
   int32_t feature;
-  if (napi_get_cb_info(env,info,&n,args,NULL,NULL)!=napi_ok || n!=3 ||
+  void *mode=NULL;
+  if (napi_get_cb_info(env,info,&n,args,NULL,&mode)!=napi_ok || n!=3 ||
       napi_get_value_string_utf8(env,args[0],NULL,0,&len)!=napi_ok || !len ||
       napi_get_value_int32(env,args[1],&feature)!=napi_ok || (feature!=21 && feature!=24) ||
       napi_create_string_utf8(env,"Doppio JNI",NAPI_AUTO_LENGTH,&name)!=napi_ok)
@@ -112,6 +119,7 @@ static napi_value open_bridge(napi_env env,napi_callback_info info) {
   }
   state->handle=&vm_table;
   state->version=feature<<16;
+  state->foreign=mode!=NULL;
   state->start_fd=pair[0];
   if (napi_create_threadsafe_function(env,args[2],NULL,name,0,1,state,finalize_state,NULL,
                                       accept_stream,&state->sockets)!=napi_ok) {
@@ -159,6 +167,7 @@ static napi_value native_view(napi_env env,napi_callback_info info) {
 }
 static napi_value initialize(napi_env env,napi_value exports) {
   napi_property_descriptor functions[]={
+    {"openForeign",NULL,open_bridge,NULL,NULL,NULL,napi_default,(void *)1},
     {"open",NULL,open_bridge,NULL,NULL,NULL,napi_default,NULL},
     {"address",NULL,address_of,NULL,NULL,NULL,napi_default,NULL},
     {"view",NULL,native_view,NULL,NULL,NULL,napi_default,NULL}

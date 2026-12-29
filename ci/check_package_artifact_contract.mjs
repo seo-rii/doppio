@@ -69,7 +69,7 @@ export function checkPackageArtifactContract(sources) {
     'docs/modern-java.md',
     'docs/support.md',
     'install.js',
-    'native/jni_bridge.c',
+    'native/ffi_binding.h',    'native/jni_bridge.c',
     'native/jni_node.c',
     'prepack.cjs',
     'types/public.d.ts'

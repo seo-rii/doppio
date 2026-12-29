@@ -44,7 +44,7 @@ export interface JVM {
   getSystemProperty(property: string): string;
   getSystemPropertyNames(): string[];
   getHeap(): Heap;
-  registerForeignLibrary(options: {name: string; path: string; helper: string; symbols: {[name: string]: string}}): void;
+  registerForeignLibrary(options: {name: string; path: string; helper?: string; binding?: string; symbols: {[name: string]: string}}): void;
   registerJNILibrary(options: {name: string; path: string; helper?: string; binding?: string; methods: string[]}): void;
   registerNatives(natives: Record<string, Record<string, Function>>): void;
   registerNative(className: string, methodSignature: string, native: Function): void;

@@ -42,6 +42,7 @@ struct bridge_state {
   napi_threadsafe_function sockets;
   char *path;
   int start_fd;
+  int foreign;
   int closing;
 #endif
 };

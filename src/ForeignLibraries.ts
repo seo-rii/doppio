@@ -1,3 +1,4 @@
+import {NativeLibrary} from './NativeABI';
 import type {JVMThread} from './threading';
 import Long from './gLong';
 import {ThreadStatus} from './enums';
@@ -7,11 +8,12 @@ import {ThreadStatus} from './enums';
 export interface ForeignLibrary {
   name: string;
   path: string;
-  helper: string;
+  helper?: string;
+  binding?: string;
   symbols: {[name: string]: string};
 }
-const grants = new WeakMap<object, ScalarLibrary[]>();
-const owners = new WeakMap<object, ScalarLibrary>();
+const grants = new WeakMap<object, (ScalarLibrary|NativeLibrary)[]>();
+const owners = new WeakMap<object, ScalarLibrary|NativeLibrary>();
 const invalid = 'Ljava/lang/IllegalArgumentException;';
 const closed = 'Ljava/lang/IllegalStateException;';
 
@@ -20,16 +22,17 @@ export function registerForeign(vm: object, options: ForeignLibrary): void {
   const names = options && options.symbols ? Object.keys(options.symbols) : [];
   if (!options || typeof options.name !== 'string' || !options.name || /[\/\0]/.test(options.name) ||
       ['doppio','doppio.wasm'].indexOf(options.name) >= 0 ||
-      ![options.path,options.helper].every(p => typeof p === 'string' && p[0] === '/' && !p.includes('\0')) ||
+      !!options.helper===!!options.binding || ![options.path,options.helper || options.binding].every(p => typeof p === 'string' && p[0] === '/' && !p.includes('\0')) ||
       !names.length || names.length > 256 || names.some(n => !/^[a-zA-Z_][a-zA-Z_0-9]{0,255}$/.test(n) ||
-        typeof options.symbols[n] !== 'string' || !/^[VZBCSIJFD][ZBCSIJFD]{0,32}$/.test(options.symbols[n]))) {
+        typeof options.symbols[n] !== 'string' || !options.binding && !/^[VZBCSIJFD][ZBCSIJFD]{0,32}$/.test(options.symbols[n]))) {
     throw new TypeError('Expected absolute host paths and explicit scalar signatures');
   }
   if (list.some(lib => lib.name === options.name || lib.path === options.path)) {
     throw new TypeError('Duplicate foreign library grant');
   }
-  list.push(new ScalarLibrary(options.name, options.path, options.helper,
-    new Map(names.map(n => [n, options.symbols[n]] as [string, string]))));
+  const symbols=new Map(names.map(n => [n, options.symbols[n]] as [string,string]));
+  list.push(options.binding ? new NativeLibrary(options.name,options.path,options.binding,symbols) :
+    new ScalarLibrary(options.name,options.path,options.helper,symbols));
   grants.set(vm,list);
 }
 
@@ -41,11 +44,13 @@ export function stopForeign(vm: object): void {
 export function openForeign(thread: JVMThread, token: object, name: string): void {
   const lib = (grants.get(thread.getJVM()) || []).find(l => l.name === name || l.path === name);
   if (!lib || !token || owners.has(token)) return thread.throwNewException(invalid,'Library unavailable');
+  if (lib instanceof NativeLibrary) owners.set(token,lib);
   lib.open(thread,token);
 }
 export function closeForeign(token: object): void {
   const lib = owners.get(token);
   if (lib) lib.release(token);
+  owners.delete(token);
 }
 export function lookupForeign(token: object, name: string): string {
   const lib = owners.get(token);
@@ -58,6 +63,14 @@ export function callForeign(thread: JVMThread, token: object, name: string, abi:
   if (lib.symbols.get(name) !== abi || !words || words.length+1 !== abi.length || (state && !state.length))
     return thread.throwNewException(invalid,'Invalid foreign call');
   lib.call(thread,name,words,state);
+}
+
+export function callExtended(thread:JVMThread,token:object,name:string,abi:string,words:Long[],views:any[],
+                             state:{[i:number]:number},memory:(view:any)=>Buffer):void {
+  const lib=owners.get(token);
+  if (!(lib instanceof NativeLibrary) || lib.symbols.get(name)!==abi)
+    return thread.throwNewException(invalid,'Native ABI mismatch');
+  lib.call(thread,name,words,state,views,memory);
 }
 
 interface Request {

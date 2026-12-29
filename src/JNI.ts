@@ -1,3 +1,4 @@
+import type Monitor from './Monitor';
 import type {JVMThread} from './threading';
 import type {Method} from './methods';
 import type {ClassLoader} from './ClassLoader';
@@ -252,6 +253,8 @@ class Library {
 /** Every attached pthread owns its local references, pending exception and
  * Java stack. Its stream can progress while the loading thread is in join(). */
 class AttachedStream {
+  // JNI acquisitions may outlive the frame performing MonitorEnter.
+  public monitors: Monitor[]=[];
   private bytes=Buffer.alloc(0);
   private thread: JVMThread;
   private frames: Frame[]=[];
@@ -337,6 +340,10 @@ class AttachedStream {
     this.stopped=true;
     if (this.thread) {
       this.lib.attached.delete(this.thread);
+      while (this.monitors.length) {
+        const monitor=this.monitors.pop();
+        if (monitor.getOwner()===this.thread) monitor.exit(this.thread);
+      }
       for (const frame of this.frames) frame.clearLocals();
       if (this.frames.length===1 && this.release && this.thread.getStatus()===ThreadStatus.ASYNC_WAITING)
         this.release();
@@ -662,18 +669,23 @@ class Frame {
         return out;
       case 'enter': case 'exit': {
         if (!a) { await this.exception('NullPointerException','JNI monitor'); return this.word(-1); }
-        const monitor=object().getMonitor();
+        const monitor=object().getMonitor(), attached=this.lib.attached.get(this.thread);
         if (op==='exit') {
           if (monitor.getOwner()!==this.thread) {
             await this.exception('IllegalMonitorStateException','JNI monitor');
             return this.word(-1);
           }
           monitor.exit(this.thread);
+          if (attached) {
+            const index=attached.monitors.lastIndexOf(monitor);
+            if (index>=0) attached.monitors.splice(index,1);
+          }
         } else {
           await new Promise<void>(resolve=>{
             const acquired=()=>{ this.thread.setStatus(ThreadStatus.ASYNC_WAITING); resolve(); };
             if (monitor.enter(this.thread,acquired)) resolve();
           });
+          if (attached) attached.monitors.push(monitor);
         }
         return out;
       }

@@ -1,0 +1,36 @@
+#include <errno.h>
+#include <stdint.h>
+#include <stdarg.h>
+#include <stddef.h>
+
+struct pair { int32_t key; double value; };
+struct sample { struct pair first; struct pair second; };
+union slot { uint64_t bits; double real; };
+
+struct pair adjust(struct pair p, double factor) {
+  p.key+=10;
+  p.value*=factor;
+  errno=63;
+  return p;
+}
+double combine(struct sample s) {
+  return s.first.key*s.first.value+s.second.key*s.second.value;
+}
+int64_t shift_bits(union slot value) { return (int64_t)(value.bits>>1); }
+int32_t *mark(int32_t *p) {
+  if (!p) return NULL;
+  p[0]=71;
+  return p+1;
+}
+double accumulate(int32_t count, ...) {
+  double total=0;
+  va_list ap;
+  va_start(ap,count);
+  for (int i=0;i<count;i++) total+=va_arg(ap,double);
+  va_end(ap);
+  return total;
+}
+int32_t transform(int32_t (*f)(int32_t), int32_t n) { return f(n)+f(n+1); }
+int32_t triple(int32_t n) { return n*3; }
+struct points { int32_t data[3]; };
+int32_t sum_points(struct points p) { return p.data[0]+p.data[1]+p.data[2]; }
