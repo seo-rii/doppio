@@ -619,6 +619,39 @@ const overlays: {[name: string]: (c: Desktop) => void} = {
       0xb6, c.ref('imageUpdate', '(' + args + ')Z', 'javax/swing/JLayer'), 0xac
     ], '(' + args + 'Ljavax/swing/JLayer<+TV;>;)Z');
   },
+  'javax/swing/plaf/basic/BasicTextUI': c => {
+    const helper = 'javax/swing/plaf/basic/DoppioText';
+    const event = 'Ljava/beans/PropertyChangeEvent;', change = '(' + event + ')V';
+    const dimension = 'Ljava/awt/Dimension;', measure = '(Ljavax/swing/JComponent;)' + dimension;
+    const text = 'Ljavax/swing/text/JTextComponent;', rect = 'Ljava/awt/Rectangle;';
+    c.field('caretMargin', 'I', 2);
+    const width = c.fieldRef('caretMargin', 'I');
+    c.alias('installDefaults2', '()V', 'doppioInstallDefaults', 0x1002);
+    c.method('installDefaults2', '()V', 2, [
+      0x2a, 0xb7, c.ref('doppioInstallDefaults', '()V'),
+      0x2a, 0x2a, 0xb4, c.fieldRef('editor', text),
+      0xb8, c.ref('initialMargin', '(' + text + ')I', helper), 0xb5, width, 0xb1
+    ]);
+    c.alias('propertyChange', change, 'doppioPropertyChange', 0x1002);
+    c.method('propertyChange', change, 4, [
+      0x2a, 0x2b, 0xb7, c.ref('doppioPropertyChange', change),
+      0x2a, 0x2b, 0x2a, 0xb4, width, 0xb8, c.ref('changedMargin', '(' + event + 'I)I', helper), 0xb5, width, 0xb1
+    ]);
+    c.delegate('getPreferredSize', measure, 1, helper, {replace: true, extra: 'I', after: [0x2a, 0xb4, width]});
+    for (const name of ['getMinimumSize', 'getMaximumSize']) {
+      const alias = 'doppio' + name.slice(3);
+      c.alias(name, measure, alias, 0x1002);
+      c.method(name, measure, 1, [
+        0x2a, 0x2b, 0xb7, c.ref(alias, measure), 0x2a, 0xb4, width,
+        0xb8, c.ref('includeCaret', '(' + dimension + 'I)' + dimension, helper), 0xb0
+      ]);
+    }
+    c.alias('getVisibleEditorRect', '()' + rect, 'doppioEditorRect', 0x1002);
+    c.method('getVisibleEditorRect', '()' + rect, 4, [
+      0x2a, 0xb7, c.ref('doppioEditorRect', '()' + rect), 0x2a, 0xb4, width,
+      0xb8, c.ref('reserveCaret', '(' + rect + 'I)' + rect, helper), 0xb0
+    ]);
+  },
   'javax/swing/plaf/basic/BasicSliderUI': c => c.method('<init>', '()V', 1,
     [0x2a, 0x01, 0xb7, c.ref('<init>', '(' + slider + ')V'), 0xb1]),
   'javax/swing/text/DefaultEditorKit': c => {

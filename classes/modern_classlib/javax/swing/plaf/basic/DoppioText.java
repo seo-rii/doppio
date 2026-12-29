@@ -1,10 +1,15 @@
 package javax.swing.plaf.basic;
 
+import java.awt.Dimension;
+import java.awt.Insets;
 import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.Shape;
 import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
+import java.beans.PropertyChangeEvent;
+import javax.swing.JComponent;
+import javax.swing.UIManager;
 import javax.swing.plaf.TextUI;
 import javax.swing.text.AbstractDocument;
 import javax.swing.text.BadLocationException;
@@ -16,6 +21,56 @@ import javax.swing.text.View;
 /** Coordinates for the legacy TextUI defaults and the BasicTextUI view tree. */
 public final class DoppioText {
   private DoppioText() {}
+
+  static int initialMargin(JTextComponent text) {
+    Object value = text.getClientProperty("caretWidth");
+    if (!(value instanceof Number)) value = UIManager.get("Caret.width");
+    int pixels = value instanceof Number ? ((Number)value).intValue() : -1;
+    return pixels >= 0 ? pixels : 1;
+  }
+
+  static int changedMargin(PropertyChangeEvent event, int previous) {
+    if ("caretWidth".equals(event.getPropertyName()) && event.getNewValue() instanceof Number) {
+      int pixels = ((Number)event.getNewValue()).intValue();
+      if (pixels >= 0) return pixels;
+    }
+    return previous;
+  }
+
+  static Rectangle reserveCaret(Rectangle area, int margin) {
+    if (area != null) area.width -= margin;
+    return area;
+  }
+
+  static Dimension includeCaret(Dimension size, int margin) {
+    size.width = (int)Math.min(Integer.MAX_VALUE, (long)size.width + margin);
+    return size;
+  }
+
+  static Dimension getPreferredSize(BasicTextUI ui, JComponent component, int margin) {
+    Document document = ui.editor.getDocument();
+    Insets insets = component.getInsets();
+    Dimension size = component.getSize();
+    AbstractDocument lock = document instanceof AbstractDocument ? (AbstractDocument)document : null;
+    if (lock != null) lock.readLock();
+    try {
+      View root = ui.rootView;
+      int horizontal = insets.left + insets.right + margin;
+      int vertical = insets.top + insets.bottom;
+      // Reserve the caret before layout too, since wrapping can affect height.
+      if (size.width > horizontal && size.height > vertical)
+        root.setSize(size.width - horizontal, size.height - vertical);
+      else if (size.width == 0 && size.height == 0)
+        root.setSize(Integer.MAX_VALUE, Integer.MAX_VALUE);
+      size.width = (int)Math.min(Integer.MAX_VALUE, (long)root.getPreferredSpan(View.X_AXIS) +
+          insets.left + insets.right + margin);
+      size.height = (int)Math.min(Integer.MAX_VALUE, (long)root.getPreferredSpan(View.Y_AXIS) +
+          insets.top + insets.bottom);
+      return size;
+    } finally {
+      if (lock != null) lock.readUnlock();
+    }
+  }
 
   static Rectangle2D modelToView2D(BasicTextUI ui, JTextComponent component, int position, Bias bias)
       throws BadLocationException {

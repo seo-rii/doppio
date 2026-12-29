@@ -171,6 +171,40 @@ public class DesktopFonts {
     System.out.println("raster|metrics|triangle|clip|antialias|copy|blend|swing");
   }
 
+  static final class FieldUI extends javax.swing.plaf.basic.BasicTextFieldUI {
+    java.awt.Rectangle visible() { return getVisibleEditorRect(); }
+  }
+
+  static void editing(Font created) {
+    javax.swing.JTextField input = new javax.swing.JTextField("AAA");
+    input.setFont(created.deriveFont(20f));
+    input.setSize(90, 34);
+    Object old = javax.swing.UIManager.put("Caret.width", 2);
+    try {
+      FieldUI ui = new FieldUI();
+      input.setUI(ui);
+      java.awt.Insets insets = input.getInsets();
+      int border = insets.left + insets.right;
+      int minimum = ui.getMinimumSize(input).width;
+      check(ui.getPreferredSize(input).width == border + 32);
+      check(ui.visible().width == 90 - border - 2);
+      input.putClientProperty("caretWidth", 5);
+      check(ui.getMinimumSize(input).width == minimum + 3);
+      check(ui.getPreferredSize(input).width == border + 35);
+      check(ui.visible().width == 90 - border - 5);
+      input.putClientProperty("caretWidth", -1);
+      check(ui.getPreferredSize(input).width == border + 35);
+      input.putClientProperty("caretWidth", 0);
+      check(ui.getPreferredSize(input).width == border + 30);
+      FieldUI installed = new FieldUI();
+      input.setUI(installed);
+      check(installed.visible().width == 90 - border);
+    } finally {
+      javax.swing.UIManager.put("Caret.width", old);
+    }
+    System.out.println("editing|advance|caret|insets|viewport");
+  }
+
   static void logical() {
     GraphicsEnvironment ge = GraphicsEnvironment.getLocalGraphicsEnvironment();
     java.util.List<String> names = java.util.Arrays.asList(ge.getAvailableFontFamilyNames());
@@ -259,6 +293,7 @@ public class DesktopFonts {
       Font first = Font.createFont(Font.TRUETYPE_FONT, file);
       metrics(first);
       raster(first);
+      editing(first);
       metrics(Font.createFont(Font.TRUETYPE_FONT, new ByteArrayInputStream(body)));
       check(GraphicsEnvironment.getLocalGraphicsEnvironment().registerFont(first));
       check(new Font("Orbit Sans", Font.PLAIN, 20).canDisplay('A'));

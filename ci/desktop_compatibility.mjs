@@ -29,6 +29,7 @@ await runFileMatrix({
       expected: [
         'layout|ranges|bounds',
         'raster|metrics|triangle|clip|antialias|copy|blend|swing',
+        'editing|advance|caret|insets|viewport',
         'opentype|collection|file|stream|cmap|invalid',
         'strike|advance|hdmx|line|glyph|bounds|transform|register',
         'logical|families|metrics|monospaced|outlines',
