@@ -27,8 +27,8 @@ fi
 
 entries_output="$(jar tf "$artifact")"
 mapfile -t entries <<<"$entries_output"
-if [ "${#entries[@]}" -ne 373 ]; then
-  echo "Expected 373 compiler bootstrap classes, found ${#entries[@]}." >&2
+if [ "${#entries[@]}" -ne 376 ]; then
+  echo "Expected 376 compiler bootstrap classes, found ${#entries[@]}." >&2
   exit 1
 fi
 for entry in "${entries[@]}"; do

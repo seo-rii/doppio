@@ -5850,7 +5850,7 @@ function becameFinalAfter21(type: string): boolean {
 
 export function applyModernBootstrapOverlays(typeStr: string, data: Buffer, unicodeRelease = 25,
     javaRelease = 25): Buffer {
-  if (/^L(?:java\/(?:net|nio)\/|javax\/net\/ssl\/|sun\/nio\/ch\/FileChannelImpl;)/.test(typeStr)) {
+  if (/^L(?:java\/(?:net|nio)\/|javax\/net\/ssl\/|sun\/nio\/ch\/(?:FileChannelImpl|SelectorProviderImpl|EPollSelectorProvider|PollSelectorProvider);)/.test(typeStr)) {
     data = applyNetworkOverlays(typeStr, data);
   }
   // The implementations have private constructors on both releases.

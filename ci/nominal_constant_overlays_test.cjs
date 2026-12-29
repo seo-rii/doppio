@@ -195,10 +195,10 @@ test('parsed actual Constable interface hierarchy preserves defining-loader iden
   }
 });
 
-test('compiler nominal MethodHandle/MethodType projection equals exact runtime bytes in the 373-class artifact', () => {
+test('compiler nominal MethodHandle/MethodType projection equals exact runtime bytes in the 376-class artifact', () => {
   const entries = execFileSync('unzip', ['-Z1', artifact], {encoding: 'utf8', timeout: 10000}).trim().split('\n');
-  assert.equal(entries.length, 373);
-  assert.equal(new Set(entries).size, 373);
+  assert.equal(entries.length, 376);
+  assert.equal(new Set(entries).size, 376);
   assert.ok(entries.every(entry => /^[A-Za-z0-9_$/]+\.class$/.test(entry)));
   for (const item of ['java/awt/Component$1', 'java/awt/Component', 'javax/swing/Action',
     'javax/swing/JComponent', 'javax/swing/plaf/TextUI', 'javax/swing/plaf/basic/BasicTextUI',

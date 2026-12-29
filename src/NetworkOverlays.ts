@@ -192,6 +192,24 @@ class Overlay {
 function channelApi(p: Overlay): void {
   const helper = 'java/nio/channels/DoppioChannelOps';
   switch (p.owner) {
+    case 'sun/nio/ch/SelectorProviderImpl': {
+      const datagram = 'sun/nio/ch/DoppioDatagramChannel';
+      for (const parameter of ['', family]) {
+        const signature = 'openDatagramChannel(' + parameter + ')Ljava/nio/channels/DatagramChannel;';
+        const protocol = parameter ? pack(0x2b) : p.op(0xb2, 'java/net/StandardProtocolFamily', 'INET',
+          'Ljava/net/StandardProtocolFamily;');
+        p.change(signature, () => pack(0xbb, word(p.cls(datagram)), 0x59, 0x2a, protocol,
+          p.op(0xb7, datagram, '<init>', '(L' + provider + ';' + family + ')V'), 0xb0), 4, true);
+      }
+      return;
+    }
+    case 'sun/nio/ch/PollSelectorProvider':
+    case 'sun/nio/ch/EPollSelectorProvider': {
+      const selector = 'sun/nio/ch/DoppioSelector';
+      p.change('openSelector()Ljava/nio/channels/spi/AbstractSelector;', () => pack(
+        0xbb, word(p.cls(selector)), 0x59, 0x2a, p.op(0xb7, selector, '<init>', '(L' + provider + ';)V'), 0xb0), 3, true);
+      return;
+    }
     case 'java/nio/channels/Channels':
       p.delegate(9, 'newReader', '(Ljava/nio/channels/ReadableByteChannel;' + charset + ')Ljava/io/Reader;', helper);
       p.delegate(9, 'newWriter', '(Ljava/nio/channels/WritableByteChannel;' + charset + ')Ljava/io/Writer;', helper);
@@ -537,6 +555,9 @@ export function applyNetworkOverlays(type: string, data: Buffer): Buffer {
     case 'java/nio/channels/ServerSocketChannel':
     case 'java/nio/channels/FileChannel':
     case 'sun/nio/ch/FileChannelImpl':
+    case 'sun/nio/ch/SelectorProviderImpl':
+    case 'sun/nio/ch/PollSelectorProvider':
+    case 'sun/nio/ch/EPollSelectorProvider':
     case provider:
       channelApi(p);
       break;

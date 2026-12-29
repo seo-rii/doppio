@@ -16,7 +16,7 @@ type Raw = Socket & {
   getSendBufferSize(): number;
 };
 type Message = {source: number; bytes: Buffer};
-type Reader = {pending: Pending; packet: Packet; peek: boolean; address?: Address};
+type Reader = {pending: Pending; packet: Packet; peek: boolean; channel: boolean; address?: Address};
 const LOOPBACK = '127.0.0.1', LOCAL = 0x7f000001, MAX_PACKET = 65507;
 const SOCKET = 'Ljava/net/SocketException;', BIND = 'Ljava/net/BindException;';
 const TIMEOUT = 'Ljava/net/SocketTimeoutException;', DENIED = 'Ljava/lang/SecurityException;';
@@ -35,8 +35,8 @@ function ipv4(address: Address): number {
 class Pending {
   private timer: ReturnType<typeof setTimeout>;
   private abort: () => void;
-  constructor(private thread: JVMThread, endpoint: Endpoint, timeout = 0, expire?: () => void) {
-    this.abort = () => endpoint.close();
+  constructor(private thread: JVMThread, endpoint: Endpoint | (() => void), timeout = 0, expire?: () => void) {
+    this.abort = typeof endpoint === 'function' ? endpoint : () => endpoint.close();
     thread.abortHostRequest = this.abort;
     thread.setStatus(ThreadStatus.ASYNC_WAITING);
     if (timeout > 0) this.timer = setTimeout(expire, timeout);
@@ -50,6 +50,51 @@ class Pending {
     if (error) this.thread.throwNewException(error, message);
     else if (value === undefined) this.thread.asyncReturn();
     else this.thread.asyncReturn(value);
+  }
+}
+
+class SelectionEvents {
+  generation = 0;
+  waiting = new Set<Pending>();
+
+  signal(halt = false): void {
+    this.generation = (this.generation + 1) | 0;
+    const previous = this.waiting;
+    this.waiting = new Set<Pending>();
+    previous.forEach(pending => pending.finish(undefined, undefined, undefined, halt));
+  }
+}
+
+const selectors = new WeakMap<object, SelectionEvents>();
+
+/** Recheck pending selections after a transport readiness change. */
+export function signalSelector(vm: object): void {
+  selectors.get(vm)?.signal();
+}
+
+function selectionEvents(vm: object): SelectionEvents {
+  if (!selectors.has(vm)) selectors.set(vm, new SelectionEvents());
+  return selectors.get(vm);
+}
+
+class DatagramSelector {
+  static 'generation()I'(thread: JVMThread): number {
+    return selectionEvents(thread.getJVM()).generation;
+  }
+
+  static 'signal()V'(thread: JVMThread): void {
+    signalSelector(thread.getJVM());
+  }
+
+  static 'awaitChange(II)V'(thread: JVMThread, generation: number, timeout: number): void {
+    const events = selectionEvents(thread.getJVM());
+    // If any readiness event raced the Java key scan, rescan immediately.
+    if (events.generation !== generation) return;
+    const release = (halt = false) => {
+      if (events.waiting.delete(pending)) pending.finish(undefined, undefined, undefined, halt);
+    };
+    const pending = new Pending(thread, () => release(true), timeout, release);
+    events.waiting.add(pending);
   }
 }
 
@@ -88,6 +133,8 @@ function network(thread: JVMThread): Network {
 }
 
 export function stopDatagramSockets(vm: object): void {
+  selectors.get(vm)?.signal(true);
+  selectors.delete(vm);
   const net = networks.get(vm);
   if (net) {
     net.active.forEach(endpoint => endpoint.close(true));
@@ -127,6 +174,8 @@ class Endpoint {
   private local: Address;
   private binding: Pending;
   private sends = new Set<Pending>();
+  private outbound = 0;
+  private writeFailed = false;
   private reader: Reader;
   private queue: Message[] = [];
   private queuedBytes = 0;
@@ -227,7 +276,12 @@ class Endpoint {
     this.queuedBytes = 0;
   }
 
-  send(thread: JVMThread, packet: Packet): void {
+  // READ reflects datagram presence, including an empty datagram.
+  readyOps(): number {
+    return (this.queue.length ? 1 : 0) | (this.outbound < (this.sendSize || 212992) ? 4 : 0);
+  }
+
+  send(thread: JVMThread, packet: Packet, immediate = false): number | void {
     const address = packet['java/net/DatagramPacket/address'], target = packet['java/net/DatagramPacket/port'];
     const offset = packet['java/net/DatagramPacket/offset'], length = packet['java/net/DatagramPacket/length'];
     const data = packet['java/net/DatagramPacket/buf'].array;
@@ -239,10 +293,31 @@ class Endpoint {
     }
     if (!this.allowed(address, target)) return thread.throwNewException(DENIED, 'UDP peer outside VM grant');
     if (this.peer && this.peer !== target) return thread.throwNewException(ILLEGAL, 'Connected UDP peer differs');
+    if (this.writeFailed) {
+      this.writeFailed = false;
+      return thread.throwNewException(SOCKET, 'UDP send failed');
+    }
+    if (immediate && !(this.readyOps() & 4)) return 0;
     const bytes = Buffer.from(<any>data.slice(offset, offset + length));
     const destination = this.net.ports.get(target);
     if (destination) destination.deliver(this.port.localPort, bytes);
-    else if (this.net.grant) {
+    else if (this.net.grant && immediate) {
+      // A nonblocking write returns after Node accepts the packet, without
+      // waiting for the completion callback. Bound outstanding payload bytes.
+      const size = Math.max(1, length);
+      this.outbound += size;
+      try {
+        this.port.raw.send(bytes, 0, length, this.net.grant, LOOPBACK, error => {
+          this.outbound -= size;
+          if (this.closed) return;
+          if (error) this.writeFailed = true;
+          signalSelector(this.net.vm);
+        });
+      } catch (_) {
+        this.outbound -= size;
+        return thread.throwNewException(SOCKET, 'UDP send failed');
+      }
+    } else if (this.net.grant) {
       const pending = new Pending(thread, this);
       this.sends.add(pending);
       const complete = (error?: Error) => {
@@ -254,6 +329,7 @@ class Endpoint {
       try { this.port.raw.send(bytes, 0, length, this.net.grant, LOOPBACK, complete); }
       catch (err) { complete(err); }
     }
+    if (immediate) return 1;
   }
 
   available(): number { return this.queue.length ? this.queue[0].bytes.length : 0; }
@@ -270,8 +346,9 @@ class Endpoint {
     if (this.reader) {
       const reader = this.reader;
       this.reader = null;
-      reader.pending.finish(this.consume(reader.packet, reader.peek, reader.address));
-    }
+      const value = this.consume(reader.packet, reader.peek, reader.address);
+      reader.pending.finish(reader.channel ? 1 : value);
+    } else signalSelector(this.net.vm);
   }
 
   private consume(packet: Packet, peek: boolean, address?: Address): number {
@@ -297,7 +374,7 @@ class Endpoint {
     return peek ? message.source : undefined;
   }
 
-  receive(thread: JVMThread, packet: Packet, peek: boolean, address?: Address): number | void {
+  receive(thread: JVMThread, packet: Packet, peek: boolean, address?: Address, channel = false): number | void {
     if (!this.port || !this.port.localPort || this.reader) {
       return thread.throwNewException(SOCKET, 'UDP socket is not ready');
     }
@@ -307,14 +384,17 @@ class Endpoint {
         return thread.throwNewException(ILLEGAL, 'Invalid UDP receive range');
       }
     }
-    if (this.queue.length) return this.consume(packet, peek, address);
-    const timeout = this.owner['java/net/AbstractPlainDatagramSocketImpl/timeout'];
+    if (this.queue.length) {
+      const value = this.consume(packet, peek, address);
+      return channel ? 1 : value;
+    }
+    const timeout = channel ? 0 : this.owner['java/net/AbstractPlainDatagramSocketImpl/timeout'];
     const pending = new Pending(thread, this, timeout, () => {
       if (!this.reader || this.reader.pending !== pending) return;
       this.reader = null;
       pending.finish(undefined, TIMEOUT, 'Receive timed out');
     });
-    this.reader = {pending, packet, peek, address};
+    this.reader = {pending, packet, peek, address, channel};
   }
 
   setOption(thread: JVMThread, key: number, value: ObjectValue): void {
@@ -494,7 +574,31 @@ function noMulticast(thread: JVMThread): void {
   thread.throwNewException(SOCKET, 'Multicast outside the UDP loopback capability');
 }
 
+type View = JVMTypes.java_net_DatagramSocket;
+
+class DatagramChannel {
+  static 'receivePacket(Ljava/net/DatagramSocket;Ljava/net/DatagramPacket;Z)Z'(
+      thread: JVMThread, view: View, packet: Packet, blocking: number): number | void {
+    const socket = endpoint(thread, <Owner>view['java/net/DatagramSocket/impl']);
+    if (!socket) return;
+    if (!blocking && !(socket.readyOps() & 1)) return 0;
+    return socket.receive(thread, packet, false, undefined, true);
+  }
+
+  static 'sendNow(Ljava/net/DatagramSocket;Ljava/net/DatagramPacket;)Z'(
+      thread: JVMThread, view: View, packet: Packet): number | void {
+    return endpoint(thread, <Owner>view['java/net/DatagramSocket/impl'])?.send(thread, packet, true);
+  }
+
+  static 'readyOps(Ljava/net/DatagramSocket;)I'(thread: JVMThread, view: View): number {
+    const endpoint = owners.get(<Owner>view['java/net/DatagramSocket/impl']);
+    return endpoint && endpoint.net.vm === thread.getJVM() ? endpoint.readyOps() : 0;
+  }
+}
+
 export const datagramNatives = {
+  'sun/nio/ch/DoppioDatagramChannel': DatagramChannel,
+  'sun/nio/ch/DoppioSelector': DatagramSelector,
   'java/net/DatagramPacket': DatagramPacket,
   'java/net/PlainDatagramSocketImpl': PlainDatagramSocketImpl
 };

@@ -15,14 +15,16 @@ import {inspectClassFiles, runCommand, runtimeSnapshot, validateToolchains} from
 assert.equal(process.platform, 'linux');
 const root = process.cwd(), loopback = '127.0.0.1';
 const runner = path.resolve('build/release-cli/console/runner.js');
-const source = path.resolve('ci/library_probes/UdpLoopbackProbe.java');
-const mainClass = 'classes.modern_test.UdpLoopbackProbe';
+const channels = process.argv.includes('--channels');
+const probe = channels ? 'UdpChannelProbe' : 'UdpLoopbackProbe';
+const source = path.resolve('ci/library_probes/' + probe + '.java');
+const mainClass = 'classes.modern_test.' + probe;
 const sha = data => createHash('sha256').update(data).digest('hex');
 const marker = JSON.parse(fs.readFileSync('build/java-compatibility-toolchains/toolchains.json'));
 const lock = fs.readFileSync('ci/java_compatibility_toolchains.lock.json');
 validateToolchains(marker, JSON.parse(lock), sha(lock), [21, 25]);
 const revision = () => execFileSync('git', ['rev-parse', 'HEAD'], {encoding: 'utf8'}).trim();
-const folder = fs.mkdtempSync(path.resolve('build/udp-loopback-'));
+const folder = fs.mkdtempSync(path.resolve(channels ? 'build/udp-channels-' : 'build/udp-loopback-'));
 const ledger = {schemaVersion: 1, status: 'running', officialGate: false, completeJavaSe: false,
   commit: revision(), runtime: runtimeSnapshot(root, runner), source: sha(fs.readFileSync(source)),
   compilations: [], executions: []};
@@ -93,6 +95,7 @@ try {
       messages = [];
       inject = mode === 'node';
       const args = [mode, String(port), String(blocked)];
+      if (channels) args.push(String(release));
       const grant = mode === 'node' ? ['-Ddoppio.udp.loopback=' + loopback + ':' + port] :
         mode === 'isolated' ? ['-Ddoppio.udp.loopback=isolated'] : [];
       const result = host === 'chromium' ? await browser.execute({classesPath, mainClass, arguments: args,
@@ -113,7 +116,13 @@ try {
       assert.deepEqual(messages, mode === 'node' || mode === 'host' ? ['ff8000017f', '', '292a2b', '2c'] : []);
       if (host === 'native') {
         reference = result.stdout;
-        assert.deepEqual(reference.split('\n'), [
+        assert.deepEqual(reference.split('\n'), channels ? [
+          'provider | options | bind | connected state | close',
+          'positions | direct | read-only | empty | scatter | gather | filtering',
+          'selector | readiness | wakeup | delayed delivery | cancellation',
+          'blocking | socket timeout | asynchronous close | interrupt',
+          'host binary | empty | connected | disconnected', ''
+        ] : [
           'bind | retry | reuse | typed and legacy options',
           'range | truncation | empty | reuse | timeout',
           'connect | filter | reconnect | closed state',

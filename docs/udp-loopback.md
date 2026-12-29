@@ -1,7 +1,8 @@
 # UDP loopback profiles
 
-The built-in `java.net.DatagramSocket` provider requires an explicit startup
-grant. Without one, socket creation fails with `SocketException`. The TCP
+The built-in `DatagramSocket` and `DatagramChannel` providers require an
+explicit startup grant. Without one, opening either fails with
+`SocketException`. The TCP
 and HTTP grants do not grant UDP access. A running Java application cannot
 enable UDP or switch endpoints with `System.setProperty`.
 
@@ -51,21 +52,51 @@ can succeed without delivery.
   hints. The VM limits each incoming queue to 512 datagrams, caps requested
   buffer sizes at 4 MiB and may drop packets when the queue is full.
 * IPv6 transport, multicast, broadcast delivery, IP traffic-class control,
-  Unix-domain sockets and `DatagramChannel` are outside these profiles.
-  Chromium has no raw UDP socket interface.
+  and Unix-domain sockets are outside these profiles. Chromium has no
+  raw UDP socket interface.
+
+## Channels and selectors
+
+`DatagramChannel.open()` and the `INET` overload use the default selector
+provider. Each channel shares one endpoint with its `socket()` view.
+Binding, connecting, disconnecting, option changes and closing either
+view affect both. The socket view rejects blocking sends and receives
+while the channel is in nonblocking mode. Its receive timeout applies only
+to socket operations. Interrupting a blocked channel read closes the channel.
+
+A scattering read consumes at most one datagram. A gathering write sends
+one packet and advances the source positions on acceptance. With no queued
+packet, a nonblocking receive returns `null` and a connected read returns
+zero. A zero-capacity receive consumes an available packet, while a
+zero-length read leaves it queued. A nonblocking host write returns zero
+when the outgoing queue lacks space. An asynchronous host send error is
+reported at the next send.
+
+The default selector accepts channels that implement the VM readiness
+contract. Datagram channels report `OP_READ` for any queued message,
+including an empty datagram, and `OP_WRITE` when space is available.
+A VM-local event wakes waiting selectors for a new readiness scan.
+The selector also handles timeouts, wakeup, interruption and cancellation.
+These checks cover the built-in IPv4 datagram provider. They do not cover
+custom channel or socket providers, pipes or multicast membership.
 
 ## Verification
 
 After preparing the pinned Java toolchains and release CLI and browser
-builds on Linux, run `node ci/udp_loopback.mjs`. The script writes
-`build/udp-loopback-*/results.json`.
+builds on Linux, run both commands.
 
-It compiles the [probe](../ci/library_probes/UdpLoopbackProbe.java) once per
-JDK release. For Java 21 and 25 it checks real UDP echo and bind conflicts on
+| Command | Probe | Results |
+| --- | --- | --- |
+| `node ci/udp_loopback.mjs` | [Sockets](../ci/library_probes/UdpLoopbackProbe.java) | `build/udp-loopback-*/results.json` |
+| `node ci/udp_loopback.mjs --channels` | [Channels and selectors](../ci/library_probes/UdpChannelProbe.java) | `build/udp-channels-*/results.json` |
+
+Each command compiles its probe once per JDK release. For Java 21 and 25
+the probes check real UDP echo, socket bind conflicts and channel readiness on
 the reference JDK and Node, isolated two-way delivery on Node and Chromium,
 and denial on both VM hosts with no grant. A second host endpoint observes
 unauthorized sends and injects an ungranted source for the Node receive test.
 The script also runs [host lifecycle tests](../ci/datagram_host_test.cjs)
-for VM separation, peeking, cancellation, teardown and real port release.
+for VM separation, peeking, write readiness, selector notification races,
+cancellation, teardown and real port release.
 These comparisons exercise the listed profiles and do not certify broader
 network or Java SE conformance.

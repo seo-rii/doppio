@@ -1,0 +1,287 @@
+package sun.nio.ch;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.*;
+import java.nio.ByteBuffer;
+import java.nio.channels.*;
+import java.nio.channels.spi.SelectorProvider;
+import java.util.Objects;
+import java.util.Set;
+
+/** One channel and its socket view share one granted datagram endpoint. */
+final class DoppioDatagramChannel extends DatagramChannel implements DoppioReady {
+  private static final int MAX_PAYLOAD = 65507;
+  private final Object reads = new Object();
+  private final Object writes = new Object();
+  private final Object state = new Object();
+  private final SocketView view;
+  private volatile boolean blocking = true;
+
+  DoppioDatagramChannel(SelectorProvider provider, ProtocolFamily family) throws IOException {
+    super(provider);
+    if (Objects.requireNonNull(family) != StandardProtocolFamily.INET)
+      throw new UnsupportedOperationException("Only IPv4 loopback datagrams are supported");
+    view = new SocketView();
+    view.setBroadcast(false);
+  }
+
+  private final class SocketView extends DatagramSocket {
+    SocketView() throws SocketException { super((SocketAddress) null); }
+
+    @Override public DatagramChannel getChannel() { return DoppioDatagramChannel.this; }
+
+    @Override public void send(DatagramPacket packet) throws IOException {
+      synchronized (writes) {
+        if (!blocking) throw new IllegalBlockingModeException();
+        super.send(packet);
+      }
+    }
+
+    @Override public void receive(DatagramPacket packet) throws IOException {
+      synchronized (reads) {
+        if (!blocking) throw new IllegalBlockingModeException();
+        super.receive(packet);
+      }
+    }
+
+    @Override public void close() {
+      try {
+        if (view == null) super.close();
+        else DoppioDatagramChannel.this.close();
+      } catch (IOException ex) {
+        throw new UncheckedIOException(ex);
+      }
+    }
+
+    void sendBlocking(DatagramPacket packet) throws IOException { super.send(packet); }
+    void closeEndpoint() { super.close(); }
+  }
+
+  private static native boolean receivePacket(DatagramSocket socket, DatagramPacket packet, boolean blocking)
+      throws IOException;
+  private static native boolean sendNow(DatagramSocket socket, DatagramPacket packet) throws IOException;
+  private static native int readyOps(DatagramSocket socket);
+
+  @Override public int readyOps(int interests) { return isOpen() ? readyOps(view) & interests : 0; }
+
+  private void ensureOpen() throws ClosedChannelException {
+    if (!isOpen()) throw new ClosedChannelException();
+  }
+
+  // With blocking I/O the 21 implementation runs end(false) even when
+  // entering an operation on an already closed channel.
+  private void ensureDataOpen() throws ClosedChannelException {
+    if (!isOpen() && blocking && "21".equals(System.getProperty("doppio.java.release")))
+      throw new AsynchronousCloseException();
+    ensureOpen();
+  }
+
+  private static InetSocketAddress address(SocketAddress address) {
+    Objects.requireNonNull(address);
+    if (!(address instanceof InetSocketAddress)) throw new UnsupportedAddressTypeException();
+    InetSocketAddress target = (InetSocketAddress) address;
+    if (target.isUnresolved()) throw new UnresolvedAddressException();
+    if (!(target.getAddress() instanceof Inet4Address)) throw new UnsupportedAddressTypeException();
+    return target;
+  }
+
+  @Override public DatagramChannel bind(SocketAddress local) throws IOException {
+    synchronized (state) {
+      ensureOpen();
+      if (view.isBound()) throw new AlreadyBoundException();
+      view.bind(local == null ? null : address(local));
+      return this;
+    }
+  }
+
+  private void ensureBound() throws IOException {
+    synchronized (state) {
+      ensureOpen();
+      if (!view.isBound()) view.bind(null);
+    }
+  }
+
+  @Override public DatagramChannel connect(SocketAddress remote) throws IOException {
+    InetSocketAddress target = address(remote);
+    synchronized (state) {
+      ensureOpen();
+      if (view.isConnected()) throw new AlreadyConnectedException();
+      view.connect(target);
+      return this;
+    }
+  }
+
+  @Override public DatagramChannel disconnect() throws IOException {
+    synchronized (state) {
+      if (isOpen()) view.disconnect();
+      return this;
+    }
+  }
+
+  @Override public boolean isConnected() { return isOpen() && view.isConnected(); }
+  @Override public DatagramSocket socket() { return view; }
+
+  @Override public SocketAddress getLocalAddress() throws IOException {
+    ensureOpen();
+    return view.getLocalSocketAddress();
+  }
+
+  @Override public SocketAddress getRemoteAddress() throws IOException {
+    ensureOpen();
+    return view.getRemoteSocketAddress();
+  }
+
+  // Delegate to the socket view so channel and legacy options remain coherent.
+  private static final Set<SocketOption<?>> OPTIONS = Set.of(StandardSocketOptions.SO_RCVBUF,
+      StandardSocketOptions.SO_SNDBUF, StandardSocketOptions.SO_REUSEADDR, StandardSocketOptions.SO_BROADCAST);
+
+  @Override public Set<SocketOption<?>> supportedOptions() { return OPTIONS; }
+
+  private void checkOption(SocketOption<?> option) throws IOException {
+    if (!OPTIONS.contains(Objects.requireNonNull(option))) throw new UnsupportedOperationException();
+    ensureOpen();
+  }
+
+  @Override public <T> DatagramChannel setOption(SocketOption<T> option, T value) throws IOException {
+    checkOption(option);
+    if (!option.type().isInstance(value) || value instanceof Integer && (Integer) value < 0)
+      throw new IllegalArgumentException("Invalid option value");
+    if (option == StandardSocketOptions.SO_BROADCAST) view.setBroadcast((Boolean) value);
+    else if (option == StandardSocketOptions.SO_REUSEADDR) view.setReuseAddress((Boolean) value);
+    else if (option == StandardSocketOptions.SO_RCVBUF) view.setReceiveBufferSize(Math.max(1, (Integer) value));
+    else view.setSendBufferSize(Math.max(1, (Integer) value));
+    return this;
+  }
+
+  @Override public <T> T getOption(SocketOption<T> option) throws IOException {
+    checkOption(option);
+    if (option == StandardSocketOptions.SO_BROADCAST) return option.type().cast(view.getBroadcast());
+    if (option == StandardSocketOptions.SO_REUSEADDR) return option.type().cast(view.getReuseAddress());
+    if (option == StandardSocketOptions.SO_RCVBUF) return option.type().cast(view.getReceiveBufferSize());
+    return option.type().cast(view.getSendBufferSize());
+  }
+
+  private InetSocketAddress connectedPeer() throws IOException {
+    ensureOpen();
+    InetSocketAddress peer = (InetSocketAddress) view.getRemoteSocketAddress();
+    if (peer == null) throw new NotYetConnectedException();
+    return peer;
+  }
+
+  private static int capacity(ByteBuffer[] buffers, int offset, int count, boolean receiving) throws IOException {
+    long size = 0;
+    for (int i = offset; i < offset + count; i++) {
+      ByteBuffer buffer = Objects.requireNonNull(buffers[i]);
+      if (receiving && buffer.isReadOnly()) throw new IllegalArgumentException("Read-only destination");
+      size += buffer.remaining();
+    }
+    if (!receiving && size > MAX_PAYLOAD) throw new SocketException("Datagram too large");
+    return (int) Math.min(size, MAX_PAYLOAD);
+  }
+
+  private DatagramPacket take(ByteBuffer[] buffers, int offset, int count, boolean read) throws IOException {
+    synchronized (reads) {
+      ensureDataOpen();
+      if (read) connectedPeer();
+      int size = capacity(buffers, offset, count, true);
+      if (read && size == 0) return null;
+      ensureBound();
+      byte[] bytes = new byte[size];
+      DatagramPacket packet = new DatagramPacket(bytes, bytes.length);
+      boolean wait = blocking, completed = false;
+      if (wait) begin();
+      try {
+        ensureOpen();
+        completed = receivePacket(view, packet, wait);
+        if (!completed) return null;
+        int copied = 0;
+        for (int i = offset; i < offset + count && copied < packet.getLength(); i++) {
+          int n = Math.min(buffers[i].remaining(), packet.getLength() - copied);
+          buffers[i].put(bytes, copied, n);
+          copied += n;
+        }
+        return packet;
+      } finally {
+        if (wait) end(completed);
+      }
+    }
+  }
+
+  @Override public SocketAddress receive(ByteBuffer dst) throws IOException {
+    if (dst.isReadOnly()) throw new IllegalArgumentException("Read-only destination");
+    DatagramPacket packet = take(new ByteBuffer[]{dst}, 0, 1, false);
+    return packet == null ? null : packet.getSocketAddress();
+  }
+
+  @Override public int read(ByteBuffer dst) throws IOException {
+    return (int) read(new ByteBuffer[]{Objects.requireNonNull(dst)}, 0, 1);
+  }
+
+  @Override public long read(ByteBuffer[] dsts, int offset, int length) throws IOException {
+    Objects.checkFromIndexSize(offset, length, dsts.length);
+    DatagramPacket received = take(dsts, offset, length, true);
+    return received == null ? 0 : received.getLength();
+  }
+
+  private int emit(ByteBuffer[] buffers, int offset, int count, InetSocketAddress target) throws IOException {
+    synchronized (writes) {
+      ensureDataOpen();
+      if (target == null) target = connectedPeer();
+      else if (view.isConnected() && !target.equals(view.getRemoteSocketAddress())) throw new AlreadyConnectedException();
+      int size = capacity(buffers, offset, count, false);
+      if (size == 0 && view.isConnected()) return 0;
+      ensureBound();
+      byte[] data = new byte[size];
+      int copied = 0;
+      for (int i = offset; i < offset + count; i++) {
+        ByteBuffer source = buffers[i].duplicate();
+        int n = source.remaining();
+        source.get(data, copied, n);
+        copied += n;
+      }
+      DatagramPacket packet = new DatagramPacket(data, data.length, target);
+      boolean wait = blocking, completed = false;
+      if (wait) begin();
+      try {
+        ensureOpen();
+        if (wait) view.sendBlocking(packet);
+        else if (!sendNow(view, packet)) return 0;
+        completed = true;
+        // Advance only after a full datagram was accepted by the transport.
+        for (int i = offset; i < offset + count; i++) buffers[i].position(buffers[i].limit());
+        return size;
+      } finally {
+        if (wait) end(completed);
+      }
+    }
+  }
+
+  @Override public int send(ByteBuffer src, SocketAddress target) throws IOException {
+    return emit(new ByteBuffer[]{Objects.requireNonNull(src)}, 0, 1, address(target));
+  }
+
+  @Override public int write(ByteBuffer src) throws IOException {
+    return (int) write(new ByteBuffer[]{Objects.requireNonNull(src)}, 0, 1);
+  }
+
+  @Override public long write(ByteBuffer[] srcs, int offset, int length) throws IOException {
+    Objects.checkFromIndexSize(offset, length, srcs.length);
+    return emit(srcs, offset, length, null);
+  }
+
+  @Override public MembershipKey join(InetAddress group, NetworkInterface device) {
+    throw new UnsupportedOperationException("Multicast outside the UDP loopback capability");
+  }
+
+  @Override public MembershipKey join(InetAddress group, NetworkInterface device, InetAddress source) {
+    throw new UnsupportedOperationException("Multicast outside the UDP loopback capability");
+  }
+
+  @Override protected void implCloseSelectableChannel() {
+    view.closeEndpoint();
+    DoppioSelector.signal();
+  }
+
+  @Override protected void implConfigureBlocking(boolean wait) { blocking = wait; }
+}
