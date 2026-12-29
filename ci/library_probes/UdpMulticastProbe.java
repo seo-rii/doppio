@@ -1,0 +1,217 @@
+package classes.modern_test;
+
+import java.net.*;
+import java.nio.ByteBuffer;
+import java.nio.channels.*;
+import java.util.List;
+import static java.net.StandardSocketOptions.*;
+import static java.nio.channels.SelectionKey.OP_READ;
+
+/** All multicast transmissions select the IPv4 loopback interface and TTL zero. */
+@SuppressWarnings({"deprecation", "removal"})
+public class UdpMulticastProbe {
+  static final int WAIT = 5000;
+  static InetAddress loop, group, wrong;
+  static InetSocketAddress endpoint;
+  static NetworkInterface device;
+  static int port;
+
+  interface Action { void run() throws Exception; }
+
+  static void check(boolean condition, String label) {
+    if (!condition) throw new AssertionError(label);
+  }
+
+  static void expect(Class<? extends Throwable> type, Action action) throws Exception {
+    try {
+      action.run();
+      throw new AssertionError("Missing " + type.getName());
+    } catch (Exception failure) {
+      if (failure.getClass() != type) throw failure;
+    }
+  }
+
+  static InetAddress group(int last) throws Exception {
+    return InetAddress.getByAddress(new byte[]{(byte) 239, (byte) 255, (byte) 173, (byte) last});
+  }
+
+  static DatagramPacket packet(int value) throws Exception {
+    return new DatagramPacket(new byte[]{(byte) value}, 1, endpoint);
+  }
+
+  static MulticastSocket receiver() throws Exception {
+    var socket = new MulticastSocket((SocketAddress) null);
+    socket.setReuseAddress(true);
+    socket.bind(new InetSocketAddress(port));
+    socket.setSoTimeout(WAIT);
+    socket.joinGroup(endpoint, device);
+    return socket;
+  }
+
+  static MulticastSocket sender() throws Exception {
+    var socket = new MulticastSocket(new InetSocketAddress(loop, 0));
+    socket.setNetworkInterface(device);
+    socket.setTimeToLive(0);
+    socket.setLoopbackMode(false);
+    check(device.equals(socket.getNetworkInterface()) && socket.getTimeToLive() == 0
+        && !socket.getLoopbackMode(), "explicit loopback sender");
+    return socket;
+  }
+
+  static void receive(DatagramSocket socket, int expected, int source) throws Exception {
+    DatagramPacket data = new DatagramPacket(new byte[4], 4);
+    socket.receive(data);
+    check(data.getAddress().equals(loop) && data.getPort() == source && data.getLength() == 1
+        && data.getData()[0] == expected, "multicast source or payload");
+  }
+
+  static void classic() throws Exception {
+    try (var legacy = new MulticastSocket((SocketAddress) null)) {
+      check(legacy.getInterface().isAnyLocalAddress() && legacy.getNetworkInterface().getIndex() == 0
+          && legacy.getOption(IP_MULTICAST_IF) == null && legacy.getTimeToLive() == 1, "interface defaults");
+      legacy.setInterface(loop);
+      check(legacy.getInterface().equals(loop) && device.equals(legacy.getNetworkInterface()), "legacy interface");
+      legacy.setTTL((byte) 255);
+      check(legacy.getTTL() == -1 && legacy.getTimeToLive() == 255, "signed TTL");
+      legacy.setTimeToLive(0);
+      legacy.setNetworkInterface(device);
+      legacy.joinGroup(group);
+      legacy.leaveGroup(group);
+    }
+    try (var first = receiver(); var second = new DatagramSocket((SocketAddress) null); var tx = sender()) {
+      check(tx.supportedOptions().containsAll(List.of(IP_MULTICAST_IF, IP_MULTICAST_TTL, IP_MULTICAST_LOOP)),
+          "multicast options");
+      check(tx.getOption(IP_MULTICAST_TTL) == 0 && tx.getOption(IP_MULTICAST_LOOP)
+          && device.equals(tx.getOption(IP_MULTICAST_IF)), "legacy to typed");
+      tx.setOption(IP_MULTICAST_TTL, 255);
+      tx.setOption(IP_MULTICAST_LOOP, false);
+      check(tx.getTimeToLive() == 255 && tx.getLoopbackMode(), "typed to legacy");
+      expect(IllegalArgumentException.class, () -> tx.setOption(IP_MULTICAST_TTL, 256));
+      tx.setOption(IP_MULTICAST_TTL, 0);
+      tx.setOption(IP_MULTICAST_LOOP, true);
+      tx.setOption(IP_MULTICAST_IF, device);
+      second.setReuseAddress(true);
+      second.bind(new InetSocketAddress(port));
+      second.setSoTimeout(WAIT);
+      second.joinGroup(endpoint, device);
+      expect(SocketException.class, () -> first.joinGroup(endpoint, device));
+      tx.send(packet(17));
+      receive(first, 17, tx.getLocalPort());
+      receive(second, 17, tx.getLocalPort());
+      first.leaveGroup(endpoint, device);
+      expect(SocketException.class, () -> first.leaveGroup(endpoint, device));
+      second.leaveGroup(endpoint, device);
+    }
+    System.out.println("multicast | loopback | options | fanout | leave");
+  }
+
+  static void selected(Selector s, DatagramChannel rx, int value, SocketAddress source) throws Exception {
+    check(s.select(WAIT) == 1 && s.selectedKeys().iterator().next().isReadable(), "multicast readiness");
+    s.selectedKeys().clear();
+    ByteBuffer data = ByteBuffer.allocateDirect(3);
+    check(source.equals(rx.receive(data)) && data.position() == 1 && data.get(0) == value, "channel source");
+  }
+
+  static void channels() throws Exception {
+    try (var rx = DatagramChannel.open(StandardProtocolFamily.INET);
+         var tx = DatagramChannel.open(StandardProtocolFamily.INET); var s = Selector.open()) {
+      check(tx.getOption(IP_MULTICAST_IF) == null, "channel default interface");
+      tx.setOption(IP_MULTICAST_IF, device).setOption(IP_MULTICAST_TTL, 0).setOption(IP_MULTICAST_LOOP, true);
+      tx.bind(new InetSocketAddress(loop, 0));
+      check(tx.getOption(IP_MULTICAST_TTL) == 0 && tx.getOption(IP_MULTICAST_LOOP)
+          && device.equals(tx.getOption(IP_MULTICAST_IF)), "channel options");
+      expect(IllegalArgumentException.class, () -> tx.setOption(IP_MULTICAST_TTL, -1));
+      rx.setOption(SO_REUSEADDR, true).bind(new InetSocketAddress(port));
+      rx.configureBlocking(false);
+      rx.register(s, OP_READ);
+      expect(IllegalArgumentException.class, () -> rx.join(loop, device));
+      var key = rx.join(group, device);
+      check(key.isValid() && key.channel() == rx && group.equals(key.group()) && key.sourceAddress() == null
+          && device.equals(key.networkInterface()) && rx.join(group, device) == key, "any-source membership");
+      expect(IllegalStateException.class, () -> rx.join(group, device, loop));
+      expect(IllegalStateException.class, () -> key.unblock(loop));
+      check(key.block(loop) == key && key.block(loop) == key, "block");
+      check(tx.send(ByteBuffer.wrap(new byte[]{33}), endpoint) == 1 && s.select(100) == 0, "blocked source");
+      check(key.unblock(loop) == key, "unblock");
+      tx.send(ByteBuffer.wrap(new byte[]{34}), endpoint);
+      selected(s, rx, 34, tx.getLocalAddress());
+      key.drop();
+      key.drop();
+      check(!key.isValid(), "dropped");
+      expect(IllegalStateException.class, () -> key.block(loop));
+      tx.send(ByteBuffer.wrap(new byte[]{35}), endpoint);
+      check(s.select(100) == 0, "no delivery after drop");
+      var shared = rx.join(group, device);
+      expect(SocketException.class, () -> rx.socket().joinGroup(endpoint, device));
+      rx.socket().leaveGroup(endpoint, device);
+      check(!shared.isValid(), "socket leave invalidates channel key");
+      rx.socket().joinGroup(endpoint, device);
+      check(rx.join(group, device).isValid(), "socket join shares channel key");
+      rx.socket().leaveGroup(endpoint, device);
+      var source = rx.join(group, device, loop);
+      check(source.isValid() && loop.equals(source.sourceAddress()) && source == rx.join(group, device, loop),
+          "source-specific membership");
+      expect(IllegalStateException.class, () -> source.block(loop));
+      tx.send(ByteBuffer.wrap(new byte[]{36}), endpoint);
+      selected(s, rx, 36, tx.getLocalAddress());
+      rx.close();
+      check(!source.isValid(), "close releases memberships");
+    }
+    System.out.println("membership | source filter | drop | rejoin | close");
+  }
+
+  static void host(int peer) throws Exception {
+    try (var rx = receiver(); var tx = sender()) {
+      tx.send(packet(113));
+      receive(rx, 113, tx.getLocalPort());
+      var reply = new DatagramPacket(new byte[4], 4);
+      rx.receive(reply);
+      check(reply.getAddress().equals(loop) && reply.getPort() == peer && reply.getLength() == 2
+          && reply.getData()[0] == 122 && reply.getData()[1] == 123, "real multicast response");
+    }
+    System.out.println("host multicast | independent sender");
+  }
+
+  static void denied(InetAddress deniedGroup) throws Exception {
+    try (var socket = sender(); var ch = DatagramChannel.open(StandardProtocolFamily.INET)) {
+      var bad = new InetSocketAddress(deniedGroup, port);
+      expect(SecurityException.class, () -> socket.joinGroup(bad, device));
+      expect(SecurityException.class, () -> socket.send(new DatagramPacket(new byte[]{59}, 1, bad)));
+      expect(SecurityException.class, () -> ch.join(deniedGroup, device));
+      ch.configureBlocking(false);
+      ch.setOption(IP_MULTICAST_IF, device).setOption(IP_MULTICAST_TTL, 0);
+      var bytes = ByteBuffer.wrap(new byte[]{60});
+      expect(SecurityException.class, () -> ch.send(bytes, bad));
+      expect(SecurityException.class, () -> ch.send(bytes, new InetSocketAddress(group, port == 65535 ? port - 1 : port + 1)));
+      check(bytes.position() == 0, "denied send retained");
+    }
+  }
+
+  public static void main(String... args) throws Exception {
+    String mode = args[0];
+    port = Integer.parseInt(args[1]);
+    loop = InetAddress.getByAddress(new byte[]{127, 0, 0, 1});
+    group = group(42);
+    wrong = group(43);
+    endpoint = new InetSocketAddress(group, port);
+    System.setProperty("doppio.udp.loopback", "multicast:239.255.173.43:" + port);
+    if (mode.equals("disabled")) {
+      expect(SocketException.class, UdpMulticastProbe::sender);
+      expect(SocketException.class, DatagramChannel::open);
+      System.out.println("UDP disabled");
+      return;
+    }
+    device = NetworkInterface.getByInetAddress(loop);
+    check(device != null && device.isLoopback(), "loopback interface");
+    if (mode.equals("ungranted") || mode.equals("unicast")) {
+      denied(group);
+      System.out.println("multicast disabled");
+      return;
+    }
+    classic();
+    channels();
+    if (mode.equals("host") || mode.equals("node")) host(Integer.parseInt(args[2]));
+    if (mode.equals("node") || mode.equals("isolated")) denied(wrong);
+    if (mode.equals("node")) System.out.println("host grant immutable");
+  }
+}

@@ -11,23 +11,79 @@ import java.util.Set;
 
 /** One channel and its socket view share one granted datagram endpoint. */
 final class DoppioDatagramChannel extends DatagramChannel implements DoppioReady {
-  private static final int MAX_PAYLOAD = 65507;
+  private static final int MAX_PAYLOAD = 65527;
+  private final ProtocolFamily family;
+  private volatile Key membership;
   private final Object reads = new Object();
   private final Object writes = new Object();
   private final Object state = new Object();
   private final SocketView view;
   private volatile boolean blocking = true;
 
-  DoppioDatagramChannel(SelectorProvider provider, ProtocolFamily family) throws IOException {
+  DoppioDatagramChannel(SelectorProvider provider) throws IOException {
     super(provider);
-    if (Objects.requireNonNull(family) != StandardProtocolFamily.INET)
-      throw new UnsupportedOperationException("Only IPv4 loopback datagrams are supported");
+    family = null;
     view = new SocketView();
-    view.setBroadcast(false);
   }
 
-  private final class SocketView extends DatagramSocket {
-    SocketView() throws SocketException { super((SocketAddress) null); }
+  DoppioDatagramChannel(SelectorProvider provider, ProtocolFamily family) throws IOException {
+    super(provider);
+    if (Objects.requireNonNull(family) != StandardProtocolFamily.INET && family != StandardProtocolFamily.INET6)
+      throw new UnsupportedOperationException("Unsupported datagram protocol family");
+    this.family = family;
+    view = new SocketView();
+  }
+
+  private final class SocketView extends MulticastSocket {
+    SocketView() throws IOException {
+      super((SocketAddress) null);
+      setReuseAddress(false);
+      setBroadcast(false);
+    }
+
+    @Override public void bind(SocketAddress address) throws SocketException {
+      if (address == null && family == StandardProtocolFamily.INET6) {
+        try { address = new InetSocketAddress(InetAddress.getByAddress(new byte[16]), 0); }
+        catch (UnknownHostException error) { throw new AssertionError(error); }
+      }
+      super.bind(address);
+    }
+
+    private NetworkInterface membershipDevice(NetworkInterface device) throws SocketException {
+      if (device != null) return device;
+      NetworkInterface selected = getNetworkInterface();
+      return selected.getIndex() > 0 ? selected : NetworkInterface.getByInetAddress(InetAddress.getLoopbackAddress());
+    }
+
+    @Override public void joinGroup(InetAddress group) throws IOException {
+      joinGroup(new InetSocketAddress(group, 0), null);
+    }
+
+    @Override public void leaveGroup(InetAddress group) throws IOException {
+      leaveGroup(new InetSocketAddress(group, 0), null);
+    }
+
+    @Override public void joinGroup(SocketAddress address, NetworkInterface device) throws IOException {
+      if (!(address instanceof InetSocketAddress)) throw new IllegalArgumentException("Unsupported group address");
+      InetAddress group = ((InetSocketAddress) address).getAddress();
+      if (!group.isMulticastAddress()) throw new SocketException("Not a multicast address");
+      synchronized (state) {
+        if (isClosed()) throw new SocketException("Socket closed");
+        if (membership != null && membership.group.equals(group)) throw new SocketException("Already a member");
+        registerGroup(group, membershipDevice(device), null);
+      }
+    }
+
+    @Override public void leaveGroup(SocketAddress address, NetworkInterface device) throws IOException {
+      synchronized (state) {
+        super.leaveGroup(address, membershipDevice(device));
+        membership = null;
+      }
+    }
+
+    void joinEndpoint(InetAddress group, NetworkInterface device) throws IOException {
+      super.joinGroup(new InetSocketAddress(group, 0), device);
+    }
 
     @Override public DatagramChannel getChannel() { return DoppioDatagramChannel.this; }
 
@@ -77,12 +133,13 @@ final class DoppioDatagramChannel extends DatagramChannel implements DoppioReady
     ensureOpen();
   }
 
-  private static InetSocketAddress address(SocketAddress address) {
+  private InetSocketAddress address(SocketAddress address) {
     Objects.requireNonNull(address);
     if (!(address instanceof InetSocketAddress)) throw new UnsupportedAddressTypeException();
     InetSocketAddress target = (InetSocketAddress) address;
     if (target.isUnresolved()) throw new UnresolvedAddressException();
-    if (!(target.getAddress() instanceof Inet4Address)) throw new UnsupportedAddressTypeException();
+    if (family == StandardProtocolFamily.INET && !(target.getAddress() instanceof Inet4Address))
+      throw new UnsupportedAddressTypeException();
     return target;
   }
 
@@ -134,7 +191,8 @@ final class DoppioDatagramChannel extends DatagramChannel implements DoppioReady
 
   // Delegate to the socket view so channel and legacy options remain coherent.
   private static final Set<SocketOption<?>> OPTIONS = Set.of(StandardSocketOptions.SO_RCVBUF,
-      StandardSocketOptions.SO_SNDBUF, StandardSocketOptions.SO_REUSEADDR, StandardSocketOptions.SO_BROADCAST);
+      StandardSocketOptions.SO_SNDBUF, StandardSocketOptions.SO_REUSEADDR, StandardSocketOptions.SO_BROADCAST,
+      StandardSocketOptions.IP_MULTICAST_IF, StandardSocketOptions.IP_MULTICAST_TTL, StandardSocketOptions.IP_MULTICAST_LOOP);
 
   @Override public Set<SocketOption<?>> supportedOptions() { return OPTIONS; }
 
@@ -147,7 +205,10 @@ final class DoppioDatagramChannel extends DatagramChannel implements DoppioReady
     checkOption(option);
     if (!option.type().isInstance(value) || value instanceof Integer && (Integer) value < 0)
       throw new IllegalArgumentException("Invalid option value");
-    if (option == StandardSocketOptions.SO_BROADCAST) view.setBroadcast((Boolean) value);
+    if (option == StandardSocketOptions.IP_MULTICAST_IF) view.setNetworkInterface((NetworkInterface) value);
+    else if (option == StandardSocketOptions.IP_MULTICAST_TTL) view.setTimeToLive((Integer) value);
+    else if (option == StandardSocketOptions.IP_MULTICAST_LOOP) view.setLoopbackMode(!(Boolean) value);
+    else if (option == StandardSocketOptions.SO_BROADCAST) view.setBroadcast((Boolean) value);
     else if (option == StandardSocketOptions.SO_REUSEADDR) view.setReuseAddress((Boolean) value);
     else if (option == StandardSocketOptions.SO_RCVBUF) view.setReceiveBufferSize(Math.max(1, (Integer) value));
     else view.setSendBufferSize(Math.max(1, (Integer) value));
@@ -156,6 +217,12 @@ final class DoppioDatagramChannel extends DatagramChannel implements DoppioReady
 
   @Override public <T> T getOption(SocketOption<T> option) throws IOException {
     checkOption(option);
+    if (option == StandardSocketOptions.IP_MULTICAST_IF) {
+      NetworkInterface device = view.getNetworkInterface();
+      return device.getIndex() > 0 ? option.type().cast(device) : null;
+    }
+    if (option == StandardSocketOptions.IP_MULTICAST_TTL) return option.type().cast(view.getTimeToLive());
+    if (option == StandardSocketOptions.IP_MULTICAST_LOOP) return option.type().cast(!view.getLoopbackMode());
     if (option == StandardSocketOptions.SO_BROADCAST) return option.type().cast(view.getBroadcast());
     if (option == StandardSocketOptions.SO_REUSEADDR) return option.type().cast(view.getReuseAddress());
     if (option == StandardSocketOptions.SO_RCVBUF) return option.type().cast(view.getReceiveBufferSize());
@@ -270,12 +337,90 @@ final class DoppioDatagramChannel extends DatagramChannel implements DoppioReady
     return emit(srcs, offset, length, null);
   }
 
-  @Override public MembershipKey join(InetAddress group, NetworkInterface device) {
-    throw new UnsupportedOperationException("Multicast outside the UDP loopback capability");
+  @Override public MembershipKey join(InetAddress group, NetworkInterface device) throws IOException {
+    return registerGroup(group, device, null);
   }
 
-  @Override public MembershipKey join(InetAddress group, NetworkInterface device, InetAddress source) {
-    throw new UnsupportedOperationException("Multicast outside the UDP loopback capability");
+  @Override public MembershipKey join(InetAddress group, NetworkInterface device, InetAddress source) throws IOException {
+    return registerGroup(group, device, Objects.requireNonNull(source));
+  }
+
+  private static void checkSource(InetAddress source) {
+    if (source.isAnyLocalAddress() || source.isMulticastAddress() || !(source instanceof Inet4Address))
+      throw new IllegalArgumentException("Invalid multicast source");
+    if (!source.equals(InetAddress.getLoopbackAddress()))
+      throw new SecurityException("Multicast source outside loopback");
+  }
+
+  private MembershipKey registerGroup(InetAddress group, NetworkInterface device, InetAddress source) throws IOException {
+    Objects.requireNonNull(device);
+    if (!group.isMulticastAddress()) throw new IllegalArgumentException("Not a multicast group");
+    if (!(group instanceof Inet4Address) || family == StandardProtocolFamily.INET6)
+      throw new UnsupportedOperationException("IPv4 multicast only");
+    if (source != null) checkSource(source);
+    synchronized (state) {
+      ensureOpen();
+      if (membership != null && membership.group.equals(group) && membership.device.equals(device)) {
+        if (Objects.equals(membership.source, source)) return membership;
+        throw new IllegalStateException("Conflicting multicast membership");
+      }
+      view.joinEndpoint(group, device);
+      return membership = new Key(group, device, source);
+    }
+  }
+
+  private static native void blockLoopback(DatagramSocket socket, boolean block);
+
+  // The grant restricts the channel to one group, one interface and one
+  // possible source. Filter at arrival, before queuing or reporting OP_READ.
+  private final class Key extends MembershipKey {
+    final InetAddress group;
+    final NetworkInterface device;
+    final InetAddress source;
+    boolean blocked;
+
+    Key(InetAddress group, NetworkInterface device, InetAddress source) {
+      this.group = group;
+      this.device = device;
+      this.source = source;
+    }
+
+    @Override public boolean isValid() { return isOpen() && membership == this; }
+    @Override public MulticastChannel channel() { return DoppioDatagramChannel.this; }
+    @Override public InetAddress group() { return group; }
+    @Override public NetworkInterface networkInterface() { return device; }
+    @Override public InetAddress sourceAddress() { return source; }
+
+    @Override public void drop() {
+      synchronized (state) {
+        if (!isValid()) return;
+        try {
+          view.leaveGroup(new InetSocketAddress(group, 0), device);
+        } catch (IOException error) {
+          throw new UncheckedIOException(error);
+        }
+      }
+    }
+
+    @Override public MembershipKey block(InetAddress address) {
+      synchronized (state) {
+        if (!isValid() || source != null) throw new IllegalStateException();
+        checkSource(address);
+        blockLoopback(view, true);
+        blocked = true;
+        return this;
+      }
+    }
+
+    @Override public MembershipKey unblock(InetAddress address) {
+      synchronized (state) {
+        if (!isValid() || !blocked || !InetAddress.getLoopbackAddress().equals(address))
+          throw new IllegalStateException();
+        blockLoopback(view, false);
+        blocked = false;
+        return this;
+      }
+    }
   }
 
   @Override protected void implCloseSelectableChannel() {

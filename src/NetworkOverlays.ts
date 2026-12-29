@@ -199,10 +199,9 @@ function channelApi(p: Overlay): void {
       const datagram = 'sun/nio/ch/DoppioDatagramChannel';
       for (const parameter of ['', family]) {
         const signature = 'openDatagramChannel(' + parameter + ')Ljava/nio/channels/DatagramChannel;';
-        const protocol = parameter ? pack(0x2b) : p.op(0xb2, 'java/net/StandardProtocolFamily', 'INET',
-          'Ljava/net/StandardProtocolFamily;');
+        const protocol = parameter ? pack(0x2b) : pack();
         p.change(signature, () => pack(0xbb, word(p.cls(datagram)), 0x59, 0x2a, protocol,
-          p.op(0xb7, datagram, '<init>', '(L' + provider + ';' + family + ')V'), 0xb0), 4, true);
+          p.op(0xb7, datagram, '<init>', '(L' + provider + ';' + parameter + ')V'), 0xb0), 4, true);
       }
       for (const kind of ['SocketChannel', 'ServerSocketChannel']) {
         const implementation = 'sun/nio/ch/Doppio' + kind;
@@ -438,6 +437,8 @@ function socketApi(p: Overlay): void {
         p.op(0xb5, p.owner, 'doppioOptions', set), 0xb0), [], options);
       if (p.owner === 'java/net/DatagramSocket') {
         const datagrams = 'java/net/DoppioDatagrams';
+        p.replaceCall('getLocalAddress()Ljava/net/InetAddress;', 25,
+          p.op(0xb8, datagrams, 'normalizeWildcard', '(Ljava/net/InetAddress;)Z'));
         p.replaceCall('bind(Ljava/net/SocketAddress;)V', 140,
           p.op(0xb8, datagrams, 'bindFailed', '(Ljava/net/DatagramSocketImpl;)V'));
         p.replaceCall('connect(Ljava/net/SocketAddress;)V', 59,

@@ -1,5 +1,5 @@
-// Linux node:dgram and isolated VM datagrams. Both UDP listeners are created
-// here on numeric IPv4 loopback. Only the echo endpoint is granted to the VM.
+// Numeric IPv4/IPv6 loopback and isolated VM datagrams. The multicast
+// observer joins exactly one group on lo. All outbound multicast uses TTL 0.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,10 +13,13 @@ import {treeDigest} from './prepare_java_compatibility_toolchains.mjs';
 import {inspectClassFiles, runCommand, runtimeSnapshot, validateToolchains} from './run_java_compatibility.mjs';
 
 assert.equal(process.platform, 'linux');
-const root = process.cwd(), loopback = '127.0.0.1';
+const ipv6 = process.argv.includes('--ipv6'), multicast = process.argv.includes('--multicast');
+const group = '239.255.173.42';
+const root = process.cwd(), loopback = ipv6 ? '::1' : '127.0.0.1';
 const runner = path.resolve('build/release-cli/console/runner.js');
 const channels = process.argv.includes('--channels');
-const probe = channels ? 'UdpChannelProbe' : 'UdpLoopbackProbe';
+assert.ok([ipv6, multicast, channels].filter(Boolean).length <= 1);
+const probe = multicast ? 'UdpMulticastProbe' : ipv6 ? 'Udp6Probe' : channels ? 'UdpChannelProbe' : 'UdpLoopbackProbe';
 const source = path.resolve('ci/library_probes/' + probe + '.java');
 const mainClass = 'classes.modern_test.' + probe;
 const sha = data => createHash('sha256').update(data).digest('hex');
@@ -24,19 +27,21 @@ const marker = JSON.parse(fs.readFileSync('build/java-compatibility-toolchains/t
 const lock = fs.readFileSync('ci/java_compatibility_toolchains.lock.json');
 validateToolchains(marker, JSON.parse(lock), sha(lock), [21, 25]);
 const revision = () => execFileSync('git', ['rev-parse', 'HEAD'], {encoding: 'utf8'}).trim();
-const folder = fs.mkdtempSync(path.resolve(channels ? 'build/udp-channels-' : 'build/udp-loopback-'));
+const prefix = multicast ? 'multicast' : ipv6 ? '6' : channels ? 'channels' : 'loopback';
+const folder = fs.mkdtempSync(path.resolve(ipv6 ? 'build/udp6-' : 'build/udp-' + prefix + '-'));
 const ledger = {schemaVersion: 1, status: 'running', officialGate: false, completeJavaSe: false,
   commit: revision(), runtime: runtimeSnapshot(root, runner), source: sha(fs.readFileSync(source)),
   compilations: [], executions: []};
 const save = () => fs.writeFileSync(path.join(folder, 'results.json'), JSON.stringify(ledger, null, 2) + '\n');
 const timeoutMs = 90000;
 const errors = [], denied = [];
-const echo = dgram.createSocket('udp4'), other = dgram.createSocket('udp4');
+const transport = ipv6 ? {type: 'udp6', ipv6Only: true} : 'udp4';
+const echo = dgram.createSocket(multicast ? {type: 'udp4', reuseAddr: true} : transport), other = dgram.createSocket(transport);
 let browser, messages, inject;
 console.log(folder);
 
 async function listen(socket) {
-  socket.bind(0, loopback);
+  socket.bind(0, multicast && socket === echo ? group : loopback);
   await once(socket, 'listening');
   socket.on('error', err => errors.push(String(err)));
   return socket.address().port;
@@ -46,6 +51,14 @@ other.on('message', data => denied.push(data.toString('hex')));
 echo.on('message', (data, from) => {
   if (from.address !== loopback || !messages) return errors.push('Unexpected source');
   messages.push(data.toString('hex'));
+  if (multicast) {
+    if (data.toString('hex') === '71') {
+      other.send(Buffer.from([122, 123]), echo.address().port, group, error => {
+        if (error) errors.push(String(error));
+      });
+    }
+    return;
+  }
   const reply = () => echo.send(data, from.port, loopback, error => {
     if (error) errors.push(String(error));
   });
@@ -73,6 +86,12 @@ try {
   execFileSync(process.execPath, ['--no-deprecation', '--test', 'ci/datagram_host_test.cjs'],
     {cwd: root, stdio: 'inherit', timeout: 30000});
   const port = await listen(echo), blocked = await listen(other);
+  if (multicast) {
+    echo.addMembership(group, loopback);
+    other.setMulticastInterface(loopback);
+    other.setMulticastTTL(0);
+    other.setMulticastLoopback(true);
+  }
   browser = await createBrowserSession({repoRoot: root});
   ledger.browser = browser.provenance;
   for (const release of [21, 25]) {
@@ -90,18 +109,26 @@ try {
     let reference;
     for (const [host, mode] of [
       ['native', 'host'], ['node', 'node'], ['node', 'isolated'], ['chromium', 'isolated'],
-      ['node', 'disabled'], ['chromium', 'disabled']
+      ['node', 'disabled'], ['chromium', 'disabled'],
+      ...(multicast ? [['node', 'unicast'], ['node', 'ungranted'], ['chromium', 'ungranted']] : [])
     ]) {
       messages = [];
       inject = mode === 'node';
       const args = [mode, String(port), String(blocked)];
       if (channels) args.push(String(release));
-      const grant = mode === 'node' ? ['-Ddoppio.udp.loopback=' + loopback + ':' + port] :
-        mode === 'isolated' ? ['-Ddoppio.udp.loopback=isolated'] : [];
+      const unicast = (ipv6 ? '[::1]' : loopback) + ':' + port;
+      const startup = {
+        node: multicast ? 'multicast:' + group + ':' + port : unicast,
+        isolated: multicast ? 'isolated:' + group + ':' + port : 'isolated',
+        unicast,
+        ungranted: 'isolated'
+      }[mode];
+      const grant = startup ? ['-Ddoppio.udp.loopback=' + startup] : [];
       const result = host === 'chromium' ? await browser.execute({classesPath, mainClass, arguments: args,
-        timeoutMs, javaRelease: release, udpIsolated: mode === 'isolated'}) :
+        timeoutMs, javaRelease: release, udpIsolated: mode === 'isolated' || mode === 'ungranted',
+        udpIsolatedGroupPort: multicast && mode === 'isolated' ? port : undefined}) :
         await runCommand(host === 'native' ? path.join(home, 'bin/java') : process.execPath, [
-          ...(host === 'native' ? ['-Xverify:all', '-XX:-UsePerfData', '-Djava.net.preferIPv4Stack=true'] :
+          ...(host === 'native' ? ['-Xverify:all', '-XX:-UsePerfData', '-Djava.net.preferIPv4Stack=' + !ipv6] :
             ['--no-deprecation', runner, '-Ddoppio.java.release=' + release, ...grant]),
           '-cp', classesPath, mainClass, ...args
         ], {cwd: folder, timeoutMs});
@@ -113,10 +140,19 @@ try {
       assert.equal(treeDigest(classesPath), compilation.digest);
       assert.deepEqual(denied, []);
       assert.deepEqual(errors, []);
-      assert.deepEqual(messages, mode === 'node' || mode === 'host' ? ['ff8000017f', '', '292a2b', '2c'] : []);
+      const expected = multicast ? ['11', '21', '22', '23', '24', '71', '7a7b'] : ['ff8000017f', '', '292a2b', '2c'];
+      assert.deepEqual(messages, mode === 'node' || mode === 'host' ? expected : []);
       if (host === 'native') {
         reference = result.stdout;
-        assert.deepEqual(reference.split('\n'), channels ? [
+        assert.deepEqual(reference.split('\n'), multicast ? [
+          'multicast | loopback | options | fanout | leave',
+          'membership | source filter | drop | rejoin | close',
+          'host multicast | independent sender', ''
+        ] : ipv6 ? [
+          'IPv6 bind | maximum | send | receive | timeout | disconnect',
+          'INET6 | selector | direct buffer | channel and socket',
+          'host binary | empty | connected | disconnected', ''
+        ] : channels ? [
           'provider | options | bind | connected state | close',
           'positions | direct | read-only | empty | scatter | gather | filtering',
           'selector | readiness | wakeup | delayed delivery | cancellation',
@@ -130,11 +166,12 @@ try {
           'host binary | empty | connected | disconnected', ''
         ]);
       } else if (mode === 'node') assert.equal(result.stdout, reference + 'host grant immutable\n');
-      else if (mode === 'isolated') assert.equal(result.stdout, reference.split('host binary')[0]);
+      else if (mode === 'isolated') assert.equal(result.stdout, reference.split(multicast ? 'host multicast' : 'host binary')[0]);
+      else if (mode === 'unicast' || mode === 'ungranted') assert.equal(result.stdout, 'multicast disabled\n');
       else assert.equal(result.stdout, 'UDP disabled\n');
     }
   }
-  assert.equal(ledger.executions.length, 12);
+  assert.equal(ledger.executions.length, multicast ? 18 : 12);
   assert.equal(ledger.source, sha(fs.readFileSync(source)));
   assert.equal(ledger.commit, revision());
   assert.deepEqual(runtimeSnapshot(root, runner), ledger.runtime);

@@ -69,9 +69,12 @@ function machine(grant) {
   return vm;
 }
 
-test('the host grant is explicit, numeric and scoped to IPv4 loopback', () => {
+test('host grants require exact numeric loopback addresses or one explicit multicast group', () => {
   for (const grant of [undefined, '', 'localhost:4100', '127.0.0.1', '127.0.0.1:0',
-    '127.0.0.1:65536', '127.0.0.1:015', '127.0.0.1:80/path']) {
+    '127.0.0.1:65536', '127.0.0.1:015', '127.0.0.1:80/path', '::1:4100', '[::]:4100',
+    '[::1]:0', '[::1]:65536', '[::1%lo]:4100', '[::ffff:127.0.0.1]:4100',
+    'multicast:239.254.1.2:4100', 'multicast:239.255.1.2:0', 'multicast:239.255.256.1:4100',
+    'isolated:239.255.1.2:65536', 'isolated:239.255.01.2:4100', 'isolated:239.255.1.2:4100/extra']) {
     const vm = machine(grant);
     assert.deepEqual(vm.socket().results, ['Ljava/net/SocketException;']);
     vm.halt(0);
@@ -250,4 +253,41 @@ test('host channel write readiness tracks pending bytes and resumes on completio
   assert.equal(ready(tx.thread, view), 4);
   const [received] = await message;
   assert.deepEqual(received, Buffer.alloc(1024, 203));
+});
+
+test('isolated multicast requires an exact grant and keeps memberships private to one VM', t => {
+  const grant = 'isolated:239.255.173.42:52846';
+  const a = machine(grant), b = machine(grant), plain = machine('isolated');
+  t.after(() => { a.halt(0); b.halt(0); plain.halt(0); });
+  const group = address(0xefffad2a | 0), dest = 52846;
+  const join = udp['join(Ljava/net/InetAddress;Ljava/net/NetworkInterface;)V'];
+  const leave = udp['leave(Ljava/net/InetAddress;Ljava/net/NetworkInterface;)V'];
+  const set = udp['socketSetOption0(ILjava/lang/Object;)V'];
+  const device = {'java/net/NetworkInterface/addrs': {array: [local]}};
+  const tx = a.socket(), first = a.socket(), second = b.socket(), denied = plain.socket();
+  bind(tx.thread, tx.owner, 0, local);
+  for (const s of [first, second, denied]) {
+    bind(s.thread, s.owner, dest, address(0));
+    join(s.thread, s.owner, group, device);
+  }
+  assert.equal(denied.results.at(-1), 'Ljava/lang/SecurityException;');
+  const out = packet(dest, [-1, 0, 127]);
+  out['java/net/DatagramPacket/address'] = group;
+  send(tx.thread, tx.owner, out);
+  assert.equal(available(first.thread, first.owner), 3);
+  assert.equal(available(second.thread, second.owner), 0);
+  receive(first.thread, first.owner, packet(0, [0, 0, 0]));
+  // Legacy IP_MULTICAST_LOOP stores whether local delivery is disabled.
+  set(tx.thread, tx.owner, 18, {'java/lang/Boolean/value': 1});
+  send(tx.thread, tx.owner, out);
+  assert.equal(available(first.thread, first.owner), 0);
+  set(tx.thread, tx.owner, 18, {'java/lang/Boolean/value': 0});
+  leave(first.thread, first.owner, group, device);
+  send(tx.thread, tx.owner, out);
+  assert.equal(available(first.thread, first.owner), 0);
+  join(first.thread, first.owner, group, {'java/net/NetworkInterface/addrs': {array: [address(0)]}});
+  assert.equal(first.results.at(-1), 'Ljava/lang/SecurityException;');
+  out['java/net/DatagramPacket/port']++;
+  send(tx.thread, tx.owner, out);
+  assert.equal(tx.results.at(-1), 'Ljava/lang/SecurityException;');
 });
