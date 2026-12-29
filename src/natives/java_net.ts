@@ -161,8 +161,8 @@ export default function (): any {
   class java_net_PlainSocketImpl {
 
     public static 'socketCreate(Z)V'(thread: JVMThread, javaThis: JVMTypes.java_net_PlainSocketImpl, stream: number): void {
-      // Node TCP is a separate, startup-only capability. Browser WebSockets stay unchanged.
-      if (!util.are_in_browser()) {
+      // A browser WebSocket can never act as a TCP listener.
+      if (!util.are_in_browser() || javaThis['java/net/SocketImpl/serverSocket']) {
         return LoopbackSocket.create(thread, javaThis, stream);
       } else {
         var fd = javaThis['java/net/SocketImpl/fd'];
@@ -240,15 +240,15 @@ export default function (): any {
     }
 
     public static 'socketBind(Ljava/net/InetAddress;I)V'(thread: JVMThread, javaThis: JVMTypes.java_net_PlainSocketImpl, arg0: JVMTypes.java_net_InetAddress, arg1: number): void {
-      thread.throwNewException('Ljava/io/IOException;', 'WebSockets doesn\'t know how to bind');
+      return LoopbackSocket.of(thread, javaThis)?.bind(thread, arg0, arg1);
     }
 
     public static 'socketListen(I)V'(thread: JVMThread, javaThis: JVMTypes.java_net_PlainSocketImpl, arg0: number): void {
-      thread.throwNewException('Ljava/io/IOException;', 'WebSockets doesn\'t know how to listen');
+      return LoopbackSocket.of(thread, javaThis)?.listen(thread, arg0);
     }
 
     public static 'socketAccept(Ljava/net/SocketImpl;)V'(thread: JVMThread, javaThis: JVMTypes.java_net_PlainSocketImpl, arg0: JVMTypes.java_net_SocketImpl): void {
-      thread.throwNewException('Ljava/io/IOException;', 'WebSockets doesn\'t know how to accept');
+      return LoopbackSocket.of(thread, javaThis)?.accept(thread, arg0);
     }
 
     public static 'socketAvailable()I'(thread: JVMThread, javaThis: JVMTypes.java_net_PlainSocketImpl): number | void {
@@ -260,7 +260,7 @@ export default function (): any {
     }
 
     public static 'socketClose0(Z)V'(thread: JVMThread, javaThis: JVMTypes.java_net_PlainSocketImpl, arg0: number): void {
-      if (!util.are_in_browser()) return LoopbackSocket.of(thread, javaThis)?.close();
+      if (!util.are_in_browser()) return LoopbackSocket.closeDescriptor(thread, javaThis);
       // TODO: Something isn't working here
       javaThis.$ws.close();
     }
@@ -283,6 +283,7 @@ export default function (): any {
 
     public static 'socketGetOption(ILjava/lang/Object;)I'(thread: JVMThread, javaThis: JVMTypes.java_net_PlainSocketImpl, arg0: number, arg1: JVMTypes.java_lang_Object): number {
       if (!util.are_in_browser()) {
+        if (arg0 === 15) return LoopbackSocket.of(thread, javaThis)?.localAddress(thread, arg1);
         if (arg0 === 4102) return javaThis['java/net/AbstractPlainSocketImpl/timeout'];
         thread.throwNewException('Ljava/net/SocketException;', 'Unsupported loopback socket option');
         return;

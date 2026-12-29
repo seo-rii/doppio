@@ -168,6 +168,34 @@ test server must receive no connections. The [host test](../ci/socket_host_test.
 checks that halting one VM closes its idle and pending sockets while a
 separate VM can still receive data. It also halts a reader directly.
 
+**Linux TCP listeners.** Enable a separate listener with
+`-Ddoppio.tcp.listen=127.0.0.1:8080`. Bind explicitly to
+`new InetSocketAddress(InetAddress.getLoopbackAddress(), 8080)` in Java.
+A port of `0` in both places requests an OS-assigned loopback port.
+The VM rejects a wildcard address, another IPv4 address, IPv6 and a
+different requested port. A client grant alone cannot open a listener.
+Running a client and a server in one VM requires both grants.
+
+Any local process with access to the same loopback interface may connect.
+Grant a port only to a guest trusted to handle local connections there.
+The Node host uses an exclusive IPv4 listener and admits peers from
+`127.0.0.1` only. Its queue holds up to the requested backlog, capped at
+128 paused connections. `ServerSocket.close()` releases the port, queued
+connections and pending accepts. Already accepted streams belong to their
+own sockets. VM halt releases streams and listeners, including operations
+whose Java threads are waiting. Client-side explicit bind, raw browser TCP
+and non-loopback interfaces remain outside this transport.
+
+Run `node ci/tcp_server.mjs` after building the CLI and browser images.
+It compares [the same Java probe](../ci/library_probes/TcpServerProbe.java)
+on JDK 21, JDK 25 and Node. It covers address reporting, duplicate bind,
+accept and read timeout recovery, queued connects, a virtual worker,
+binary transfer, half-close, repeated EOF and a blocked accept interrupted
+by listener close. Chromium and ungranted Node runs check denial.
+[Host tests](../ci/server_socket_host_test.cjs) also exercise real local
+peers, per-VM ownership and halt during listen. Run
+`node ci/tcp_loopback.mjs` for the separate client regression suite.
+
 **F3.** Child launch is disabled by default. On Linux Node with
 `process.getBuiltinModule`, `DOPPIO_TRUSTED_PROCESS` can authorize one
 absolute executable path for a trusted workload. This grants **every

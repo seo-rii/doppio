@@ -1,8 +1,10 @@
 import type {Socket} from 'net';
 import type * as JVMTypes from '../includes/JVMTypes';
 import type {JVMThread} from './threading';
-import {ThreadStatus} from './enums';
+import {SocketPending as Pending} from './SocketPending';
+import {ServerSocketHost} from './ServerSocketHost';
 
+type AddressContainer = {'java/net/InetAddressContainer/addr': JVMTypes.java_net_InetAddress};
 type Owner = JVMTypes.java_net_PlainSocketImpl;
 type Bytes = JVMTypes.JVMArray<number>;
 type SocketStream = Socket & {readableLength: number};
@@ -14,40 +16,17 @@ const CONNECT = 'Ljava/net/ConnectException;';
 const owners = new WeakMap<Owner,LoopbackSocket>();
 const live = new Set<LoopbackSocket>();
 
-/** One pending native call. A halted thread drops the token before aborting. */
-class Pending {
-  private timer: ReturnType<typeof setTimeout>;
-  private abort: () => void;
-
-  constructor(private thread: JVMThread, socket: LoopbackSocket, timeout = 0, expire?: () => void) {
-    this.abort = () => socket.close();
-    thread.abortHostRequest = this.abort;
-    thread.setStatus(ThreadStatus.ASYNC_WAITING);
-    if (timeout > 0) this.timer = setTimeout(expire, timeout);
-  }
-
-  public finish(value?: number, error?: string, message?: string, halt = false): void {
-    if (this.timer) clearTimeout(this.timer);
-    if (this.thread.abortHostRequest !== this.abort) return;
-    this.thread.abortHostRequest = null;
-    if (halt || this.thread.getStatus() !== ThreadStatus.ASYNC_WAITING) return;
-    if (error) this.thread.throwNewException(error, message);
-    else if (value === undefined) this.thread.asyncReturn();
-    else this.thread.asyncReturn(value);
-  }
-}
-
 export function stopLoopbackSockets(vm: object): void {
   live.forEach(socket => {
     if (socket.vm === vm) socket.close(true);
   });
 }
 
-/** Linux Node client sockets only. No DNS, guest-selected hosts, server
- * sockets, or host descriptors. A VM owns connections beyond the lifetime
- * of their creating thread and closes even idle connections at halt. */
+/** Linux Node IPv4 loopback only. Client and listener grants are separate.
+ * VM ownership survives the creating thread and ends at socket close or halt. */
 export class LoopbackSocket {
   private socket: SocketStream;
+  private listener: ServerSocketHost;
   private connecting: Pending;
   private reads: Transfer[] = [];
   private writes: Transfer[] = [];
@@ -59,18 +38,21 @@ export class LoopbackSocket {
 
   public static create(thread: JVMThread, owner: Owner, stream: number): void {
     const host = typeof process !== 'undefined' && <any>process;
-    const grant = thread.getJVM().getSystemProperty('doppio.tcp.loopback');
-    const match = /^127\.0\.0\.1:([1-9][0-9]{0,4})$/.exec(grant);
+    const server = !!owner['java/net/SocketImpl/serverSocket'];
+    const grant = thread.getJVM().getSystemProperty(server ? 'doppio.tcp.listen' : 'doppio.tcp.loopback');
+    const match = /^127\.0\.0\.1:(0|[1-9][0-9]{0,4})$/.exec(grant);
     if (typeof window !== 'undefined' || typeof self !== 'undefined' || !host ||
         host.platform !== 'linux' || !host.versions || !host.versions.node ||
-        typeof host.getBuiltinModule !== 'function' || !stream || owner['java/net/SocketImpl/serverSocket'] ||
-        !match || +match[1] > 65535 || owners.has(owner)) {
+        typeof host.getBuiltinModule !== 'function' || !stream ||
+        !match || (!server && +match[1] === 0) || +match[1] > 65535 || owners.has(owner)) {
       return thread.throwNewException(CLOSED, 'Loopback TCP unavailable or denied by host');
     }
     // FileDescriptor.valid() uses -1 as its sentinel. Never give guest file
     // operations a real (or potentially reusable) Node file descriptor.
     owner['java/net/SocketImpl/fd']['java/io/FileDescriptor/fd'] = -2;
-    owners.set(owner, new LoopbackSocket(thread.getJVM(), owner, +match[1]));
+    const endpoint = new LoopbackSocket(thread.getJVM(), owner, +match[1]);
+    if (server) endpoint.listener = new ServerSocketHost(endpoint, owner, +match[1]);
+    owners.set(owner, endpoint);
   }
 
   public static of(thread: JVMThread, owner: Owner): LoopbackSocket {
@@ -82,9 +64,68 @@ export class LoopbackSocket {
     return socket;
   }
 
+  public static closeDescriptor(thread: JVMThread, owner: Owner): void {
+    // The SDK resets the provisional SocketImpl after an unsuccessful accept.
+    // Its freshly initialized descriptor was never attached to a transport.
+    const fd = owner['java/net/SocketImpl/fd'];
+    if (!owners.has(owner) && fd && fd['java/io/FileDescriptor/fd'] === -1) return;
+    LoopbackSocket.of(thread, owner)?.close();
+  }
+
+  public bind(thread: JVMThread, address: JVMTypes.java_net_InetAddress, port: number): void {
+    if (!this.listener || this.closed) return thread.throwNewException(CLOSED, 'TCP server bind unavailable');
+    this.listener.bind(thread, address, port);
+  }
+
+  public listen(thread: JVMThread, backlog: number): void {
+    if (!this.listener || this.closed) return thread.throwNewException(CLOSED, 'TCP listener unavailable');
+    live.add(this);
+    this.listener.listen(thread, backlog);
+  }
+
+  public listenFailed(): void {
+    // A failed bind releases its host resource. Keep only the weak owner
+    // association so a retry on the same Java object can still succeed.
+    live.delete(this);
+  }
+
+  public accept(thread: JVMThread, target: JVMTypes.java_net_SocketImpl): void {
+    if (!this.listener || this.closed) return thread.throwNewException(CLOSED, 'TCP accept unavailable');
+    this.listener.accept(thread, target);
+  }
+
+  public accepted(target: JVMTypes.java_net_SocketImpl, peer: Socket, address: JVMTypes.java_net_InetAddress): boolean {
+    const impl = target as Owner;
+    if (!this.listener || this.closed || !impl || !impl['java/net/SocketImpl/fd']) return false;
+    const previous = owners.get(impl);
+    if (previous && (previous.vm !== this.vm || !previous.closed || previous.listener)) return false;
+    const endpoint = new LoopbackSocket(this.vm, impl, peer.remotePort);
+    impl['java/net/SocketImpl/fd']['java/io/FileDescriptor/fd'] = -2;
+    impl['java/net/SocketImpl/address'] = address;
+    impl['java/net/SocketImpl/port'] = peer.remotePort;
+    impl['java/net/SocketImpl/localport'] = peer.localPort;
+    impl['java/net/AbstractPlainSocketImpl/stream'] = 1;
+    endpoint.socket = peer as SocketStream;
+    owners.set(impl, endpoint);
+    live.add(endpoint);
+    endpoint.watch(endpoint.socket);
+    return true;
+  }
+
+  public localAddress(thread: JVMThread, container: JVMTypes.java_lang_Object): number {
+    if (this.closed || !container || !this.owner['java/net/SocketImpl/address']) {
+      thread.throwNewException(CLOSED, 'No local address');
+      return;
+    }
+    // Both transport endpoints are required to be exactly 127.0.0.1.
+    (container as JVMTypes.java_lang_Object & AddressContainer)['java/net/InetAddressContainer/addr'] =
+      this.owner['java/net/SocketImpl/address'];
+    return 0;
+  }
+
   public connect(thread: JVMThread, address: JVMTypes.java_net_InetAddress, port: number, timeout: number): void {
     const holder = address['java/net/InetAddress/holder'];
-    if (this.closed || this.socket || port !== this.port || !holder ||
+    if (this.closed || this.listener || this.socket || port !== this.port || !holder ||
         holder['java/net/InetAddress$InetAddressHolder/address'] !== 0x7f000001 ||
         holder['java/net/InetAddress$InetAddressHolder/family'] !== 1) {
       return thread.throwNewException(CLOSED, 'TCP endpoint outside this VM grant');
@@ -104,6 +145,16 @@ export class LoopbackSocket {
       this.connecting = null;
       pending.finish();
     });
+    this.watch(socket);
+    try {
+      // Pass constants plus the immutable startup port, never a guest name.
+      socket.connect(this.port, LOOPBACK);
+    } catch (error) {
+      this.close(false, CONNECT, 'Cannot connect loopback socket');
+    }
+  }
+
+  private watch(socket: SocketStream): void {
     socket.on('readable', () => this.pumpReads());
     socket.once('end', () => { this.eof = true; this.pumpReads(); });
     socket.on('error', () => this.close(false, this.connecting ? CONNECT : CLOSED, 'Loopback socket failed'));
@@ -116,12 +167,6 @@ export class LoopbackSocket {
       this.eof = true;
       this.pumpReads();
     });
-    try {
-      // Pass constants plus the immutable startup port, never a guest name.
-      socket.connect(this.port, LOOPBACK);
-    } catch (error) {
-      this.close(false, CONNECT, 'Cannot connect loopback socket');
-    }
   }
 
   private ready(thread: JVMThread): boolean {
@@ -217,6 +262,7 @@ export class LoopbackSocket {
     live.delete(this);
     const fd = this.owner['java/net/SocketImpl/fd'];
     if (fd) fd['java/io/FileDescriptor/fd'] = -1;
+    if (this.listener) this.listener.close(halt);
     if (this.socket) this.socket.destroy();
     if (this.connecting) this.connecting.finish(undefined, error, message, halt);
     this.connecting = null;

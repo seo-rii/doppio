@@ -2264,11 +2264,11 @@ charset, selector, mapped-segment and HTTP comparisons on Java 21 and 25.
   it buffers the bounded payload before dispatch. Failed streams are never
   automatically replayed. HTTP/2 upload streaming was tested on Chromium.
   The Java response still reports HTTP/1.1 and exposes no SSL session.
-- A separate Linux Node [TCP grant](https://github.com/seo-rii/doppio/blob/70e6456848c21d9d3f96a8e68b0369ba11d3e847/docs/host-feasibility.md#implemented-host-profiles)
-  supports client `java.net.Socket` I/O to one IPv4 loopback port. The
-  tested paths include `SO_TIMEOUT`, EOF, shutdown of the output stream,
-  close and VM termination. Server sockets, UDP and raw browser TCP remain
-  unsupported.
+- Separate Linux Node [TCP grants](host-feasibility.md#implemented-host-profiles)
+  support `java.net.Socket` and `java.net.ServerSocket` I/O on IPv4
+  loopback. The probes cover bind, accept, `SO_TIMEOUT`, EOF, half-close,
+  listener closure during accept and VM termination. Chromium cannot
+  access raw TCP sockets.
 - WebSocket I/O, full SSL/proxy/cookie/auth behavior, response body
   decoding/subscription semantics beyond the tested collectors, exhaustive `Content-Disposition` parsing
   beyond the tested simple and escaped quoted `filename` values,
@@ -2969,7 +2969,7 @@ Character data defaults to Java 25. Use `-Ddoppio.unicode.release=21` to
 run the Java 21 profile. The Linux and Chromium comparisons also cover
 InMemory links, opt-in HTTP, process restrictions, scoped memory,
 scalar WebAssembly callbacks and explicit and automatic boot-layer
-modules. Linux Node also supports a restricted TCP loopback client. See the
+modules. Linux Node also supports restricted TCP loopback clients and listeners. See the
 [host profiles and permissions](https://github.com/seo-rii/doppio/blob/modern/docs/host-feasibility.md#implemented-host-profiles)
 before enabling network or child-process access. The
 [execution plan](https://github.com/seo-rii/doppio/blob/modern/docs/remaining-compatibility.md)

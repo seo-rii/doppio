@@ -51,10 +51,11 @@ produce no output on success. The broader transport and memory checks run with
 * Socket metadata and option support belong to the selected implementation.
   The base socket implementations advertise no typed options. The tests
   install providers through the protected constructors, including a datagram
-  provider that records group membership calls. Real UDP, server sockets and
-  Unix-domain endpoints require transport support. The UNIX protocol-family
-  constant does not enable those endpoints. Node TCP still requires its
-  separate startup grant.
+  provider that records group membership calls. The
+  [Linux TCP host](host-feasibility.md#implemented-host-profiles) supports
+  client and server sockets on IPv4 loopback with independent startup
+  grants. Run `node ci/tcp_server.mjs` for the server comparison.
+  The UNIX protocol-family constant does not enable Unix-domain endpoints.
 * TLS parameter objects preserve defensive copies. The HTTP client copies
   packet size and retransmission preferences and applies the JDK's HTTP-specific
   parameter selection. The default engine and socket application-protocol
