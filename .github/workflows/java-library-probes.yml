@@ -558,6 +558,17 @@ jobs:
           node ci/udp_loopback.mjs --multicast6
           test -s build/udp-multicast6-*/results.json
 
+      - name: Check IPv6 multicast packets on runners with network namespaces
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          if unshare --user --map-root-user --net true; then
+            bash ci/udp_ipv6_routed.sh
+            test -s build/udp-routed6-*/results.json
+          else
+            echo "::notice::Private network namespaces unavailable. See the ordinary IPv6 multicast report for host delivery status."
+          fi
+
       - name: F2 Linux Node TCP grant and shutdown
         if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
         timeout-minutes: 15
@@ -706,6 +717,7 @@ jobs:
             build/udp-multicast-*/results.json
             build/tls13-loopback-*/results.json
             build/udp-multicast6-*/results.json
+            build/udp-routed6-*/results.json
             build/tcp-loopback-*/results.json
             build/tcp-server-*/results.json
             build/tcp-channels-*/results.json
