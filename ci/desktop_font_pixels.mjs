@@ -20,8 +20,11 @@ const revision = ()=>execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).
 const probe = 'DesktopFontPixels';
 const source = path.resolve('ci/library_probes', probe + '.java');
 const mainClass = 'classes.modern_test.' + probe;
+const hangul = path.resolve('ci/fonts/hangul/hangul.ttf');
+const hangulHash = '12dd9589ab3d5527a718501c105233e6eb5deb8e7a3393fb3ca80be3698309eb';
+assert.equal(hash(fs.readFileSync(hangul)), hangulHash);
 const output = fs.mkdtempSync(path.resolve('build/desktop-font-pixels-'));
-const width = 72, height = 32, scenes = 242;
+const width = 72, height = 32, scenes = 302;
 const ledger = {width, height, scenes, commit: revision(), runtime: runtimeSnapshot(root, runner), source: hash(fs.readFileSync(source)), rows: []};
 const save = () => fs.writeFileSync(path.join(output, 'results.json'), JSON.stringify(ledger, null, 2) + '\n');
 console.log(output);
@@ -43,6 +46,10 @@ function parse(result) {
     images.set(name, bytes);
   }
   assert.equal(images.size, scenes);
+  for (let i = 0; i < 10; i++) {
+    const base = images.get('hangul-' + i);
+    assert.ok(base && base.equals(images.get('hangul-jamo-' + i)), 'Hangul composition ' + i);
+  }
   return images;
 }
 
@@ -61,14 +68,16 @@ try {
   }
   const fonts = referenceFonts(tmp);
   ledger.fonts = fonts.snapshot();
+  ledger.hangul = hangulHash;
   for (const release of [21, 25]) {
     const out = path.join(tmp, String(release));
     fs.mkdirSync(out);
     const home = marker.toolchains.find(t => t.feature === release).home;
-    execFileSync(path.join(home, 'bin/javac'), ['--release', String(release), '-proc:none', '-g', '-d', out, source],
+    execFileSync(path.join(home, 'bin/javac'), ['--release', String(release), '-encoding', 'UTF-8', '-proc:none', '-g', '-d', out, source],
       {cwd: out, timeout: 60000});
     const classes = path.join(out, 'classes/modern_test');
     fs.copyFileSync('classes/fonts/DejaVuSerif.ttf', path.join(classes, 'test-face.ttf'));
+    fs.copyFileSync(hangul, path.join(classes, 'hangul.ttf'));
     const driver = path.join(classes, probe + '.class');
     const fingerprint = hash(fs.readFileSync(driver));
     assert.equal(fs.readFileSync(driver).readUInt16BE(6), release + 44);
@@ -109,6 +118,7 @@ try {
       row.different = Object.values(row.images).reduce((sum, image) => sum + image.different, 0);
       if (row.different === 0) row.verdict = 'matched';
       assert.equal(hash(fs.readFileSync(driver)), fingerprint);
+      assert.equal(hash(fs.readFileSync(path.join(classes, 'hangul.ttf'))), hangulHash);
       assert.equal(hash(fs.readFileSync(path.join(classes, 'test-face.ttf'))), ledger.fonts['DejaVuSerif.ttf']);
       save();
       console.log(release, host, images.size, 'images,', row.different, 'different pixels');
@@ -118,6 +128,7 @@ try {
   save();
   assert.equal(ledger.rows.filter(row => row.verdict === 'matched').length, 6);
   assert.equal(ledger.commit, revision());
+  assert.equal(hash(fs.readFileSync(hangul)), hangulHash);
   assert.equal(ledger.source, hash(fs.readFileSync(source)));
   assert.deepEqual(ledger.runtime, runtimeSnapshot(root, runner));
   assert.deepEqual(ledger.fonts, fonts.snapshot());

@@ -108,6 +108,67 @@ public final class DesktopFontPixels {
     }
   }
 
+  private static void checkJamo(Font font, String input, String composed, int secondIndex) {
+    FontRenderContext context = new FontRenderContext(null, true, true);
+    GlyphVector expected = font.createGlyphVector(context, composed);
+    GlyphVector actual = font.layoutGlyphVector(context, input.toCharArray(), 0, input.length(), Font.LAYOUT_LEFT_TO_RIGHT);
+    if (actual.getNumGlyphs() != 2 || actual.getGlyphCode(0) != expected.getGlyphCode(0) ||
+        actual.getGlyphCode(1) != expected.getGlyphCode(1) ||
+        actual.getGlyphCharIndex(0) != 0 || actual.getGlyphCharIndex(1) != secondIndex)
+      throw new AssertionError("Hangul glyphs or source indices");
+  }
+
+  private static void hangul() throws Exception {
+    Font face;
+    try (InputStream stream = DesktopFontPixels.class.getResourceAsStream("hangul.ttf")) {
+      face = Font.createFont(Font.TRUETYPE_FONT, stream);
+    }
+    String syllables = "한글가나다라마바사아자차카타파하대한민국서울안녕하세요세상글꼴값힣테스트A0 !";
+    if (!face.getFamily(java.util.Locale.ROOT).equals("Doppio Hangul Probe") ||
+        face.canDisplayUpTo(syllables) != -1) throw new AssertionError("incomplete Hangul fixture");
+    Font regular = face.deriveFont(16f);
+    checkJamo(regular, "\u1112\u1161\u11ab\u1100\u1173\u11af", "한글", 3);
+    checkJamo(regular, "하\u11ab글", "한글", 2);
+    checkJamo(regular, "\u1100\u1161\u1102\u1161", "가나", 2);
+    GlyphVector check = regular.createGlyphVector(new FontRenderContext(null, true, true), syllables);
+    if (check.getNumGlyphs() != syllables.length()) throw new AssertionError("Hangul cmap");
+    for (int i = 0; i < check.getNumGlyphs(); i++) {
+      if (check.getGlyphCode(i) == face.getMissingGlyphCode() ||
+          (syllables.charAt(i) != ' ' && check.getGlyphOutline(i).getBounds().isEmpty()))
+        throw new AssertionError("missing Hangul outline at " + i);
+    }
+    for (int mode = 0; mode < 2 * HINTS.length; mode++) {
+      sample(mode, "hangul", g -> {
+        g.setFont(face.deriveFont(16f));
+        g.drawString("한글 A0", 2, 23);
+      });
+      sample(mode, "hangul-small", g -> {
+        g.setFont(face.deriveFont(11.75f));
+        g.drawString("안녕하세요!", -1.5f, 14.4f);
+        g.drawString("가나다라마바", 2.25f, 29.75f);
+      });
+      sample(mode, "hangul-transform", g -> {
+        g.setFont(face.deriveFont(17f));
+        g.rotate(-0.08, 5, 20);
+        g.drawString("대한민국", 2.75f, 24);
+      });
+      sample(mode, "hangul-large", g -> {
+        g.setFont(face.deriveFont(24.5f));
+        g.drawString("값힣꼴", 1.2f, 25.5f);
+      });
+      sample(mode, "hangul-clip", g -> {
+        g.clipRect(3, 3, 65, 26);
+        g.setFont(face.deriveFont(13f));
+        g.drawString("서울 세상", -2.75f, 11.6f);
+        g.drawString("테스트", 37.75f, 27.1f);
+      });
+      sample(mode, "hangul-jamo", g -> {
+        g.setFont(face.deriveFont(16f));
+        g.drawString("\u1112\u1161\u11ab\u1100\u1173\u11af A0", 2, 23);
+      });
+    }
+  }
+
   public static void main(String[] args) throws Exception {
     for (int mode = 0; mode < 4; mode++) {
       Object aa = mode < 2 ? OFF : ON;
@@ -221,5 +282,6 @@ public final class DesktopFontPixels {
       g.drawString("Hello", 3, 23);
     });
     variations();
+    hangul();
   }
 }

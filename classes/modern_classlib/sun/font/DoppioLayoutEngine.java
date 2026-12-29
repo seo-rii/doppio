@@ -40,6 +40,19 @@ final class DoppioLayoutEngine implements GlyphLayout.LayoutEngine {
         type == Character.COMBINING_SPACING_MARK;
   }
 
+  // Conjoining Hangul jamo are letters, not combining marks. Include
+  // an L + V sequence and an optional final consonant in the NFC cluster.
+  // A syllable that already contains L + V can also take a trailing T.
+  private static int hangulEnd(int cp, char[] text, int i, int limit) {
+    if (i == limit) return i;
+    if (cp >= 0x1100 && cp <= 0x1112 && text[i] >= 0x1161 && text[i] <= 0x1175) {
+      i++;
+    } else if (cp < 0xac00 || cp > 0xd7a3 || (cp - 0xac00) % 28 != 0) {
+      return i;
+    }
+    return i < limit && text[i] >= 0x11a8 && text[i] <= 0x11c2 ? i + 1 : i;
+  }
+
   private static int scriptTag(Character.UnicodeScript script) {
     if (script == Character.UnicodeScript.LATIN) return 0x6c61746e;
     if (script == Character.UnicodeScript.GREEK) return 0x6772656b;
@@ -72,7 +85,15 @@ final class DoppioLayoutEngine implements GlyphLayout.LayoutEngine {
       int start = i;
       int cp = Character.codePointAt(text.text, start, text.limit);
       i += Character.charCount(cp);
-      int end = i;
+      int end = hangulEnd(cp, text.text, i, text.limit);
+      if (end != i) {
+        String syllable = Normalizer.normalize(new String(text.text, start, end - start), Normalizer.Form.NFC);
+        if (syllable.length() == 1 && face.canDisplay(syllable.charAt(0))) {
+          cp = syllable.charAt(0);
+          i = end;
+        }
+        end = i;
+      }
       while (end < text.limit) {
         int next = Character.codePointAt(text.text, end, text.limit);
         if (!mark(next)) break;
