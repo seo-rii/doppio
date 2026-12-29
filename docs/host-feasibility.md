@@ -37,11 +37,11 @@ failures. To repeat the diagnostic run `node ci/library_probes.mjs F1`.
 [HttpClient](../classes/modern_classlib/java/net/http/HttpClient.java)
 uses Fetch on Node and Chromium. Linux Node can also open an outbound
 [Socket](../src/SocketHost.ts) to one explicitly granted IPv4 loopback port.
-HTTP, TCP clients and TCP listeners have independent startup grants. All
-three default to disabled. The [socket bridge](../src/natives/java_net.ts)
-supports IPv4 loopback bind, listen and accept in Linux Node. Chromium has
-no raw TCP interface. A separate VM-local mode supports Java sockets between
-threads in one guest without contacting a host port.
+HTTP, TCP clients, TCP listeners and UDP use independent startup grants.
+All default to disabled. Linux Node supports IPv4 loopback bind, listen
+and accept, and [UDP loopback](udp-loopback.md) with one approved peer.
+Both hosts also provide isolated TCP streams and datagrams inside one
+guest VM. Chromium has no raw TCP or UDP interface.
 
 ## F3 Processes and management
 

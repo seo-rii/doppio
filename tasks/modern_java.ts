@@ -5202,6 +5202,7 @@ function modernJava(grunt: IGrunt) {
       'java/net/Inet6Address.class',
       'java/net/InetAddress.class',
       'java/net/NetworkInterface.class',
+      'java/net/PlainDatagramSocketImpl.class',
       'java/net/ProxySelector.class',
       'java/net/SecureCacheResponse.class',
       'java/net/ServerSocket.class',

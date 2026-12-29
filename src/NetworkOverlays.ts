@@ -116,6 +116,21 @@ class Overlay {
       word(original.readUInt16BE(6) + 1), original.slice(8), this.code(body, stack, locals));
   }
 
+  /** Change a single invoke while retaining the handler and frame offsets. */
+  replaceCall(key: string, offset: number, replacement: Buffer): void {
+    const i = this.index(key), body = Buffer.from(this.bodies[i]);
+    for (let p = 8; p < body.length; p += 6 + body.readUInt32BE(p + 2)) {
+      if (this.names[body.readUInt16BE(p)] !== 'Code') continue;
+      const at = p + 14 + offset;
+      if (offset + 3 > body.readUInt32BE(p + 10) || body[at] !== 0xb6 || replacement.length !== 3)
+        throw new Error('Unexpected invocation in ' + this.owner + '.' + key);
+      replacement.copy(body, at);
+      this.bodies[i] = body;
+      return;
+    }
+    throw new Error('Missing Code: ' + key);
+  }
+
   change(key: string, modify: (body: Buffer) => Buffer, stack: number, replaceAll = false): void {
     const i = this.index(key), old = this.bodies[i];
     for (let p = 8; p < old.length; p += 6 + old.readUInt32BE(p + 2)) {
@@ -350,6 +365,17 @@ function socketApi(p: Overlay): void {
       p.method(1, '<init>', cause, 2, 2, pack(0x2a, 0x2b, p.op(0xb7, io[0], '<init>', cause), 0xb1));
       break;
     }
+    case 'java/net/PlainDatagramSocketImpl': {
+      const datagrams = 'java/net/DoppioDatagrams', impl = 'Ljava/net/DatagramSocketImpl;';
+      const getter = '(' + option + ')' + objectType, setter = '(' + option + objectType + ')V';
+      p.change('getOption' + getter, () => pack(0x2a, 0x2b,
+        p.op(0xb8, datagrams, 'get', '(' + impl + getter.slice(1)), 0xb0), 2, true);
+      p.change('setOption' + setter, () => pack(0x2a, 0x2b, 0x2c,
+        p.op(0xb8, datagrams, 'set', '(' + impl + setter.slice(1)), 0xb1), 3, true);
+      p.method(4, 'supportedOptions', '()' + set, 1, 1,
+        pack(p.op(0xb8, datagrams, 'supported', '()' + set), 0xb0), [], options);
+      break;
+    }
     case 'java/net/SocketImpl':
     case 'java/net/DatagramSocketImpl': {
       // The modern provider base advertises no typed options. Do not route
@@ -377,6 +403,13 @@ function socketApi(p: Overlay): void {
         p.op(0xb8, helper, 'options', '(' + objectType + set + ')' + set), 0x5a,
         p.op(0xb5, p.owner, 'doppioOptions', set), 0xb0), [], options);
       if (p.owner === 'java/net/DatagramSocket') {
+        const datagrams = 'java/net/DoppioDatagrams';
+        p.replaceCall('bind(Ljava/net/SocketAddress;)V', 140,
+          p.op(0xb8, datagrams, 'bindFailed', '(Ljava/net/DatagramSocketImpl;)V'));
+        p.replaceCall('connect(Ljava/net/SocketAddress;)V', 59,
+          p.op(0xb8, datagrams, 'checkedPort', '(Ljava/net/InetSocketAddress;)I'));
+        p.change('connect(Ljava/net/InetAddress;I)V', () => pack(0x2a, 0x2b, 0x1c,
+          p.op(0xb8, datagrams, 'connect', '(Ljava/net/DatagramSocket;Ljava/net/InetAddress;I)V'), 0xb1), 3, true);
         for (const name of ['joinGroup', 'leaveGroup']) {
           p.delegate(1, name, '(Ljava/net/SocketAddress;Ljava/net/NetworkInterface;)V', helper, io);
         }
@@ -526,6 +559,7 @@ export function applyNetworkOverlays(type: string, data: Buffer): Buffer {
       break;
     case 'java/net/DatagramSocket':
     case 'java/net/DatagramSocketImpl':
+    case 'java/net/PlainDatagramSocketImpl':
     case 'java/net/ServerSocket':
     case 'java/net/Socket':
     case 'java/net/SocketException':

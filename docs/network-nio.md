@@ -57,6 +57,8 @@ produce no output on success. The broader transport and memory checks run with
   grants. `-Ddoppio.tcp.guest=127.0.0.1:8080` selects a VM-local transport
   on Node or Chromium. Run `node ci/tcp_server.mjs` for both comparisons.
   The UNIX protocol-family constant does not enable Unix-domain endpoints.
+  The [datagram provider](udp-loopback.md) supports VM-local delivery and
+  a separately granted Linux Node UDP loopback peer.
 * TLS parameter objects preserve defensive copies. The HTTP client copies
   packet size and retransmission preferences and applies the JDK's HTTP-specific
   parameter selection. The default engine and socket application-protocol

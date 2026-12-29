@@ -19,6 +19,7 @@ import ThreadPool from './threadpool';
 import {stopChildProcesses} from './ProcessHost';
 import {closeDirectories} from './DirectoryHandles';
 import {releaseMappedFiles} from './MappedFiles';
+import {stopDatagramSockets} from './DatagramHost';
 import {stopLoopbackSockets} from './SocketHost';
 import * as JDKInfo from '../vendor/java_home/jdk.json';
 import global from './global';
@@ -649,6 +650,7 @@ class JVM {
     stopJNI(this);
     stopChildProcesses(this);
     stopLoopbackSockets(this);
+    stopDatagramSockets(this);
     closeDirectories(this);
     releaseMappedFiles(this.heap);
     this.threadPool.halt();

@@ -3,12 +3,12 @@
 ## Status
 
 The selected C6 exit covered 44 entries. The current compiler projection
-contains 370 classes. The [build task](../../tasks/modern_java.ts) lists the
+contains 373 classes. The [build task](../../tasks/modern_java.ts) lists the
 exact entries and the [smoke test](../../ci/modern_bootstrap_overlay_smoke.sh)
 checks the inventory and byte-for-byte reproducibility. The counts below
 in the C6 history describe that earlier projection.
 
-The generator checks 316 transformed or explicitly compiled API classes.
+The generator checks 319 transformed or explicitly compiled API classes.
 It also copies 54 unmodified public or protected member classes from the
 retained SDK. These members come from the Java 21 and 25 exported type
 inventories for owners in the projection, including nested owners. For
@@ -205,7 +205,7 @@ again.
 
 `ci/modern_bootstrap_overlay_smoke.sh` performs two independent forced clean
 generations and compares the final JAR SHA-256 values. It then checks the stored
-artifact hash, exact 370-entry count, canonical class-only names, and required
+artifact hash, exact 373-entry count, canonical class-only names, and required
 `Runtime`, `MethodHandle`, `MethodType`, `MethodHandles`,
 `MethodHandles$Lookup`, `Duration`, `Thread`, `ExecutorService`, `Executors`,
 `TimeUnit`, `AbstractStringBuilder`, `StringBuilder`, `StringBuffer`, `String`,
