@@ -19,7 +19,7 @@ public final class DoppioGlyphRaster {
     final float advanceX, advanceY;
     public final byte[] samples;
 
-    Mask(int[] result, byte[] samples) {
+    Mask(int[] result, byte[] samples, int[] strike) {
       this.left = result[0];
       this.top = result[1];
       monochrome = result[4] == 1;
@@ -27,8 +27,14 @@ public final class DoppioGlyphRaster {
       vertical = result[4] == 6;
       this.width = horizontal ? result[2] / 3 : result[2];
       this.height = vertical ? result[3] / 3 : result[3];
-      this.advanceX = result[5] / 64f;
-      this.advanceY = -result[6] / 64f;
+      if (strike[4] != 0) {
+        float width = result[5] / 65536f;
+        this.advanceX = width * (strike[5] / 65536f);
+        this.advanceY = -width * (strike[7] / 65536f);
+      } else {
+        this.advanceX = result[5] / 64f;
+        this.advanceY = -result[6] / 64f;
+      }
       this.samples = samples;
     }
   }
@@ -80,7 +86,7 @@ public final class DoppioGlyphRaster {
   }
 
   synchronized Mask mask(int glyph) {
-    if (glyph == 0xfffe || glyph == 0xffff) return new Mask(new int[7], new byte[0]);
+    if (glyph == 0xfffe || glyph == 0xffff) return new Mask(new int[7], new byte[0], parameters);
     if (unavailable) return null;
     Mask image = cache.get(glyph);
     if (image != null) return image;
@@ -92,7 +98,7 @@ public final class DoppioGlyphRaster {
       unavailable = true;
       return null;
     }
-    image = new Mask(request, bytes);
+    image = new Mask(request, bytes, parameters);
     if (cachedBytes + bytes.length <= 1024 * 1024 && cache.size() < 2048) {
       cache.put(glyph, image);
       cachedBytes += bytes.length;

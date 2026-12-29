@@ -21,9 +21,9 @@ const probe = 'DesktopFontPixels';
 const source = path.resolve('ci/library_probes', probe + '.java');
 const mainClass = 'classes.modern_test.' + probe;
 const output = fs.mkdtempSync(path.resolve('build/desktop-font-pixels-'));
-const ledger = {commit: revision(), runtime: runtimeSnapshot(root, runner), source: hash(fs.readFileSync(source)), rows: []};
+const width = 72, height = 32, scenes = 242;
+const ledger = {width, height, scenes, commit: revision(), runtime: runtimeSnapshot(root, runner), source: hash(fs.readFileSync(source)), rows: []};
 const save = () => fs.writeFileSync(path.join(output, 'results.json'), JSON.stringify(ledger, null, 2) + '\n');
-const width = 64, height = 32, scenes = 72;
 console.log(output);
 
 function parse(result) {
@@ -33,7 +33,9 @@ function parse(result) {
   assert.deepEqual(result.browserErrors || [], []);
   const images = new Map();
   for (const line of result.stdout.trimEnd().split('\n')) {
-    const [name, encoded] = line.split('|');
+    const [name, encoded, extra] = line.split('|');
+    assert.equal(extra, undefined);
+    assert.match(name, /^[a-zA-Z0-9-]+$/);
     assert.ok(name && encoded && !images.has(name), 'invalid image row');
     const bytes = Buffer.from(encoded, 'base64');
     assert.equal(bytes.toString('base64'), encoded);

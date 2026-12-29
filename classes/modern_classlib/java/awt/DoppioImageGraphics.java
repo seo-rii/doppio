@@ -211,16 +211,23 @@ final class DoppioImageGraphics extends Graphics2D {
           }
           DoppioRaster renderer = new DoppioRaster(image, source, composite, null, hints);
           Shape deviceClip = glyphClip();
+          // The Java2D glyph pipeline consumes integer offsets for pure
+          // translations. Scale, rotate and shear use the full matrix.
+          AffineTransform placement = transform.getType() == AffineTransform.TYPE_TRANSLATION
+              ? AffineTransform.getTranslateInstance(Math.round(transform.getTranslateX()), Math.round(transform.getTranslateY()))
+              : transform;
           for (int i = 0; i < masks.length; i++) {
             Point2D p = vector.getGlyphPosition(i);
             AffineTransform local = vector.getGlyphTransform(i);
             double dx = local == null ? 0 : local.getTranslateX();
             double dy = local == null ? 0 : local.getTranslateY();
             Point2D origin = new Point2D.Double(x + p.getX() + dx, y + p.getY() + dy);
-            transform.transform(origin, origin);
+            placement.transform(origin, origin);
             if (masks[i].horizontal && context.usesFractionalMetrics()) {
+              // Horizontal LCD starts the pen one sixth of a pixel
+              // into both axes. Only the horizontal axis has RGB thirds.
               int subpixel = (int)Math.round(origin.getX() * 3);
-              renderer.glyph(masks[i], Math.floorDiv(subpixel, 3), (int)Math.floor(origin.getY()),
+              renderer.glyph(masks[i], Math.floorDiv(subpixel, 3), (int)Math.floor(origin.getY() + 1.0 / 6),
                   Math.floorMod(subpixel, 3), deviceClip);
             } else {
               renderer.glyph(masks[i], (int)Math.round(origin.getX()), (int)Math.round(origin.getY()), 0, deviceClip);

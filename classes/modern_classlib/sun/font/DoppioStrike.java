@@ -113,11 +113,15 @@ final class DoppioStrike extends FontStrike {
     Point2D.Float position = vector(device, advance, 0);
     if (hinted != null) {
       position.x = hinted.get(glyph) & 255;
-    } else if (desc.fmHint != 2) {
+    } else {
+      // The scaler quantizes the em to 26.6 and the matrix to 16.16.
+      // Reusing its width keeps fractional text on the same pixel grid.
       DoppioGlyphRaster.Mask bitmap = raster().mask(glyph);
       if (bitmap != null) position.setLocation(bitmap.advanceX, bitmap.advanceY);
-      if (position.y == 0) position.x = Math.round(position.x);
-      else if (position.x == 0) position.y = Math.round(position.y);
+      else if (desc.fmHint != 2) {
+        if (position.y == 0) position.x = Math.round(position.x);
+        else if (position.x == 0) position.y = Math.round(position.y);
+      }
     }
     inverse.deltaTransform(position, position);
     return position;
@@ -133,6 +137,7 @@ final class DoppioStrike extends FontStrike {
   }
 
   Point2D.Float translateUnits(int value) { return vector(user, value, 0); }
+  Point2D.Float translateUnits(int x, int y) { return vector(user, x, y); }
 
   private synchronized DoppioGlyphs glyphs() {
     if (contours == null) contours = new DoppioGlyphs(face);

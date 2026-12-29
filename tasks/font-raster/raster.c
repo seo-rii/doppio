@@ -54,6 +54,11 @@ int *glyph(int code, int size, int mode, int fractional,
     if (bold && slot->format == FT_GLYPH_FORMAT_OUTLINE && slot->metrics.width && slot->metrics.height) {
         FT_Pos strength = FT_MulFix(face->units_per_EM, face->size->metrics.y_scale) / 32;
         if (FT_Outline_Embolden(&slot->outline, strength)) return NULL;
+        if (slot->linearHoriAdvance) {
+            slot->linearHoriAdvance += strength * 1024;
+            if (slot->advance.x) slot->advance.x += FT_MulFix(strength, matrix.xx);
+            if (slot->advance.y) slot->advance.y += FT_MulFix(strength, matrix.yx);
+        }
     }
     if (FT_Render_Glyph(slot, (FT_Render_Mode)mode)) return NULL;
     FT_Bitmap *bitmap = &slot->bitmap;
@@ -64,7 +69,9 @@ int *glyph(int code, int size, int mode, int fractional,
     result[4] = bitmap->pitch;
     result[5] = bitmap->pixel_mode;
     result[6] = (int)bitmap->buffer;
-    result[7] = slot->advance.x;
+    /* Fractional metrics use the unhinted 16.16 width before the matrix.
+       Otherwise retain both transformed advances on the 26.6 grid. */
+    result[7] = fractional ? slot->linearHoriAdvance : slot->advance.x;
     result[8] = slot->advance.y;
     return result;
 }

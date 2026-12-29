@@ -15,7 +15,7 @@ import javax.swing.JLabel;
 
 /** Emit every ARGB byte. The external driver compares independent VM runs. */
 public final class DesktopFontPixels {
-  static final int WIDTH = 64, HEIGHT = 32;
+  static final int WIDTH = 72, HEIGHT = 32;
   static final Font DIALOG = new Font(Font.DIALOG, Font.PLAIN, 16);
   static final Color INK = new Color(0xff1265d4, true), PAPER = new Color(0xffebd739, true);
   static final Object OFF = RenderingHints.VALUE_TEXT_ANTIALIAS_OFF;
@@ -53,6 +53,59 @@ public final class DesktopFontPixels {
 
   static void text(String name, Object aa, boolean fractional, Consumer<Graphics2D> work) {
     draw(name, BufferedImage.TYPE_INT_ARGB, aa, fractional, Color.WHITE, null, work);
+  }
+
+  private static final Object[] HINTS = {
+      OFF, ON, RenderingHints.VALUE_TEXT_ANTIALIAS_GASP,
+      RenderingHints.VALUE_TEXT_ANTIALIAS_LCD_HRGB, RenderingHints.VALUE_TEXT_ANTIALIAS_LCD_VBGR
+  };
+  private static final Color GREEN = new Color(0x62d4ae);
+
+  private static void sample(int mode, String name, Consumer<Graphics2D> work) {
+    int type = mode >= 6 ? BufferedImage.TYPE_INT_RGB : BufferedImage.TYPE_INT_ARGB;
+    draw(name + "-" + mode, type, HINTS[mode / 2], (mode & 1) != 0, GREEN, null, work);
+  }
+
+  private static void letters(int mode, String name, String text, String family, int style,
+                              float size, float x, float y) {
+    sample(mode, name, g -> {
+      g.setFont(new Font(family, style, 14).deriveFont(size));
+      g.drawString(text, x, y);
+    });
+  }
+
+  private static void placement(int mode, String name, Consumer<Graphics2D> move) {
+    sample(mode, name, g -> {
+      g.setFont(DIALOG.deriveFont(15f));
+      move.accept(g);
+      g.drawString("gqVXa", 4.1f, 21.5f);
+    });
+  }
+
+  // Cross each scene with the five antialiasing modes, each with and
+  // without fractional metrics. These cases include subpixel boundaries
+  // and combining sequences for which no precomposed character exists.
+  private static void variations() {
+    for (int mode = 0; mode < 2 * HINTS.length; mode++) {
+      letters(mode, "negative", "-gWxm^", Font.DIALOG, Font.BOLD | Font.ITALIC, 17.25f, -8.65f, 19.45f);
+      letters(mode, "digits", "T2-Z8", Font.SERIF, Font.BOLD, 12.6f, 0.5f, 16.49f);
+      letters(mode, "symbols", "!?$@_#\\", Font.MONOSPACED, Font.ITALIC, 14.8f, -0.51f, 23.2f);
+      letters(mode, "hangul-missing", "\ud55c\uae00A\uac00", Font.DIALOG, Font.PLAIN, 18, 0, 24);
+      letters(mode, "supplementary", "B\ud83d\ude03Qt", Font.DIALOG, Font.PLAIN, 15.5f, 2.15f, 27);
+      letters(mode, "scripts", "\u00a1\u03c0\u03a9\u0411\u0427", Font.SANS_SERIF, Font.BOLD, 15.75f, 1.25f, 19.5f);
+      letters(mode, "accents", "\u00e0 Z\u030c n\u0303 j\u0302", Font.SERIF, Font.ITALIC, 16.25f, 1, 21);
+      letters(mode, "anchors", "k\u0303o\u0342n", Font.DIALOG, Font.PLAIN, 17, 2, 23);
+      letters(mode, "small", "0bgjtqJGgy", Font.MONOSPACED, Font.PLAIN, 8.6f, -2.4f, 7.2f);
+      letters(mode, "large", "vWf", Font.SERIF, Font.ITALIC, 31.1f, -10.7f, 31.3f);
+      placement(mode, "translate", g -> g.translate(-2.95, 0.6));
+      placement(mode, "shear", g -> g.shear(-0.18, 0.09));
+      placement(mode, "anisotropic", g -> g.scale(1.2, 0.89));
+      placement(mode, "rotation", g -> g.rotate(-0.11, 10, 15));
+      placement(mode, "translate-font", g ->
+          g.setFont(g.getFont().deriveFont(AffineTransform.getTranslateInstance(-1.75, 0.65))));
+      placement(mode, "mirror-x", g -> { g.translate(67, 0); g.scale(-1, 1); });
+      placement(mode, "mirror-y", g -> { g.translate(0, 30); g.scale(1, -1); });
+    }
   }
 
   public static void main(String[] args) throws Exception {
@@ -167,5 +220,6 @@ public final class DesktopFontPixels {
       g.setComposite(AlphaComposite.SrcOver.derive(0.6f));
       g.drawString("Hello", 3, 23);
     });
+    variations();
   }
 }
