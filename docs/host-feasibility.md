@@ -55,12 +55,11 @@ are synthetic or unavailable.
 
 ## F4 Foreign interfaces
 
-Both hosts expose WebAssembly. Neither exposed a global FFI binding, and
-the [native library bridge](../src/natives/java_lang.ts) rejects dynamic
-loading and symbol lookup. The fixed WebAssembly experiment below tests
-an import and an export on the two hosts. General
-native linkage, callbacks and address lifetime still need a host-specific
-implementation and independent evidence.
+Both hosts expose WebAssembly. Linux Node can run explicitly registered
+JNI methods through the [optional native bridge](jni.md). Chromium rejects
+operating-system shared libraries. The foreign memory and linker API has
+its own symbol and pointer policy. A JNI registration does not make a
+numeric address executable through the foreign linker.
 
 ## G1 Resolution and G2 access
 
@@ -245,9 +244,16 @@ has returned. The tests use the pinned Linux JDK 25 for comparison.
 A numeric address has zero accessible bytes and cannot grant permission
 to invoke a function. A typed target can be recovered through a tracked
 pointer slot only within the original allocation's bounds, access rights
-and lifetime. Copying raw bytes does not transfer those rights. Dynamic
-library loading, aggregate calling conventions, unrestricted pointer
-access and the general native ABI remain open.
+and lifetime. Copying raw bytes does not transfer those rights. On Linux Node, [scalar shared-library calls](jni.md#java-25-scalar-library-lookup)
+use a separate grant per library and exact signature. The helper resolves
+only the registered symbols and can capture C errno. Aggregate calling
+conventions, unrestricted pointer access and the general native ABI remain open.
+
+**JNI.** The [JNI comparison](../ci/jni_bridge.mjs) builds the helper
+against the pinned JDK 25 headers. It checks calls into the same shared
+object from both native JDKs and Doppio on Linux. Separate controls cover
+missing registration, a rejected version, a denied symbol and Chromium.
+The [bridge guide](jni.md) describes the lifecycle and unresolved operations.
 
 **G1 and G2.** Launch a module using
 `--module-path mods -m app.module/app.Main`. The boot layer resolves

@@ -513,6 +513,22 @@ jobs:
           node ci/tcp_loopback.mjs
           test -s build/tcp-loopback-*/results.json
 
+      - name: F2 TCP listeners and guest streams
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node --test ci/server_socket_host_test.cjs
+          node ci/tcp_server.mjs
+          test -s build/tcp-server-*/results.json
+
+      - name: F2 UDP loopback and isolated datagrams
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node --test ci/datagram_host_test.cjs
+          node ci/udp_loopback.mjs
+          test -s build/udp-loopback-*/results.json
+
       - name: F3 thread exit and management counters
         if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
         timeout-minutes: 3
@@ -524,6 +540,17 @@ jobs:
         run: |
           node ci/java_process_lifecycle_test.mjs
           test -s build/java-process-lifecycle-results.json
+
+      - name: F4 JNI callbacks, scalar library calls and denied loads
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          if ! pkg-config --exists libffi; then
+            sudo apt-get update
+            sudo apt-get install -y libffi-dev
+          fi
+          node ci/jni_bridge.mjs
+          test -s build/jni-*/results.json
 
       - name: F4 foreign memory
         if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
@@ -608,6 +635,9 @@ jobs:
             build/gather-parallel-results.json
             build/http2-upload-*/results.json
             build/tcp-loopback-*/results.json
+            build/tcp-server-*/results.json
+            build/udp-loopback-*/results.json
+            build/jni-*/results.json
             build/java-sequenced-collections-results.json
             build/java-streams-results.json
             build/E3-diagnostic-*/results.json

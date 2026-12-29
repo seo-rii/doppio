@@ -931,7 +931,8 @@ export class Method extends AbstractMethodField {
       // Only the retained SDK uses VM-internal registration stubs. The offline
       // class reader has no live class loader.
       if ((this.signature !== 'registerNatives()V' && this.signature !== 'initIDs()V') ||
-          (this.cls.getLoader() && this.cls.getLoader().getLoaderObject())) {
+          (this.cls.getLoader() && typeof this.cls.getLoader().getLoaderObject === 'function' &&
+           this.cls.getLoader().getLoaderObject())) {
         // The first version of the native method attempts to fetch itself and
         // rewrite itself.
         var self = this;
