@@ -28,8 +28,10 @@ final class DoppioTLS13Socket extends SSLSocket {
         if (!settings.create || settings.protocols.length == 0 || settings.ciphers.length == 0)
           throw new SSLHandshakeException("No enabled TLS session");
         handshake0(settings.ciphers,settings.alpn,settings.need);
-        session = new DoppioTLS13Session(getInetAddress().getHostAddress(),getPort(),cipher,
+        DoppioTLS13Session established = new DoppioTLS13Session(getInetAddress().getHostAddress(),getPort(),cipher,
             identifier,remoteChain,localChain);
+        settings.sessions.attach(established);
+        session = established;
       } catch (IOException error) {
         if (certificateRejected && error.getCause() == null)
           error.initCause(new java.security.cert.CertificateException("TLS peer certificate rejected"));

@@ -52,7 +52,108 @@ public final class TlsLoopbackProbe {
     return context;
   }
 
-  private static void handshake(SSLSocket socket, boolean client, String rejection) throws Exception {
+  private static void illegal(Runnable operation) {
+    try { operation.run(); throw new AssertionError("illegal argument accepted"); }
+    catch (IllegalArgumentException expected) {}
+  }
+
+  private static void contexts(SSLContext context) throws Exception {
+    SSLSessionContext client = context.getClientSessionContext(), server = context.getServerSessionContext();
+    check(client != server && client == context.getClientSessionContext() &&
+        server == context.getServerSessionContext(),"session contexts");
+    check(client.getSessionTimeout() == 86400 && server.getSessionTimeout() == 86400 &&
+        client.getSessionCacheSize() == 20480 && server.getSessionCacheSize() == 20480,"cache defaults");
+    SSLContext separate = SSLContext.getInstance(PROTOCOL);
+    SSLSessionContext before = separate.getClientSessionContext();
+    check(before != client && !before.getIds().hasMoreElements(),"isolated context");
+    before.setSessionTimeout(0);
+    before.setSessionCacheSize(0);
+    separate.init(null,null,null);
+    check(before == separate.getClientSessionContext() && before.getSessionTimeout() == 0 &&
+        before.getSessionCacheSize() == 0,"unlimited cache settings");
+    client.setSessionTimeout(7200);
+    client.setSessionCacheSize(16);
+    illegal(() -> client.setSessionTimeout(-1));
+    illegal(() -> client.setSessionCacheSize(-1));
+    check(client.getSessionTimeout() == 7200 && client.getSessionCacheSize() == 16 &&
+        server.getSessionTimeout() == 86400 && server.getSessionCacheSize() == 20480,"independent cache settings");
+    try { client.getSession(null); throw new AssertionError("null ID"); }
+    catch (NullPointerException expected) {}
+    check(client.getSession(new byte[0]) == null && server.getSession(new byte[33]) == null,"unknown ID");
+    check(!client.getIds().hasMoreElements() && !server.getIds().hasMoreElements(),"empty contexts");
+  }
+
+  private static final class Binding implements SSLSessionBindingListener {
+    final SSLSession owner;
+    final String label;
+    final StringBuilder events;
+    Binding(SSLSession owner, String label, StringBuilder events) {
+      this.owner = owner;
+      this.label = label;
+      this.events = events;
+    }
+    private void record(String action, SSLSessionBindingEvent event) {
+      check(event.getSession() == owner && event.getSource() == owner && event.getName().equals("test"),"binding event");
+      Binding current = (Binding)owner.getValue("test");
+      events.append(action).append(label).append(current == null ? "-" : current.label);
+    }
+    public void valueBound(SSLSessionBindingEvent event) { record("+",event); }
+    public void valueUnbound(SSLSessionBindingEvent event) { record("-",event); }
+  }
+
+  private static void sessionMetadata(SSLContext context, SSLSession session, boolean client) {
+    SSLSessionContext own = client ? context.getClientSessionContext() : context.getServerSessionContext();
+    SSLSessionContext other = client ? context.getServerSessionContext() : context.getClientSessionContext();
+    byte[] id = session.getId();
+    check(id.length == 32 && session.getSessionContext() == own,"session owner");
+    check(session.getLastAccessedTime() == session.getCreationTime(),"access time");
+    check(session.getPacketBufferSize() == 16709 && session.getApplicationBufferSize() == 16676,"buffer bounds");
+    check(other.getSession(id) == null && !other.getIds().hasMoreElements(),"opposite role cache");
+    check(own.getSession(id) == (client ? session : null),"connection lookup");
+    java.util.Enumeration<byte[]> ids = own.getIds();
+    check(ids.hasMoreElements() == client,"connection enumeration");
+    if (client) {
+      byte[] entry = ids.nextElement();
+      check(Arrays.equals(id,entry) && !ids.hasMoreElements(),"enumerated ID");
+      entry[0] ^= 1;
+      check(own.getSession(entry) == null && own.getSession(id) == session,"cache key isolation");
+    }
+    illegal(() -> session.putValue(null,"x"));
+    illegal(() -> session.putValue("x",null));
+    illegal(() -> session.getValue(null));
+    illegal(() -> session.removeValue(null));
+    StringBuilder log = new StringBuilder();
+    Binding a = new Binding(session,"a",log), b = new Binding(session,"b",log);
+    session.putValue("test",a);
+    session.putValue("test",b);
+    session.putValue("test",b);
+    check(Arrays.equals(session.getValueNames(),new String[]{"test"}),"value names");
+    session.removeValue("test");
+    session.removeValue("test");
+    check(log.toString().equals("+aa-ab+bb-bb+bb-b-") && session.getValueNames().length == 0,"binding order " + log);
+  }
+
+  private static void finishSession(SSLSocket socket, SSLSession session, boolean expire) throws Exception {
+    SSLSessionContext owner = session.getSessionContext();
+    byte[] id = session.getId();
+    StringBuilder log = new StringBuilder();
+    Binding value = new Binding(session,"z",log);
+    session.putValue("test",value);
+    if (expire) {
+      Thread.sleep(1100);
+      owner.setSessionTimeout(1);
+      check(owner.getSession(id) == null && !session.isValid(),"expired session");
+    }
+    session.invalidate();
+    session.invalidate();
+    check(!session.isValid() && session.getSessionContext() == null && owner.getSession(id) == null,"invalidation");
+    check(session == socket.getSession() && session.getValue("test") == value && log.toString().equals("+zz"),
+        "session metadata retained");
+    session.removeValue("test");
+    check(log.toString().equals("+zz-z-"),"explicit unbind");
+  }
+
+  private static void handshake(SSLContext context, SSLSocket socket, boolean client, String rejection) throws Exception {
     socket.setSoTimeout("timeout".equals(rejection) ? 2500 : TIMEOUT);
     SSLParameters settings = socket.getSSLParameters();
     settings.setProtocols(new String[]{PROTOCOL});
@@ -104,6 +205,7 @@ public final class TlsLoopbackProbe {
     check(peer.getSubjectX500Principal().equals(session.getPeerPrincipal()),"peer principal");
     check(peer.getSubjectX500Principal().getName().equals("CN=LoopbackPeer"),"peer identity");
     if (modern) {
+      sessionMetadata(context,session,client);
       check(session.getPeerCertificates().length == 2,"peer chain");
       X509Certificate issuer = (X509Certificate)session.getPeerCertificates()[1];
       check(issuer.getSubjectX500Principal().getName().equals("CN=trusted-test-ca") &&
@@ -150,6 +252,7 @@ public final class TlsLoopbackProbe {
       input.readFully(actual);
       check(Arrays.equals(actual,client ? response : request),"HTTP bytes");
       if (!client) { output.write(response); output.flush(); }
+      finishSession(socket,session,!mutual && socket.getInetAddress() instanceof Inet4Address);
       System.out.println("alpn=http/1.1,request,response");
       return;
     }
@@ -175,6 +278,43 @@ public final class TlsLoopbackProbe {
     return address instanceof Inet6Address ? "[::1]" : "127.0.0.1";
   }
 
+  // Keep the sockets open and inspect the initial sessions before reading
+  // application data, which would also process post-handshake tickets in JSSE.
+  private static void cacheEviction(SSLContext context, InetSocketAddress endpoint) throws Exception {
+    SSLSessionContext cache = context.getClientSessionContext();
+    cache.setSessionCacheSize(2);
+    SSLSocket[] sockets = new SSLSocket[3];
+    SSLSession[] sessions = new SSLSession[3];
+    try {
+      for (int i=0;i<3;i++) {
+        SSLSocket socket = (SSLSocket)context.getSocketFactory().createSocket();
+        sockets[i] = socket;
+        socket.connect(endpoint,10000);
+        socket.setSoTimeout(TIMEOUT);
+        socket.setEnabledCipherSuites(new String[]{CIPHER});
+        SSLParameters config = socket.getSSLParameters();
+        config.setApplicationProtocols(new String[]{"http/1.1"});
+        config.setEndpointIdentificationAlgorithm("HTTPS");
+        socket.setSSLParameters(config);
+        socket.startHandshake();
+        sessions[i] = socket.getSession();
+        check(cache.getSession(sessions[i].getId()) == sessions[i],"cached connection");
+        if (i == 1) check(cache.getSession(sessions[0].getId()) == sessions[0],"refresh access order");
+      }
+      check(cache.getSession(sessions[1].getId()) == null,"evicted ID");
+      check(sessions[1].isValid() && sessions[1].getSessionContext() == cache,"connection retained");
+      check(cache.getSession(sessions[0].getId()) == sessions[0],"most recent ID retained");
+      cache.setSessionCacheSize(1);
+      check(cache.getSession(sessions[2].getId()) == null,"resize evicts oldest");
+      check(cache.getSession(sessions[0].getId()) == sessions[0],"retained after resize");
+      sessions[0].invalidate();
+      check(!cache.getIds().hasMoreElements(),"clear on invalidate");
+      System.out.println("cache=access,evict,resize,invalidate");
+    } finally {
+      for (SSLSocket socket : sockets) if (socket != null) socket.close();
+    }
+  }
+
   public static void main(String[] args) throws Exception {
     InetAddress literal = InetAddress.getByName(args[0]);
     int port = Integer.parseInt(args[1]);
@@ -193,7 +333,12 @@ public final class TlsLoopbackProbe {
       }
     }
     SSLContext context = context(Path.of(args[3]),mode.equals("trust"),!mode.equals("server-auth"));
+    if (modern && (mode.equals("client") || mode.equals("server"))) contexts(context);
     InetSocketAddress endpoint = new InetSocketAddress(literal,port);
+    if (mode.equals("cache")) {
+      cacheEviction(context,endpoint);
+      return;
+    }
     if (modern && node) {
       // A TLS profile alone never authorizes a plaintext connection or a
       // plaintext listener, even for precisely the granted endpoint.
@@ -230,7 +375,7 @@ public final class TlsLoopbackProbe {
           check(peer.getInetAddress().equals(literal),"remote address");
           if (modern) check(Arrays.equals(peer.getSSLParameters().getApplicationProtocols(),
               new String[]{"http/1.1"}),"accepted socket did not inherit ALPN");
-          handshake(peer,false,mode.equals("server") ? null : mode);
+          handshake(context,peer,false,mode.equals("server") ? null : mode);
         }
       }
     } else {
@@ -246,7 +391,7 @@ public final class TlsLoopbackProbe {
           return;
         }
         socket.connect(endpoint,10000);
-        handshake(socket,true,mode.equals("client") || !mutual ? null : mode);
+        handshake(context,socket,true,mode.equals("client") || !mutual ? null : mode);
       }
     }
   }

@@ -55,7 +55,8 @@ function peerOptions(name='peer') {
 function transfer(socket,address,record,client,serverAuthOnly=false) {
   record.connected++;
   const peer = socket.getPeerCertificate();
-  record.verified = socket.authorized && !socket.authorizationError && peer?.subject?.CN === 'JavaFixture';
+  const authenticated = socket.authorized && !socket.authorizationError && peer?.subject?.CN === 'JavaFixture';
+  record.verified = authenticated && (record.connected === 1 || record.verified);
   const identity = serverAuthOnly ? !peer?.raw && !record.verified : record.verified;
   const correct = identity && socket.remoteAddress === address && socket.localAddress === address &&
     socket.getProtocol() === version && socket.getCipher().name === cipher &&
@@ -204,7 +205,7 @@ try {
                                   ['trust','::1'],['client-auth','127.0.0.1'],['denied','127.0.0.1'],
                                   ...(modern ? [['alpn','::1'],['disabled','127.0.0.1'],
                                               ['server-auth','::1'],['configured-unused','127.0.0.1'],
-                                              ['timeout','127.0.0.1']] : [])]) {
+                                              ['timeout','127.0.0.1'],['cache','127.0.0.1']] : [])]) {
       for (const host of mode === 'denied' || mode === 'disabled' ? ['node'] : ['native','node']) {
         const peer = {connections:0,connected:0,verified:false,bytes:0,handshakeErrors:[]};
         const run = listens(mode) ? javaServer : javaClient;
@@ -215,6 +216,16 @@ try {
         assert.equal(result.status,'passed');
         assert.equal(result.exitCode,0);
         assert.equal(result.stderr,'');
+        if (mode === 'cache') {
+          assert.equal(result.stdout,'cache=access,evict,resize,invalidate\n');
+          assert.equal(peer.connections,3);
+          assert.equal(peer.connected,3);
+          assert.equal(peer.verified,true);
+          assert.equal(peer.bytes,0);
+          assert.deepEqual(peer.handshakeErrors,[]);
+          assert.equal(treeDigest(classes),tree);
+          continue;
+        }
         const accepted = mode === 'client' || mode === 'server' || serverOnly(mode);
         const positive = serverOnly(mode) ? success.replace('mutual-auth','server-auth') : success;
         const output = listens(mode) ? result.stdout.replace(/^ready=[1-9][0-9]{0,4}\n/,'') : result.stdout;
@@ -234,7 +245,7 @@ try {
       }
     }
   }
-  assert.equal(ledger.rows.length,modern ? 40 : 22);
+  assert.equal(ledger.rows.length,modern ? 44 : 22);
   assert.equal(hash(fs.readFileSync(source)),ledger.source);
   assert.deepEqual(runtimeSnapshot(root,runner),ledger.runtime);
   assert.equal(revision(),ledger.commit);

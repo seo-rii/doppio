@@ -12,6 +12,8 @@ public final class DoppioTLS13 extends SSLContextSpi {
   private static native boolean enabled0();
   static native void mark0(Object socket) throws SocketException;
   static native boolean requireClientAuth0();
+  private final DoppioTLS13Session.Context clients = new DoppioTLS13Session.Context(true);
+  private final DoppioTLS13Session.Context servers = new DoppioTLS13Session.Context(false);
   private boolean initialized;
 
   static synchronized void install(String protocol) {
@@ -41,31 +43,32 @@ public final class DoppioTLS13 extends SSLContextSpi {
   }
   @Override protected SSLParameters engineGetDefaultSSLParameters() {
     checkInit();
-    return new Settings(true).parameters();
+    return new Settings(true,clients).parameters();
   }
   @Override protected SSLParameters engineGetSupportedSSLParameters() { return engineGetDefaultSSLParameters(); }
   @Override protected SSLEngine engineCreateSSLEngine() {
     throw new UnsupportedOperationException("TLS 1.3 requires a granted host socket");
   }
   @Override protected SSLEngine engineCreateSSLEngine(String host, int port) { return engineCreateSSLEngine(); }
-  @Override protected SSLSessionContext engineGetServerSessionContext() {
-    throw new UnsupportedOperationException("Session resumption is unavailable");
-  }
-  @Override protected SSLSessionContext engineGetClientSessionContext() { return engineGetServerSessionContext(); }
+  @Override protected SSLSessionContext engineGetServerSessionContext() { return servers; }
+  @Override protected SSLSessionContext engineGetClientSessionContext() { return clients; }
 
   static final class Settings {
     final boolean client;
+    final DoppioTLS13Session.Context sessions;
     String[] ciphers = CIPHERS.clone();
     String[] protocols = {VERSION};
     String[] alpn = {};
     boolean need, create = true;
 
-    Settings(boolean client) {
+    Settings(boolean client, DoppioTLS13Session.Context sessions) {
+      this.sessions = sessions;
       this.client = client;
       this.need = !client && requireClientAuth0();
     }
 
     Settings(Settings original) {
+      sessions = original.sessions;
       client = original.client;
       ciphers = original.ciphers.clone();
       protocols = original.protocols.clone();
@@ -130,10 +133,10 @@ public final class DoppioTLS13 extends SSLContextSpi {
     }
   }
 
-  private static final class Clients extends SSLSocketFactory {
+  private final class Clients extends SSLSocketFactory {
     @Override public String[] getDefaultCipherSuites() { return CIPHERS.clone(); }
     @Override public String[] getSupportedCipherSuites() { return CIPHERS.clone(); }
-    @Override public Socket createSocket() throws IOException { return new DoppioTLS13Socket(new Settings(true)); }
+    @Override public Socket createSocket() throws IOException { return new DoppioTLS13Socket(new Settings(true,clients)); }
     @Override public Socket createSocket(Socket socket, String name, int port, boolean close) throws IOException {
       throw new SocketException("TLS 1.3 requires its own grant and unlayered socket");
     }
@@ -159,7 +162,7 @@ public final class DoppioTLS13 extends SSLContextSpi {
     }
   }
 
-  private static final class Servers extends SSLServerSocketFactory {
+  private final class Servers extends SSLServerSocketFactory {
     @Override public String[] getDefaultCipherSuites() { return CIPHERS.clone(); }
     @Override public String[] getSupportedCipherSuites() { return CIPHERS.clone(); }
     @Override public ServerSocket createServerSocket() throws IOException { return new Listener(); }
@@ -179,8 +182,8 @@ public final class DoppioTLS13 extends SSLContextSpi {
     }
   }
 
-  private static final class Listener extends SSLServerSocket {
-    private final Settings settings = new Settings(false);
+  private final class Listener extends SSLServerSocket {
+    private final Settings settings = new Settings(false,servers);
     Listener() throws IOException { mark0(this); }
     @Override public Socket accept() throws IOException {
       if (isClosed() || !isBound()) throw new SocketException("Listener unavailable");

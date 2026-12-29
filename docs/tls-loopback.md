@@ -144,15 +144,41 @@ standard TLS 1.3 cipher suites. It does not provide `SSLEngine`, optional
 client-auth requests, custom SNI or ALPN callbacks, session resumption
 or an HTTPS URL handler. HTTP messages in the probes use socket streams.
 
+### Session metadata
+
+Each `SSLContext` has distinct client and server session contexts.
+Both are available before initialization. A successful handshake attaches
+its session to the corresponding context. As in the pinned JDKs, the TLS
+1.3 client indexes the initial session by ID. The server associates the
+initial session with its context without adding that ID to the index.
+
+The client cache defaults to 20,480 entries and a 24-hour timeout.
+`javax.net.ssl.sessionCacheSize` sets its initial capacity. A zero size
+or timeout removes that limit. Capacity pressure evicts the least recently
+accessed entries without invalidating open connections. ID lookup and
+enumeration expire entries according to their creation times. Explicit
+invalidation detaches the session. Neither action closes the socket or
+removes bound values. A binding listener receives the unbind event upon
+replacement or removal. Cache reads affect eviction order and leave the
+session's last connection time unchanged.
+
+Node manages the TLS tickets. Java indexes metadata for initial connections
+only. The Java cache does not contain post-handshake ticket sessions, so
+its ID enumeration can differ from JSSE after a read. Session IDs are
+local to the provider. A cache hit never skips peer verification or
+resumes a cryptographic session.
+
 ### Reproducing the TLS 1.3 comparison
 
 Run `node ci/tls_loopback.mjs --tls13` and
-`node --no-deprecation --test ci/tls13_host_test.cjs`. The 40 comparisons
+`node --no-deprecation --test ci/tls13_host_test.cjs`. The 44 comparisons
 on JDK 21 and 25 and the release CLI include authenticated IPv4 and IPv6
 connections, both socket roles, mutual authentication, server-only
 authentication with and without a configured client identity,
 real HTTP/1.1 requests and responses, certificate and ALPN rejection,
-timeouts, and denied or absent permissions. Host tests exercise malformed
+timeouts, and denied or absent permissions. They also check session
+lookup, eviction across three open connections, expiration, explicit
+invalidation and listener notifications. Host tests exercise malformed
 profiles and confirm that a connected socket cannot read or write
 plaintext before authentication. Results and digests are stored under
 `build/tls13-loopback-*/results.json`.
