@@ -22,7 +22,9 @@ const groupGrant = multicast6 ? '[' + scoped + ']' : group;
 const root = process.cwd(), loopback = ipv6 ? '::1' : '127.0.0.1';
 const runner = path.resolve('build/release-cli/console/runner.js');
 const channels = process.argv.includes('--channels');
-assert.ok(process.argv.length <= 3 && (process.argv.length === 2 || channels || ipv6 || multicast));
+const requireRoute = multicast6 && process.argv[3] === '--require-route';
+assert.ok(requireRoute ? process.argv.length === 4 : process.argv.length <= 3 &&
+  (process.argv.length === 2 || channels || ipv6 || multicast));
 const probe = multicast ? 'UdpMulticastProbe' : ipv6 ? 'Udp6Probe' : channels ? 'UdpChannelProbe' : 'UdpLoopbackProbe';
 const source = path.resolve('ci/library_probes/' + probe + '.java');
 const mainClass = 'classes.modern_test.' + probe;
@@ -31,7 +33,7 @@ const marker = JSON.parse(fs.readFileSync('build/java-compatibility-toolchains/t
 const lock = fs.readFileSync('ci/java_compatibility_toolchains.lock.json');
 validateToolchains(marker, JSON.parse(lock), sha(lock), [21, 25]);
 const revision = () => execFileSync('git', ['rev-parse', 'HEAD'], {encoding: 'utf8'}).trim();
-const prefix = multicast6 ? 'udp-multicast6' : multicast ? 'udp-multicast' :
+const prefix = requireRoute ? 'udp-routed6' : multicast6 ? 'udp-multicast6' : multicast ? 'udp-multicast' :
   ipv6 ? 'udp6' : channels ? 'udp-channels' : 'udp-loopback';
 const folder = fs.mkdtempSync(path.resolve('build/' + prefix + '-'));
 const ledger = {schemaVersion: 1, status: 'running', officialGate: false, completeJavaSe: false,
@@ -128,6 +130,8 @@ try {
     console.log('IPv6 multicast route', ledger.ipv6MulticastRoute);
   }
   const noRoute = ledger.ipv6MulticastRoute === 'ENETUNREACH';
+  if (requireRoute) assert.ok(!noRoute, 'IPv6 multicast route required');
+  const splitNative = multicast6 && !noRoute;
   browser = await createBrowserSession({repoRoot: root});
   ledger.browser = browser.provenance;
   for (const release of [21, 25]) {
@@ -144,12 +148,15 @@ try {
     compilation.digest = treeDigest(classesPath);
     let reference;
     for (const [host, mode] of [
-      ['native', 'host'], ['node', 'node'], ['node', 'isolated'], ['chromium', 'isolated'],
+      ...(splitNative ? [['native','native-membership'],['native','native-peer']] : [['native','host']]),
+      ['node', 'node'], ['node', 'isolated'], ['chromium', 'isolated'],
       ['node', 'disabled'], ['chromium', 'disabled'],
       ...(multicast ? [['node', 'unicast'], ['node', 'ungranted'], ['chromium', 'ungranted']] : [])
     ]) {
       messages = [];
       inject = mode === 'node';
+      if (mode === 'native-membership') echo.dropMembership(group, '::%lo');
+      if (mode === 'native-peer') echo.addMembership(group, '::%lo');
       const args = [mode, String(port), String(blocked)];
       if (channels) args.push(String(release));
       if (multicast6) args.push('ipv6');
@@ -179,9 +186,21 @@ try {
       assert.deepEqual(denied, []);
       assert.deepEqual(errors, []);
       const expected = noRoute ? [] : multicast ? ['11', '21', '22', '23', '24', '71', '7a7b'] : ['ff8000017f', '', '292a2b', '2c'];
-      assert.deepEqual(messages, mode === 'node' || mode === 'host' ? expected : []);
-      if (host === 'native') {
+      if (mode === 'native-membership') {
+        assert.deepEqual(result.stdout.split('\n'), [
+          'multicast | loopback | options | fanout | leave',
+          'membership | source filter | drop | rejoin | close', ''
+        ]);
+        // An unjoined UDP socket may still see multicast traffic on Linux.
+        // The packet sent with no active membership must not arrive.
+        assert.ok(!messages.includes('23'));
         reference = result.stdout;
+        continue;
+      }
+      assert.deepEqual(messages, mode === 'native-peer' ? ['71','7a7b'] :
+        mode === 'node' || mode === 'host' ? expected : []);
+      if (host === 'native') {
+        reference = mode === 'native-peer' ? reference + result.stdout : result.stdout;
         assert.deepEqual(reference.split('\n'), noRoute ? [
           'multicast | options | unreachable | leave',
           'membership | source filter | drop | rejoin | close',
@@ -220,7 +239,7 @@ try {
       else assert.equal(result.stdout, 'UDP disabled\n');
     }
   }
-  assert.equal(ledger.executions.length, multicast ? 18 : 12);
+  assert.equal(ledger.executions.length, splitNative ? 20 : multicast ? 18 : 12);
   assert.equal(ledger.source, sha(fs.readFileSync(source)));
   assert.equal(ledger.commit, revision());
   assert.deepEqual(runtimeSnapshot(root, runner), ledger.runtime);

@@ -143,6 +143,17 @@ grant. The unicast probes inject a packet from an ungranted peer. The
 multicast probe checks the entire packet sequence with an independent group
 listener and sender. It also verifies denial under unicast-only grants.
 
+On a Linux host with unprivileged user and network namespaces and iproute2,
+run `bash ci/udp_ipv6_routed.sh` to require real IPv6 delivery. The script
+creates a disposable network with just the loopback device and a route for
+one interface-local multicast address. It writes the separate
+`build/udp-routed6-*/results.json` report. It never changes the host network.
+On a routed kernel, run the native membership tests without a second group
+member. An observer joined to the same group can otherwise keep delivering
+traffic to the JDK's wildcard socket after a key is dropped. The observer
+joins for a separate, independent exchange. Both Java profiles on Node still check
+all seven observed datagrams and retain the strict post-drop assertion.
+
 The IPv6 multicast check independently asks the kernel for a loopback route.
 When a route is available it requires the native JDK and Node to exchange
 actual packets with the observer. On `ENETUNREACH` it requires matching

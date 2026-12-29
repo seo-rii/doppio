@@ -277,6 +277,21 @@ public class UdpMulticastProbe {
       System.out.println("multicast disabled");
       return;
     }
+    // On Linux an independent membership can keep IPv6 traffic flowing to
+    // a wildcard-bound JDK socket even after it drops its own key. Exercise
+    // this transition without any other membership, then start the peer.
+    if (mode.equals("native-membership")) {
+      check(ipv6, "IPv6 membership check");
+      classic();
+      channels();
+      check(!unreachable, "expected an IPv6 route");
+      return;
+    }
+    if (mode.equals("native-peer")) {
+      check(ipv6, "IPv6 peer check");
+      host(Integer.parseInt(args[2]));
+      return;
+    }
     classic();
     channels();
     if (unreachable) System.out.println("host multicast | network unreachable");
