@@ -92,6 +92,24 @@ public class DesktopWindows {
       check(count[0] == 0 || count[0] == 2);
     }
     check(adjustable == 4);
+    JColorChooser chooser = new JColorChooser(new Color(10, 30, 90, 120));
+    check(chooser.getColor().getAlpha() == 120 && chooser.getChooserPanels().length == 5);
+    int installed = 0;
+    for (AbstractColorChooserPanel panel : chooser.getChooserPanels()) {
+      check(panel.getColorSelectionModel() == chooser.getSelectionModel());
+      panel.setColorTransparencySelectionEnabled(false);
+      if (!panel.isColorTransparencySelectionEnabled()) {
+        installed++;
+        check(chooser.getColor().getAlpha() == 255);
+      }
+      panel.setColorTransparencySelectionEnabled(true);
+    }
+    check(installed == 4);
+    Color selected = new Color(31, 52, 128, 210);
+    chooser.setColor(selected);
+    check(chooser.getColor().equals(selected));
+    check(chooser.getPreferredSize().width > 0 && chooser.getPreferredSize().height > 0);
+    System.out.println("chooser|install|toggle|selection|layout");
     try { JColorChooser.showDialog(null, "title", null, false); throw new AssertionError(); }
     catch (HeadlessException expected) {}
     System.out.println("controls|laf|palette|dialog");

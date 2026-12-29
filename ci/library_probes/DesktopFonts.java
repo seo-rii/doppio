@@ -1,6 +1,14 @@
 package classes.modern_test;
 
 import java.awt.Font;
+import java.awt.FontMetrics;
+import java.awt.GraphicsEnvironment;
+import java.awt.Toolkit;
+import java.awt.font.FontRenderContext;
+import java.awt.font.GlyphVector;
+import java.awt.geom.AffineTransform;
+import java.awt.geom.Rectangle2D;
+import javax.swing.JComponent;
 import java.awt.FontFormatException;
 import java.io.*;
 import java.nio.ByteBuffer;
@@ -60,6 +68,84 @@ public class DesktopFonts {
     return start;
   }
 
+  private static void close(double value, double expected) {
+    if (!(Math.abs(value - expected) <= 0.01)) throw new AssertionError(value + " != " + expected);
+  }
+
+  @SuppressWarnings("deprecation")
+  static void metrics(Font created) {
+    Font font = created.deriveFont(20f);
+    FontRenderContext frc = new FontRenderContext(null, true, true);
+    FontMetrics fm = Toolkit.getDefaultToolkit().getFontMetrics(font);
+    check(fm.getFont().equals(font) && fm.getAscent() == 16 && fm.getDescent() == 4);
+    check(fm.charWidth('A') == 10 && fm.stringWidth("AAA") == 30);
+    check(fm.charsWidth("!AA!".toCharArray(),1,2) == 20);
+    close(font.getStringBounds("AAA", frc).getWidth(), 30);
+    close(font.getLineMetrics("A", frc).getAscent(), 16);
+    GlyphVector glyphs = font.createGlyphVector(frc, "AA");
+    check(glyphs.getNumGlyphs() == 2 && glyphs.getGlyphCode(0) == 1);
+    close(glyphs.getGlyphPosition(1).getX(), 10);
+    close(glyphs.getGlyphMetrics(1).getAdvance(), 10);
+    Rectangle2D bounds = glyphs.getGlyphOutline(1).getBounds2D();
+    close(bounds.getX(), 10);
+    close(bounds.getY(), -10);
+    close(bounds.getWidth(), 8);
+    close(bounds.getHeight(), 10);
+    check(glyphs.getGlyphOutline(0).contains(4, -4) && !glyphs.getGlyphOutline(0).contains(7, -9));
+    close(font.deriveFont(13f).getStringBounds("A", frc).getWidth(), 6.5);
+    close(font.deriveFont(AffineTransform.getScaleInstance(2, 1)).getStringBounds("A", frc).getWidth(), 20);
+    FontRenderContext scaled = new FontRenderContext(AffineTransform.getScaleInstance(2, 2), true, true);
+    close(font.getStringBounds("AA", scaled).getWidth(), 20);
+  }
+
+  static void logical() {
+    GraphicsEnvironment ge = GraphicsEnvironment.getLocalGraphicsEnvironment();
+    java.util.List<String> names = java.util.Arrays.asList(ge.getAvailableFontFamilyNames());
+    JComponent control = new JComponent() {};
+    for (String name : new String[]{"Dialog", "DialogInput", "Monospaced", "SansSerif", "Serif"}) {
+      check(names.contains(name));
+      Font font = new Font(name, Font.PLAIN, 12);
+      FontMetrics fm = control.getFontMetrics(font);
+      check(font.getFamily().equals(name) && font.canDisplay('A'));
+      check(fm.getAscent() > 0 && fm.getDescent() > 0 && fm.getHeight() >= fm.getAscent() + fm.getDescent());
+      check(fm.stringWidth("AAA") == 3 * fm.charWidth('A'));
+      check(fm.getWidths()['A'] == fm.charWidth('A'));
+      if (name.equals("Monospaced")) check(fm.charWidth('W') == fm.charWidth('i'));
+      if (name.equals("SansSerif")) check(fm.charWidth('W') > fm.charWidth('i'));
+      GlyphVector vector = font.createGlyphVector(fm.getFontRenderContext(), "A\u00e9");
+      check(vector.getGlyphOutline(0).getBounds2D().getWidth() > 0);
+      check(vector.getGlyphOutline(1).getBounds2D().getHeight() > 0);
+      check(!vector.getPixelBounds(fm.getFontRenderContext(), 0, 0).isEmpty());
+    }
+    check(new Font("Doppio unknown family", Font.PLAIN, 11).getFamily().equals("Dialog"));
+    check(ge.getAllFonts().length >= 5);
+    check(!ge.registerFont(new Font("Dialog", Font.PLAIN, 12)));
+    System.out.println("logical|families|metrics|monospaced|outlines");
+  }
+
+  static void typography() {
+    Font f = new Font(Font.DIALOG, Font.PLAIN, 24);
+    FontRenderContext frc = new FontRenderContext(null, true, true);
+    java.awt.font.TextLayout run = new java.awt.font.TextLayout("ABC !", f, frc);
+    check(run.getBounds().getWidth() > 0 && run.getAscent() > 0);
+    close(run.getAdvance(), f.getStringBounds("ABC !", frc).getWidth());
+    close(f.getStringBounds("e\u0301", frc).getWidth(), f.getStringBounds("\u00e9", frc).getWidth());
+    char[] abc = "_abc_".toCharArray();
+    GlyphVector reversed = f.layoutGlyphVector(frc, abc, 1, 4, Font.LAYOUT_RIGHT_TO_LEFT);
+    check(reversed.getNumGlyphs() == 3 && reversed.getGlyphCharIndex(0) == 2 && reversed.getGlyphCharIndex(2) == 0);
+    char[] arabic = "\u0641\u0643\u0631".toCharArray();
+    GlyphVector connected = f.layoutGlyphVector(frc, arabic, 0, 3, Font.LAYOUT_RIGHT_TO_LEFT);
+    check(connected.getGlyphCharIndex(0) == 2);
+    check(connected.getGlyphCode(0) != f.createGlyphVector(frc, arabic).getGlyphCode(2));
+    Font kerned = f.deriveFont(java.util.Map.of(
+        java.awt.font.TextAttribute.KERNING, java.awt.font.TextAttribute.KERNING_ON,
+        java.awt.font.TextAttribute.LIGATURES, java.awt.font.TextAttribute.LIGATURES_ON));
+    check(kerned.getStringBounds("AV", frc).getWidth() < f.getStringBounds("AV", frc).getWidth());
+    GlyphVector lig = kerned.layoutGlyphVector(frc, "office".toCharArray(), 0, 6, 0);
+    check(lig.getNumGlyphs() < 6 && lig.getGlyphCharIndex(lig.getNumGlyphs() - 1) == 5);
+    System.out.println("layout|nfc|rtl|arabic|kerning|ligatures");
+  }
+
   public static void main(String[] args) throws Exception {
     check(!Font.textRequiresLayout("text".toCharArray(),0,4));
     check(Font.textRequiresLayout("e\u0301".toCharArray(),1,2));
@@ -85,9 +171,18 @@ public class DesktopFonts {
         check(fonts[1].getSize() == 1 && fonts[0].getStyle() == Font.PLAIN);
         check(fonts[1].canDisplay('A') && !fonts[1].canDisplay('B'));
       }
+      Font first = Font.createFont(Font.TRUETYPE_FONT, file);
+      metrics(first);
+      metrics(Font.createFont(Font.TRUETYPE_FONT, new ByteArrayInputStream(body)));
+      check(GraphicsEnvironment.getLocalGraphicsEnvironment().registerFont(first));
+      check(new Font("Orbit Sans", Font.PLAIN, 20).canDisplay('A'));
+      check(!new Font("Orbit Sans", Font.PLAIN, 20).canDisplay('B'));
     } finally { file.delete(); }
     try { Font.createFonts(new ByteArrayInputStream(new byte[32])); throw new AssertionError(); }
     catch (FontFormatException expected) {}
     System.out.println("opentype|collection|file|stream|cmap|invalid");
+    System.out.println("strike|advance|line|glyph|bounds|transform|register");
+    logical();
+    typography();
   }
 }

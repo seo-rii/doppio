@@ -29,6 +29,9 @@ await runFileMatrix({
       expected: [
         'layout|ranges|bounds',
         'opentype|collection|file|stream|cmap|invalid',
+        'strike|advance|line|glyph|bounds|transform|register',
+        'logical|families|metrics|monospaced|outlines',
+        'layout|nfc|rtl|arabic|kerning|ligatures',
         ''
       ].join('\n')
     },
@@ -37,6 +40,7 @@ await runFileMatrix({
       expected: [
         'peers|robot|drag|drop',
         'popup|dispatch|heavy|validation',
+        'chooser|install|toggle|selection|layout',
         'controls|laf|palette|dialog',
         'files|links|icons|folders',
         ''

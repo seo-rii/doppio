@@ -85,7 +85,7 @@ class Desktop {
   }
   /** Retarget only the specified symbolic method reference, without rewriting
    * instruction offsets or sharing an edited buffer with another runtime. */
-  redirect(owner: string, name: string, descriptor: string, to: string): void {
+  redirect(owner: string, name: string, descriptor: string, to: string, target = owner): void {
     const data = this.data;
     for (const offset of this.offsets) {
       if (offset === undefined || data[offset] !== 10) continue;
@@ -94,6 +94,7 @@ class Desktop {
           this.names[data.readUInt16BE(nt + 1)] !== name || this.names[data.readUInt16BE(nt + 3)] !== descriptor) continue;
       const pair = this.cp(bytes([12, this.utf(to), this.utf(descriptor)]));
       this.data = Buffer.from(data);
+      if (target !== owner) this.cls(target).copy(this.data, offset + 1);
       pair.copy(this.data, offset + 3);
       return;
     }
@@ -466,11 +467,40 @@ const overlays: {[name: string]: (c: Desktop) => void} = {
       0x2a, 0xb7, c.ref('doppioPlatformFont', getter), 0xb0
     ], undefined, [], false, [22]);
   },
+  'sun/font/FontDesignMetrics': c => {
+    // Preserve the SDK FontMetrics implementation. Only the desktop cache
+    // probes SunFontManager and its X11-specific alternate composites.
+    const args = '(Ljava/awt/Font;Ljava/awt/font/FontRenderContext;)', signature = args + 'L' + c.name + ';';
+    c.alias('getMetrics', signature, 'doppioPlatformMetrics', 0x100a);
+    c.method('getMetrics', signature, 9, [
+      0xb8, c.ref('isHeadless', '()Z', 'java/awt/GraphicsEnvironment'), 0x99, u2(13),
+      0xbb, c.cls(c.name), 0x59, 0x2a, 0x2b, 0xb7, c.ref('<init>', args + 'V'), 0xb0,
+      0x2a, 0x2b, 0xb8, c.ref('doppioPlatformMetrics', signature), 0xb0
+    ], undefined, [], false, [16]);
+  },
   'sun/font/FontManagerFactory': c => {
-    c.method('doppioCurrentManager', '()Lsun/font/FontManager;', 0x28,
+    const getter = '()Lsun/font/FontManager;', manager = 'sun/font/DoppioFontManager';
+    c.alias('getInstance', getter, 'doppioPlatformManager', 0x100a);
+    c.method('getInstance', getter, 0x29, [
+      0xb8, c.ref('isHeadless', '()Z', 'java/awt/GraphicsEnvironment'), 0x99, u2(7),
+      0xb2, c.fieldRef('INSTANCE', 'L' + manager + ';', manager), 0xb0,
+      0xb8, c.ref('doppioPlatformManager', getter), 0xb0
+    ], undefined, [], false, [10]);
+    c.method('doppioCurrentManager', getter, 0x28,
       [0xb2, c.fieldRef('instance', 'Lsun/font/FontManager;'), 0xb0]);
   },
+  'sun/font/GlyphLayout': c => {
+    c.redirect('sun/font/SunLayoutEngine', 'instance', '()Lsun/font/GlyphLayout$LayoutEngineFactory;',
+      'instance', 'sun/font/DoppioLayoutEngine');
+  },
   'sun/font/TrueTypeFont': c => {
+    const strike = 'sun/font/DoppioStrike', desc = 'Lsun/font/FontStrikeDesc;';
+    const create = '(' + desc + ')Lsun/font/FontStrike;';
+    c.method('createStrike', create, 0, [
+      0xb8, c.ref('isHeadless', '()Z', 'java/awt/GraphicsEnvironment'), 0x99, u2(13),
+      0xbb, c.cls(strike), 0x59, 0x2a, 0x2b, 0xb7, c.ref('<init>', '(L' + c.name + ';' + desc + ')V', strike), 0xb0,
+      0x2a, 0x2b, 0xb7, c.ref('createStrike', create, 'sun/font/FileFont'), 0xb0
+    ], undefined, [], false, [16]);
     // A manager, when present, can pool this file. Opening a user-supplied
     // face must also work before a platform manager has been selected.
     c.redirect('sun/font/FontManagerFactory', 'getInstance', '()Lsun/font/FontManager;', 'doppioCurrentManager');

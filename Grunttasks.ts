@@ -649,6 +649,7 @@ export function setup(grunt: IGrunt) {
         },
         files: [
           { expand: true, cwd: 'classes/', src: 'doppio/**/*.class', dest: ''},
+          { expand: true, cwd: 'classes/', src: 'fonts/*', dest: ''},
           { expand: true, cwd: 'classes/modern_classlib/out', src: '**/*.class', dest: ''},
           { expand: true, cwd: 'classes/modern_classlib', src: 'java/time/zone/tzdb.dat', dest: ''}
         ]
@@ -965,6 +966,7 @@ export function setup(grunt: IGrunt) {
       const zipModified = fs.statSync('vendor/java_home/lib/doppio.jar').mtime;
       const jarInputs = glob.sync('classes/doppio/**/*.java')
         .concat(glob.sync('classes/modern_classlib/**/*.java'))
+        .concat(glob.sync('classes/fonts/*'))
         .concat(glob.sync('classes/modern_classlib/out/**/*.class'))
         .concat(['classes/modern_classlib/java/time/zone/tzdb.dat']);
       const filesModified = jarInputs.map((file) => fs.statSync(file).mtime).filter((modTime) => modTime > zipModified);

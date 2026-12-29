@@ -2,10 +2,11 @@ package java.awt;
 
 import java.awt.image.BufferedImage;
 import java.util.Locale;
+import sun.font.DoppioFontManager;
 
 /**
  * Keep display discovery out of headless initialization. The optional
- * platform provider is only needed for rendering and font enumeration.
+ * platform provider is only needed for rendering images.
  */
 final class DoppioHeadless extends GraphicsEnvironment {
   private GraphicsEnvironment renderer;
@@ -26,7 +27,7 @@ final class DoppioHeadless extends GraphicsEnvironment {
   public GraphicsDevice[] getScreenDevices() { throw new HeadlessException(); }
   public GraphicsDevice getDefaultScreenDevice() { throw new HeadlessException(); }
   public Graphics2D createGraphics(BufferedImage image) { return rendering().createGraphics(image); }
-  public Font[] getAllFonts() { return rendering().getAllFonts(); }
-  public String[] getAvailableFontFamilyNames() { return rendering().getAvailableFontFamilyNames(); }
-  public String[] getAvailableFontFamilyNames(Locale locale) { return rendering().getAvailableFontFamilyNames(locale); }
+  public Font[] getAllFonts() { return DoppioFontManager.INSTANCE.fonts(); }
+  public String[] getAvailableFontFamilyNames() { return getAvailableFontFamilyNames(Locale.getDefault()); }
+  public String[] getAvailableFontFamilyNames(Locale locale) { return DoppioFontManager.INSTANCE.families(locale); }
 }

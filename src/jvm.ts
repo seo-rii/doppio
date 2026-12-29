@@ -890,7 +890,7 @@ class JVM {
       'java.vm.version': pkg.version,
       'java.vm.vendor': 'PLASMA@UMass',
       'sun.management.compiler': 'DoppioJVM',
-      'java.awt.headless': (are_in_browser()).toString(), // true if we're using the console frontend
+      'java.awt.headless': 'true', // Neither the CLI nor the browser supplies a native display server.
       'java.awt.graphicsenv': 'classes.awt.CanvasGraphicsEnvironment',
       'jline.terminal': 'jline.UnsupportedTerminal', // we can't shell out to `stty`,
       'sun.arch.data.model': '32', // Identify as 32-bit, because that's how we act.
