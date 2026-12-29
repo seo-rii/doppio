@@ -2273,7 +2273,13 @@ charset, selector, mapped-segment and HTTP comparisons on Java 21 and 25.
 - The [UDP grant](https://github.com/seo-rii/doppio/blob/modern/docs/udp-loopback.md) enables a single Linux Node loopback
   peer or isolated in-VM datagrams on Node and Chromium. Chromium has no raw
   UDP access.
-- WebSocket I/O, full SSL/proxy/cookie/auth behavior, response body
+- [WebSocket clients](https://github.com/seo-rii/doppio/blob/modern/docs/host-feasibility.md#implemented-host-profiles)
+  can use one explicitly granted IPv4 loopback `ws` endpoint on Node 24
+  or Chromium. Tests cover subprotocols, demand, text, binary, errors,
+  abort and close. The host handles control frames and close replies.
+  Custom headers, application ping and pong, and secure WebSockets remain
+  unsupported. Messages are buffered and delivered as complete payloads.
+- Full SSL/proxy/cookie/auth behavior, response body
   decoding/subscription semantics beyond the tested collectors, exhaustive `Content-Disposition` parsing
   beyond the tested simple and escaped quoted `filename` values,
   exhaustive WebSocket builder semantics beyond the tested permissive validation calls, and exhaustive

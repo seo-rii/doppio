@@ -2,6 +2,7 @@ import * as Doppio from '../doppiojvm';
 import host from '../global';
 import {datagramNatives} from '../DatagramHost';
 import {LoopbackSocket} from '../SocketHost';
+import {WebSocketHost} from '../WebSocketHost';
 import JVMThread = Doppio.VM.Threading.JVMThread;
 import ReferenceClassData = Doppio.VM.ClassFile.ReferenceClassData;
 import IJVMConstructor = Doppio.VM.ClassFile.IJVMConstructor;
@@ -642,6 +643,7 @@ export default function (): any {
 
   return {
     ...datagramNatives,
+    'java/net/http/DoppioWebSocket': WebSocketHost,
     'java/net/http/DoppioHttpExchange': java_net_http_DoppioHttpExchange,
     'java/net/Inet4Address': java_net_Inet4Address,
     'java/net/Inet4AddressImpl': java_net_Inet4AddressImpl,

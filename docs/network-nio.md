@@ -44,6 +44,14 @@ produce no output on success. The broader transport and memory checks run with
   bind a local address. A client with a non-null explicit address rejects the
   send before host I/O. Setting the builder address to null restores ordinary
   routing. The host exposes no portable connection label.
+* WebSocket handshakes use an independent exact-URI grant, such as
+  `-Ddoppio.websocket.uri=ws://127.0.0.1:8080/echo`. The client tracks
+  the opening future until completion. An open socket has its own
+  listener, demand count and close lifecycle. Run
+  `node ci/websocket_loopback.mjs` for native, Node and Chromium comparisons
+  and `node --no-deprecation --test ci/websocket_host_test.cjs` for host
+  limits and cleanup. See [WebSocket clients](host-feasibility.md#implemented-host-profiles)
+  before enabling transport, especially in a browser with stored cookies.
 * Form decoding uses the requested release's handling of signed and non-ASCII
   escapes. Address literals are parsed without DNS. A named IPv6 scope must
   identify a compatible interface in the guest. The streams enumerate the

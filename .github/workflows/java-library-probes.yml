@@ -521,6 +521,14 @@ jobs:
           node ci/tcp_server.mjs
           test -s build/tcp-server-*/results.json
 
+      - name: F2 WebSocket clients on Linux and Chromium
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node --test ci/websocket_host_test.cjs
+          node ci/websocket_loopback.mjs
+          test -s build/websocket-loopback-*/results.json
+
       - name: F2 UDP loopback and isolated datagrams
         if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
         timeout-minutes: 20
@@ -637,6 +645,7 @@ jobs:
             build/tcp-loopback-*/results.json
             build/tcp-server-*/results.json
             build/udp-loopback-*/results.json
+            build/websocket-loopback-*/results.json
             build/jni-*/results.json
             build/java-sequenced-collections-results.json
             build/java-streams-results.json

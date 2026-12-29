@@ -56,7 +56,7 @@ public abstract class HttpClient implements AutoCloseable {
     HttpResponse.PushPromiseHandler<T> pushPromiseHandler);
 
   public WebSocket.Builder newWebSocketBuilder() {
-    return new WebSocketBuilder();
+    return new WebSocketBuilder(this);
   }
 
   // Subclass defaults follow the Java 21 contract. The built-in client
@@ -358,30 +358,67 @@ public abstract class HttpClient implements AutoCloseable {
   }
 
   private static final class WebSocketBuilder implements WebSocket.Builder {
+    private final HttpClient client;
+    private Duration timeout;
+    private String[] protocols = new String[0];
+    private boolean headers;
+
+    WebSocketBuilder(HttpClient client) { this.client = client; }
+
     public WebSocket.Builder header(String name, String value) {
       Objects.requireNonNull(name);
       Objects.requireNonNull(value);
+      headers = true;
       return this;
     }
 
     public WebSocket.Builder connectTimeout(Duration timeout) {
       Objects.requireNonNull(timeout);
-      if (timeout.isZero() || timeout.isNegative()) {
-        throw new IllegalArgumentException();
-      }
+      if (timeout.isZero() || timeout.isNegative()) throw new IllegalArgumentException();
+      this.timeout = timeout;
       return this;
     }
 
     public WebSocket.Builder subprotocols(String mostPreferred, String... lesserPreferred) {
       Objects.requireNonNull(mostPreferred);
       Objects.requireNonNull(lesserPreferred);
+      String[] next = new String[lesserPreferred.length + 1];
+      next[0] = mostPreferred;
+      for (int i = 0; i < lesserPreferred.length; i++) next[i + 1] = Objects.requireNonNull(lesserPreferred[i]);
+      protocols = next;
       return this;
     }
 
     public CompletableFuture<WebSocket> buildAsync(URI uri, WebSocket.Listener listener) {
       Objects.requireNonNull(uri);
       Objects.requireNonNull(listener);
-      return failedFuture(new UnsupportedOperationException("WebSocket is not implemented"));
+      if (!("ws".equalsIgnoreCase(uri.getScheme()) || "wss".equalsIgnoreCase(uri.getScheme())) ||
+          uri.getHost() == null || uri.getRawFragment() != null || uri.getRawUserInfo() != null) {
+        return failedFuture(new IllegalArgumentException("Invalid WebSocket URI"));
+      }
+      Set<String> unique = new HashSet<>();
+      for (String protocol : protocols) {
+        if (!protocol.matches("[a-zA-Z0-9!#$%&'*+.^_`|~-]+") || !unique.add(protocol)) {
+          return failedFuture(new IllegalArgumentException("Invalid WebSocket subprotocol"));
+        }
+      }
+      if (headers || !(client instanceof BuiltHttpClient) || client.authenticator().isPresent() ||
+          client.cookieHandler().isPresent() || client.proxy().isPresent() ||
+          ((BuiltHttpClient)client).localAddress != null) {
+        return failedFuture(new UnsupportedOperationException("Unsupported WebSocket client options"));
+      }
+      BuiltHttpClient owner = (BuiltHttpClient)client;
+      Duration limit = timeout == null ? client.connectTimeout().orElse(null) : timeout;
+      int millis = limit == null ? 0 : limit.getSeconds() > Integer.MAX_VALUE / 1000 ?
+        Integer.MAX_VALUE : (int)Math.min(Integer.MAX_VALUE,Math.max(1,limit.toMillis()));
+      synchronized (owner) {
+        if (owner.stopping) return failedFuture(new IOException("closed"));
+        CompletableFuture<WebSocket> result = DoppioWebSocket.start(uri.toASCIIString(),listener,
+            String.join(",",protocols),millis);
+        owner.pending.add(result);
+        result.whenComplete((socket,error) -> owner.finished(result));
+        return result;
+      }
     }
   }
 

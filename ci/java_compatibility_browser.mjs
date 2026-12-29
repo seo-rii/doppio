@@ -218,7 +218,7 @@ export async function createBrowserSession({ repoRoot = defaultRepoRoot,
         return { ...verified, chromiumExecutableSha256: provenance.chromiumExecutable.sha256,
           adapterSha256: provenance.adapter.sha256 };
       },
-      async execute({ classesPath, mainClass, arguments: programArguments = [], timeoutMs, unicodeRelease, javaRelease, httpOrigin, guestTcpPort, udpIsolated,
+      async execute({ classesPath, mainClass, arguments: programArguments = [], timeoutMs, unicodeRelease, javaRelease, httpOrigin, guestTcpPort, udpIsolated, webSocketURI,
         moduleName, standardInput = '', maxOutputBytes = outputLimitBytes, requestHostCollection = false }) {
         requireCondition(!closed && !active, 'Browser sessions require one active execution at a time.');
         requireCondition(typeof mainClass === 'string' && mainClass.length > 0 &&
@@ -245,6 +245,13 @@ export async function createBrowserSession({ repoRoot = defaultRepoRoot,
         requireCondition(udpIsolated === undefined || typeof udpIsolated === 'boolean',
           'UDP browser tests can only enable the isolated VM transport.');
         if (udpIsolated) vmOptions.push('-Ddoppio.udp.loopback=isolated');
+        if (webSocketURI !== undefined) {
+          const endpoint = new URL(webSocketURI);
+          requireCondition(endpoint.href === webSocketURI && endpoint.protocol === 'ws:' &&
+            endpoint.hostname === '127.0.0.1' && endpoint.port && !endpoint.username && !endpoint.password &&
+            !endpoint.search && !endpoint.hash, 'WebSocket tests require an exact IPv4 loopback endpoint.');
+          vmOptions.push('-Ddoppio.websocket.uri=' + webSocketURI);
+        }
         if (httpOrigin !== undefined) {
           const origin = new URL(httpOrigin);
           requireCondition(origin.origin === httpOrigin && origin.protocol === 'http:' &&
@@ -272,8 +279,13 @@ export async function createBrowserSession({ repoRoot = defaultRepoRoot,
         try {
           registered = assets.registerClasses(classesPath);
           context = await browser.newContext({ locale: 'en-US', timezoneId: 'UTC' });
-          await context.addCookies(cookies);
+          // Native browser WebSockets may carry ambient credentials. Run
+          // transport probes in a clean context with no preloaded cookies.
+          if (webSocketURI === undefined) await context.addCookies(cookies);
           const page = await context.newPage();
+          page.on('websocket', socket => {
+            if (socket.url() !== webSocketURI) browserError('Unexpected WebSocket endpoint');
+          });
           page.on('pageerror', (error) => browserError(error.message));
           page.on('crash', () => browserError('Chromium page crashed.'));
           page.on('console', (message) => {

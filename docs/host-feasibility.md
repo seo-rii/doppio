@@ -104,6 +104,7 @@ describe the old runtime.
 | F1 | `node ci/library_probes.mjs F1` | 30 of 30 matched, including both link groups |
 | F2 | `node ci/http_exchange.mjs` | Six exchanges, six demand checks, eight origin denials, four cancellation controls and six upload runs passed |
 | F2 | `node ci/http2_upload.mjs` | Chromium streamed both Java 21 and 25 uploads over loopback HTTP/2 |
+| F2 | `node ci/websocket_loopback.mjs` | Six WebSocket comparisons and four disabled profiles on JDK 21 and 25 |
 | F2 | `node ci/tcp_loopback.mjs` | Four transfers and two disabled profiles passed, plus VM and thread shutdown checks |
 | F3 | `node ci/java_process_lifecycle_test.mjs` | 24 checks, including expected denials and platform-thread statistics |
 | F4 | `node ci/foreign_memory.mjs` | Java 25 on native, Node and Chromium checks memory, layout handles and scalar calls |
@@ -154,6 +155,49 @@ The server permits CORS and exposes the negotiated protocol through
 Chromium's resource timing for the POST. An observed HTTP/3 connection also
 qualifies for streaming, but only HTTP/2 was tested. Fetch controls protocol
 negotiation. The response facade reports HTTP/1.1 and exposes no SSL session.
+
+**WebSocket clients.** Node 24 and Chromium use their built-in WebSocket
+clients. Each VM starts with no grant. To allow one endpoint, pass a
+startup option such as `-Ddoppio.websocket.uri=ws://127.0.0.1:8080/echo`.
+The entire URI must match, including the explicit port (1 through 65535)
+and path. A path can contain ASCII letters, digits, slash, period,
+underscore, tilde and hyphen. Paths that require normalization, queries,
+fragments, credentials, DNS names, other addresses and `wss` are rejected.
+A Java property change, an HTTP origin or a TCP grant cannot enable
+WebSockets.
+
+Grant access only to a trusted service in a trusted host context. Browser
+WebSocket handshakes use browser origin and cookie policy. A browser can
+send its own cookies even though the Java API cannot supply headers.
+The comparison uses a fresh Chromium context without preloaded cookies.
+The server rejects cookies or authorization and accepts upgrades only
+at the selected loopback path. Browser security policy can still block
+a connection. Custom headers, a Java cookie handler, an authenticator,
+an explicit proxy and local address selection are unsupported. The host
+chooses the transport, dispatcher and scheduling of network I/O.
+
+The [comparison](../ci/library_probes/WebSocketProbe.java) checks
+subprotocol negotiation, text and binary round trips, buffer positions,
+listener demand, error callbacks, abort and close in both directions.
+One guest daemon thread serializes listener calls. Incoming messages are
+complete (`last=true`). Outgoing fragments are combined until `last=true`.
+A send future indicates acceptance by the local buffer or host. The
+receive queue holds up to 256 events and 4 MiB of payload. Outgoing
+messages and the host's pending send buffer are bounded at 4 MiB.
+For in-memory text the VM counts two bytes per UTF-16 code unit. Host
+sends also check UTF-8 byte size. Demand controls Java callback delivery,
+while the browser or Node can continue receiving messages. Queue overflow
+fails the operation. These limits do not constrain the host's allocation
+of an incoming message before it reaches Java.
+
+The host handles control frames and the peer close reply. It cannot
+expose ping or pong callbacks, application ping or pong sends, individual
+wire fragments, or a delayed close reply via a listener's completion stage.
+Applications can send close code 1000 or 3000 through 4999. Abort stops
+delivery and requests host closure. The WebSocket API cannot force a TCP
+reset or expose handshake response headers. Run
+`node --no-deprecation --test ci/websocket_host_test.cjs` for grant,
+cancellation, queue bounds, shutdown, redirect and opening timeout checks.
 
 **Linux TCP.** A grant such as `-Ddoppio.tcp.loopback=127.0.0.1:8080`
 allows a client to exchange arbitrary bytes with that single local service.

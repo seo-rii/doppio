@@ -4,6 +4,7 @@ import type {JVMThread} from './threading';
 import {SocketPending as Pending} from './SocketPending';
 import {ServerSocketHost} from './ServerSocketHost';
 import {GuestSocketStream} from './GuestSocketStream';
+import {stopWebSockets} from './WebSocketHost';
 
 type AddressContainer = {'java/net/InetAddressContainer/addr': JVMTypes.java_net_InetAddress};
 type Owner = JVMTypes.java_net_PlainSocketImpl;
@@ -18,6 +19,7 @@ const owners = new WeakMap<Owner,LoopbackSocket>();
 const live = new Set<LoopbackSocket>();
 
 export function stopLoopbackSockets(vm: object): void {
+  stopWebSockets(vm);
   live.forEach(socket => {
     if (socket.vm === vm) socket.close(true);
   });
