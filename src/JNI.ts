@@ -237,6 +237,7 @@ class Library {
       }
     }
     this.attached.forEach(stream=>stream.close());
+    for (const frame of this.active) frame.clearLocals();
     this.binding=null;
     this.child=null;
     this.loaded=false;
@@ -412,7 +413,40 @@ class Frame {
     return entry.type===3 ? entry.value.deref() || null : entry.value;
   }
 
-  public clearLocals(): void { while (this.locals.length) this.pop(); }
+  private pins=new Map<object,()=>void>();
+
+  public clearLocals(): void {
+    while (this.locals.length) this.pop();
+    this.pins.forEach(unpin=>unpin());
+    this.pins.clear();
+  }
+
+  private segmentBuffer(buffer:any,capacity:number,op:string,missing:Buffer):Buffer {
+    const type=buffer.getClass().getInternalName();
+    const typed=/^Ljava\/nio\/ByteBufferAs(Char|Short|Int|Long|Float|Double)BufferR?([BL]);$/.exec(type);
+    let width=1,offset=0;
+    if (typed) {
+      const prefix='java/nio/ByteBufferAs'+typed[1]+'Buffer'+typed[2]+'/';
+      width=({Char:2,Short:2,Int:4,Float:4,Long:8,Double:8} as {[key:string]:number})[typed[1]];
+      offset=buffer[prefix+'offset'];
+      buffer=buffer[prefix+'bb'];
+    }
+    const view=buffer && buffer['java/nio/DoppioSegmentBuffer/segment'];
+    if (!view) return missing;
+    const key='java/lang/foreign/DoppioSegment/';
+    const arena=view[key+'arena'], owner=view[key+'region'];
+    const heap=this.thread.getJVM().getHeap(), allocation=heap.region(owner);
+    if (!allocation || !arena || !arena['java/lang/foreign/DoppioArena/alive']) return missing;
+    const confined=arena['java/lang/foreign/DoppioArena/owner'];
+    if (confined && confined!==this.thread.getJVMObject()) return missing;
+    const start=view[key+'start'], size=view[key+'length'];
+    if (!Number.isInteger(start) || !Number.isInteger(size) || !Number.isInteger(offset) ||
+        start<0 || size>allocation.size-start || offset<0 || capacity*width>size-offset) return missing;
+    if (op==='capacity') return this.word(capacity);
+    if (!this.pins.has(owner)) this.pins.set(owner,heap.pinRegion(owner));
+    const bytes=heap.get_buffer(allocation.base+start+offset,Math.max(1,capacity*width));
+    return this.lib.binding.address(bytes);
+  }
 
   private pop(): void {
     for (const id of this.locals.pop()) this.lib.refs.delete(id);
@@ -571,9 +605,11 @@ class Frame {
         const buffer=object();
         const direct=this.thread.getBsCl().getLoadedClass('Lsun/nio/ch/DirectBuffer;');
         if (op==='capacity') out.fill(255);
-        if (!this.lib.binding || !direct || !buffer || !buffer.getClass().isCastable(direct)) return out;
+        if (!this.lib.binding || !buffer) return out;
         const capacity=buffer['java/nio/Buffer/capacity'];
         if (!Number.isInteger(capacity) || capacity<0) return out;
+        if (!direct || !buffer.getClass().isCastable(direct))
+          return this.segmentBuffer(buffer,capacity,op,out);
         if (op==='capacity') return this.word(capacity);
         const offset=buffer['java/nio/Buffer/address'].toNumber();
         if (!Number.isSafeInteger(offset) || offset<=0) return out;

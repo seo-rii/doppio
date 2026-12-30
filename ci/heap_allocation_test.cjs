@@ -368,3 +368,18 @@ test('JNI views preserve alignment, aliases, zero length and the pointer carry b
   assert.deepEqual(heap.borrowedPointer(empty),pointer);
   assert.throws(()=>heap.get_byte(empty),RangeError);
 });
+
+test('an arena closed during JNI retires its region until all frames return', () => {
+  const heap=new Heap(1024), owner={};
+  const raw=heap.malloc(32,true);
+  heap.registerRegion(owner,raw,raw,32);
+  const outer=heap.pinRegion(owner), nested=heap.pinRegion(owner);
+  heap.releaseRegion(owner);
+  assert.equal(heap.region(owner),undefined);
+  assert.throws(()=>heap.pinRegion(owner),/Missing foreign/);
+  assert.notEqual(heap.malloc(32,true),raw);
+  nested();
+  assert.notEqual(heap.malloc(32,true),raw);
+  outer();
+  assert.equal(heap.malloc(32,true),raw);
+});

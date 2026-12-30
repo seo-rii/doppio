@@ -254,7 +254,7 @@ export class NativeLibrary {
       if (call.output && call.shape.result.includes('P')) {
         if (!this.relocateRecord(call,call.shape.result,result,false)) call.invalidPointer=true;
       }
-      if (call.output && !call.invalidPointer && result.length<=call.output.length) result.copy(call.output);
+      if (call.output && !call.error && !call.invalidPointer && result.length<=call.output.length) result.copy(call.output);
       call.arrays.forEach((mirror,array)=>{
         // Keep concurrent writes to unrelated elements, including those
         // outside a slice or used solely as a by-value argument.

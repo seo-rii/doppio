@@ -43,7 +43,8 @@ try {
     const classesPath=path.join(temp,String(release));
     execFileSync(path.join(home,'bin/javac'),['--release',String(release),'-g','-encoding','UTF-8','-proc:none',
       '-d',classesPath,'ci/library_probes/NativeProbe.java','ci/library_probes/NativeSharing.java','ci/library_probes/NativeAccess.java',
-      ...(release===25?['ci/library_probes/NativeForeign.java','ci/library_probes/NativeLayouts.java']:[])]);
+      ...(release===25?['ci/library_probes/NativeForeign.java','ci/library_probes/NativeLayouts.java',
+        'ci/library_probes/NativeSharedSegments.java']:[])]);
     const tree=treeDigest(classesPath);
     let reference;
     for (const [host,mode] of [['jdk','native'],['node','native'],['node','bound'],['node','denied'],['node','restricted'],
@@ -76,10 +77,13 @@ try {
     const sharing='native|direct|shared|alias|bulk\nguest|slice|int-view|heap-denied|reentrant\n'+
       'detach|pending|uncaught-handler|nested|reattach\n'+
       'pthread|4 callbacks|group|daemon|nested|detached|joined|unlocked\n';
-    for (const [host,mode] of [['jdk','sharing'],['node','sharing'],['node','helper']]) {
+    const sharedSegments='confined|segment|slice|int-view|alias\nshared|segment|slice|int-view|alias\n';
+    const sharedRuns=[['jdk','sharing'],['node','sharing'],['node','helper']];
+    if (release===25) sharedRuns.push(['jdk','segments'],['node','segments']);
+    for (const [host,mode] of sharedRuns) {
       const result=host==='jdk' ? await runCommand(path.join(home,'bin/java'),[
         '-Xverify:all','--enable-native-access=ALL-UNNAMED','-Djava.library.path='+temp,
-        '-cp',classesPath,'probes.NativeSharing'],{cwd:root,timeoutMs}) :
+        '-cp',classesPath,mode==='segments'?'probes.NativeSharedSegments':'probes.NativeSharing'],{cwd:root,timeoutMs}) :
         await runCommand(process.execPath,['--no-deprecation','ci/jni_sharing_host.cjs',String(release),
           classesPath,mode==='helper'?helper:binding,shared,mode],{cwd:root,timeoutMs});
       ledger.rows.push({release,host,mode,tree,result});
@@ -88,7 +92,8 @@ try {
       assert.equal(result.status,'passed',result.stderr);
       assert.equal(result.exitCode,0);
       assert.equal(result.stderr,'');
-      assert.equal(result.stdout,mode==='helper'?'isolated|no-address|no-attach|alive\n':sharing);
+      assert.equal(result.stdout,mode==='helper'?'isolated|no-address|no-attach|alive\n':
+          mode==='segments'?sharedSegments:sharing);
       assert.equal(treeDigest(classesPath),tree);
     }
     if (release===25) {

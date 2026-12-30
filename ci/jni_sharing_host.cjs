@@ -8,7 +8,8 @@ const methods=[
   'inspect(Ljava/nio/ByteBuffer;Ljava/lang/Object;Ljava/nio/ByteBuffer;)V',
   'runWorkers(Ljava/lang/ThreadGroup;)I','nested(I)I'
 ].map(s=>'probes/NativeSharing.'+s);
-java(['-Ddoppio.java.release='+release,'-Ddoppio.unicode.release='+release,'-cp',classes,'probes.NativeSharing',mode||'bound'],
+const main=mode==='segments'?'probes.NativeSharedSegments':'probes.NativeSharing';
+java(['-Ddoppio.java.release='+release,'-Ddoppio.unicode.release='+release,'-cp',classes,main,mode||'bound'],
   {doppioHomePath:root,launcherName:'doppio-jni'},
   status=>{ process.exitCode=status; },
   vm=>vm.registerJNILibrary({name:'shared',path:library,[mode==='helper'?'helper':'binding']:transport,methods}));

@@ -115,8 +115,12 @@ static unsigned char *request(const char *op, uint32_t a, uint32_t b, uint32_t c
 }
 static jvalue number(const char *op, uint32_t a, uint32_t b, uint32_t c, uint32_t d, const void *data, size_t len) {
   jvalue value={.j=0};
-  unsigned char *reply=request(op,a,b,c,d,data,len,NULL);
-  if (reply) { memcpy(&value,reply,sizeof value); free(reply); }
+  size_t size=0;
+  unsigned char *reply=request(op,a,b,c,d,data,len,&size);
+  if (reply) {
+    memcpy(&value,reply,size<sizeof value ? size : sizeof value);
+    free(reply);
+  }
   return value;
 }
 #define ASK(op,a,b) number(op,ID(a),ID(b),0,0,NULL,0)

@@ -59,7 +59,10 @@ attachment arguments supply the group and name. Native code must detach
 each worker before it exits, and join workers before unloading the library.
 Detaching inside a Java-to-native callback returns `JNI_ERR`. Ordinary and
 daemon attachment, nested callbacks, release of JNI monitors at detach
-and Java join are exercised on both release profiles.
+and Java join are exercised on both release profiles. A pending exception at
+detach runs the attached thread's uncaught exception handler before the
+thread exits. The handler can call back into the library. Reattaching
+the same pthread creates a new Java thread.
 
 Direct buffers share the original byte storage. Guest offsets are translated
 inside the binding. Java receives no host pointer. As with the JDK, the
@@ -67,6 +70,11 @@ native creator must keep storage passed to `NewDirectByteBuffer` alive until
 all Java views are gone. Do not retain a pointer to Java-owned memory beyond
 the buffer's lifetime. The optional binding retains borrowed buffer views
 until the VM is released and keeps loaded code mapped for process lifetime.
+For Java 25, live arena allocations also support JNI access through
+`MemorySegment.asByteBuffer()`, including slices and typed views. A confined
+allocation must belong to the calling Java thread. Closing an arena prevents
+new access and defers reuse of borrowed bytes until active JNI frames return.
+Do not retain the address after return.
 The separate helper reports direct buffer access unavailable and cannot
 attach foreign pthreads.
 
@@ -169,16 +177,18 @@ little-endian Linux. In addition to the scalar letters above it accepts
   integer and a double. Specify the four padding bytes in the Java
   layout. The binding checks the offsets before calling C. Nest braces
   for substructures or a fixed array, as in `{{III}}` for a structure
-  containing three integers in an array. An equal-width scalar union uses
-  the corresponding single-field structure with integer priority.
+  containing three integers in an array. On Linux x86-64, unions without pointers
+  can combine different widths, arrays and natural structures. Use one
+  field per alignment-sized storage unit with integer precedence in each
+  unit. For example, a union of a double and an int uses `{J}`. The union
+  of `{ID}` and a two-double array uses `{JD}`.
 * `P` for a null pointer or a live native segment. A returned pointer
   must point into an input segment. Doppio returns an alias of that segment
   with the target layout's size. Pointer fields of by-value structures, including nested structures,
   use the same rule. Store the target with a typed address store. Only a
   private copy for the call carries C addresses. The binding translates
   all pointer fields on return before updating the destination. Raw
-  numeric addresses, embedded pointers in callback aggregates and
-  foreign allocations of unknown size are unsupported.
+  numeric addresses and foreign allocations of unknown size are unsupported.
 * A colon before the promoted variadic arguments. Each registration fixes
   one signature and one arity, including the variadic part.
 * Parentheses for a callback signature with scalar, pointer or group carriers.
@@ -190,7 +200,10 @@ little-endian Linux. In addition to the scalar letters above it accepts
   on the calling native thread. The callback can read and return pointers
   into the downcall input segments, including interior pointers. Use an
   address layout with a target to bound each view. Nested calls into
-  the library are supported.
+  the library are supported. Arguments and results can also contain
+  nested pointer fields. Each one must be null or refer to held input
+  memory. An untracked incoming address prevents callback dispatch, and
+  an invalid return is rejected before passing any pointers back to C.
 
 For a pointer to primitive array storage use `Linker.Option.critical(true)`.
 Direct byte buffers, including slices, can also back native segments.

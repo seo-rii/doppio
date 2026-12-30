@@ -23,6 +23,36 @@ export default class Heap {
     }
   }
 
+  // The allocation owner, never a numeric address, identifies foreign
+  // memory. A JNI frame may hold a view while Java re-enters and closes
+  // the arena. Retire it immediately, defer reuse until the final return.
+  private regions=new WeakMap<object,{raw:number,base:number,size:number,pins:number,closed:boolean}>();
+
+  public registerRegion(owner:object,raw:number,base:number,size:number):void {
+    this.regions.set(owner,{raw,base,size,pins:0,closed:false});
+  }
+
+  public region(owner:object):{base:number,size:number} {
+    return this.regions.get(owner);
+  }
+
+  public pinRegion(owner:object):()=>void {
+    const region=this.regions.get(owner);
+    if (!region) throw new Error('Missing foreign memory region');
+    region.pins++;
+    return ()=>{
+      if (--region.pins===0 && region.closed) this.free(region.raw);
+    };
+  }
+
+  public releaseRegion(owner:object):void {
+    const region=this.regions.get(owner);
+    if (!region) return;
+    this.regions.delete(owner);
+    region.closed=true;
+    if (region.pins===0) this.free(region.raw);
+  }
+
   // Raw clients may use offset zero; native pointers must reserve it for null.
   malloc(size: number, nonNull: boolean = false): number {
     if (!Number.isSafeInteger(size) || size < 0) {
