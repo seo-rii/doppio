@@ -586,6 +586,15 @@ jobs:
           node ci/tcp_channels.mjs
           test -s build/tcp-channels-*/results.json
 
+      - name: Compare asynchronous TCP channels over IPv4 and IPv6
+        if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node ci/tcp_channels.mjs --async
+          test -s build/tcp-async4-*/results.json
+          node ci/tcp_channels.mjs --async --ipv6
+          test -s build/tcp-async6-*/results.json
+
       - name: F2 WebSocket clients on Linux and Chromium
         if: ${{ !cancelled() && steps.toolchains.outcome == 'success' }}
         timeout-minutes: 20
@@ -721,6 +730,8 @@ jobs:
             build/tcp-loopback-*/results.json
             build/tcp-server-*/results.json
             build/tcp-channels-*/results.json
+            build/tcp-async4-*/results.json
+            build/tcp-async6-*/results.json
             build/udp-loopback-*/results.json
             build/udp-channels-*/results.json
             build/websocket-loopback-*/results.json

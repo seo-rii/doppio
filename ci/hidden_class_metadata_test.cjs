@@ -60,9 +60,9 @@ before(async () => {
   ({decodeCoreCode} = await import('./java_core_bytecode.mjs'));
   const {applyModernBootstrapOverlays} = require(path.join(runtime, 'src/ClassLoader'));
   const entries = execFileSync('unzip', ['-Z1', artifact], {encoding: 'utf8', timeout: 10000}).trim().split('\n');
-  assert.equal(entries.length, 379, 'Exact complete compiler-facing class-only inventory');
+  assert.equal(entries.length, 380, 'Exact complete compiler-facing class-only inventory');
   assert.ok(entries.every(entry => /^[A-Za-z0-9_$/]+\.class$/.test(entry)));
-  assert.equal(new Set(entries).size, 379, 'No duplicate compiler-facing entries');
+  assert.equal(new Set(entries).size, 380, 'No duplicate compiler-facing entries');
   // Read through the compiler artifact alone. A later rt.jar entry
   // cannot supply a nested type to every Kotlin class-path resolver.
   for (const member of ['java/nio/channels/FileChannel$MapMode', 'java/util/Locale$Builder',
