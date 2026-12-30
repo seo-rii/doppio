@@ -168,7 +168,43 @@ public class UdpMulticastProbe {
     check(source.equals(rx.receive(data)) && data.position() == 1 && data.get(0) == value, "channel source");
   }
 
+  static void membershipViews() throws Exception {
+    try (var ch = DatagramChannel.open(family)) {
+      var socket = ch.socket();
+      var unresolved = InetSocketAddress.createUnresolved("multicast.invalid", port);
+      expect(IllegalArgumentException.class, () -> socket.joinGroup(unresolved, device));
+      expect(IllegalArgumentException.class, () -> socket.leaveGroup(unresolved, device));
+      var source = ch.join(group, device, loop);
+      check(ch.getLocalAddress() == null && !socket.isBound(), "membership caused an implicit bind");
+      expect(IllegalStateException.class, () -> socket.joinGroup(endpoint, device));
+      expect(IllegalStateException.class, () -> socket.leaveGroup(endpoint, device));
+      check(source.isValid() && ch.join(group, device, loop) == source, "source membership changed through socket");
+      source.drop();
+      check(!source.isValid(), "source drop");
+      socket.joinGroup(endpoint, device);
+      var any = ch.join(group, device);
+      check(any.isValid() && any.sourceAddress() == null, "socket membership after source drop");
+      socket.leaveGroup(endpoint, device);
+      check(!any.isValid() && ch.getLocalAddress() == null, "unbound socket leave");
+    }
+  }
+
+  static void deniedCachedScope() throws Exception {
+    // Inet6Address equality ignores the zone. The grant must still check it
+    // when reusing a key, including through the socket view.
+    var other = Inet6Address.getByAddress(null, group.getAddress(), device.getIndex() + 1);
+    var outside = new InetSocketAddress(other, port);
+    try (var ch = DatagramChannel.open(family)) {
+      var key = ch.join(group, device);
+      expect(SecurityException.class, () -> ch.join(other, device));
+      expect(SecurityException.class, () -> ch.socket().joinGroup(outside, device));
+      expect(SecurityException.class, () -> ch.socket().leaveGroup(outside, device));
+      check(key.isValid() && ch.join(group, device) == key, "wrong scope changed membership");
+    }
+  }
+
   static void channels() throws Exception {
+    membershipViews();
     try (var rx = DatagramChannel.open(family);
          var tx = DatagramChannel.open(family); var s = Selector.open()) {
       check(tx.getOption(IP_MULTICAST_IF) == null, "channel default interface");
@@ -298,7 +334,10 @@ public class UdpMulticastProbe {
     else if (hostTransport) host(Integer.parseInt(args[2]));
     if (mode.equals("node") || mode.equals("isolated")) {
       denied(wrong);
-      if (ipv6) denied(Inet6Address.getByAddress(null, group.getAddress(), device.getIndex() + 1));
+      if (ipv6) {
+        denied(Inet6Address.getByAddress(null, group.getAddress(), device.getIndex() + 1));
+        deniedCachedScope();
+      }
     }
     if (mode.equals("node")) System.out.println("host grant immutable");
   }

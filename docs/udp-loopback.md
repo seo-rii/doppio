@@ -67,6 +67,13 @@ unblock, drop and invalidation on close. The eligible source is the loopback add
 the group's family. Group filtering takes place before queueing and
 reporting read readiness.
 
+Joining an unbound channel does not select a local port. Its socket view
+can join or leave an any-source membership. Attempting either operation
+on the same group and interface while a source-specific key is active
+throws `IllegalStateException` and preserves the key. Use `MembershipKey.drop()`
+to release it. An explicit IPv6 zone must match the loopback interface
+even when looking up an existing membership.
+
 Some Linux systems support IPv6 membership on `lo` but have no route for
 sending to interface-local multicast groups. In that case real host sends
 and connects throw `SocketException` with “Network is unreachable”. Failed

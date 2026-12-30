@@ -63,26 +63,44 @@ final class DoppioDatagramChannel extends DatagramChannel implements DoppioReady
       leaveGroup(new InetSocketAddress(group, 0), null);
     }
 
-    @Override public void joinGroup(SocketAddress address, NetworkInterface device) throws IOException {
-      if (!(address instanceof InetSocketAddress)) throw new IllegalArgumentException("Unsupported group address");
+    private InetAddress socketGroup(SocketAddress address, NetworkInterface device) throws SocketException {
+      if (!(address instanceof InetSocketAddress)) throw new IllegalArgumentException("Unsupported address type");
       InetAddress group = ((InetSocketAddress) address).getAddress();
+      if (group == null) throw new IllegalArgumentException("Unresolved address");
       if (!group.isMulticastAddress()) throw new SocketException("Not a multicast address");
+      if (isClosed()) throw new SocketException("Socket closed");
+      checkScope(group, device);
+      // Socket membership operations always request an any-source key.
+      // A source-specific key belongs to its NIO caller until dropped.
+      if (membership != null && membership.source != null && membership.group.equals(group)
+          && membership.device.equals(device)) throw new IllegalStateException("Conflicting multicast membership");
+      return group;
+    }
+
+    @Override public void joinGroup(SocketAddress address, NetworkInterface device) throws IOException {
       synchronized (state) {
-        if (isClosed()) throw new SocketException("Socket closed");
-        if (membership != null && membership.group.equals(group)) throw new SocketException("Already a member");
-        registerGroup(group, membershipDevice(device), null);
+        NetworkInterface selected = membershipDevice(device);
+        InetAddress group = socketGroup(address, selected);
+        if (membership != null && membership.group.equals(group) && membership.device.equals(selected))
+          throw new SocketException("Already a member");
+        registerGroup(group, selected, null);
       }
     }
 
     @Override public void leaveGroup(SocketAddress address, NetworkInterface device) throws IOException {
       synchronized (state) {
-        super.leaveGroup(address, membershipDevice(device));
-        membership = null;
+        NetworkInterface selected = membershipDevice(device);
+        leaveEndpoint(socketGroup(address, selected), selected);
       }
     }
 
     void joinEndpoint(InetAddress group, NetworkInterface device) throws IOException {
       super.joinGroup(new InetSocketAddress(group, 0), device);
+    }
+
+    void leaveEndpoint(InetAddress group, NetworkInterface device) throws IOException {
+      super.leaveGroup(new InetSocketAddress(group, 0), device);
+      membership = null;
     }
 
     @Override public DatagramChannel getChannel() { return DoppioDatagramChannel.this; }
@@ -358,11 +376,22 @@ final class DoppioDatagramChannel extends DatagramChannel implements DoppioReady
     throw new SecurityException("Multicast source outside loopback");
   }
 
+  // Inet6Address.equals ignores scope. Recheck it before returning a
+  // cached key or changing a membership through the socket view.
+  private static void checkScope(InetAddress group, NetworkInterface device) {
+    if (group instanceof Inet6Address) {
+      int scope = ((Inet6Address) group).getScopeId();
+      if (scope != 0 && scope != device.getIndex())
+        throw new SecurityException("Multicast group outside selected interface");
+    }
+  }
+
   private MembershipKey registerGroup(InetAddress group, NetworkInterface device, InetAddress source) throws IOException {
     Objects.requireNonNull(device);
     if (!group.isMulticastAddress()) throw new IllegalArgumentException("Not a multicast group");
     if (group instanceof Inet6Address && family == StandardProtocolFamily.INET)
       throw new IllegalArgumentException("IPv6 group on an IPv4 channel");
+    checkScope(group, device);
     if (source != null) checkSource(group, source);
     synchronized (state) {
       ensureOpen();
@@ -401,7 +430,7 @@ final class DoppioDatagramChannel extends DatagramChannel implements DoppioReady
       synchronized (state) {
         if (!isValid()) return;
         try {
-          view.leaveGroup(new InetSocketAddress(group, 0), device);
+          view.leaveEndpoint(group, device);
         } catch (IOException error) {
           throw new UncheckedIOException(error);
         }
