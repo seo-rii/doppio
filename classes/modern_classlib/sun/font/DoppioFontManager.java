@@ -52,7 +52,8 @@ public final class DoppioFontManager implements FontManager {
           try {
             TrueTypeFont face = new TrueTypeFont(file.getPath(), null, i, true);
             count = face.getFontCount();
-            if (face.getTableSize(0x676c7966) == 0) continue; // Only glyf outlines.
+            // Accept both quadratic TrueType and cubic OpenType CFF outlines.
+            if (face.getTableSize(0x676c7966) == 0 && face.getTableSize(0x43464620) == 0) continue;
             String family = lower(face.getFamilyName(Locale.ROOT));
             String full = lower(face.getFontName(Locale.ROOT));
             if (reserved(family) || reserved(full) || installed.containsKey(full)) continue;

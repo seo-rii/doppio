@@ -210,11 +210,12 @@ certifying a release.
 
 Both hosts render text and graphics into buffered images. The runtime ships
 six DejaVu faces and a FreeType WebAssembly rasterizer. The pixel test compares
-302 images on Node and Chromium against each locked JDK. Sixty images
+332 images on Node and Chromium against each locked JDK. Sixty images
 exercise Hangul with the same small Korean test font in all three runtimes.
-That test font is excluded from the distribution.
+Thirty images exercise an OpenType CFF face with cubic curves. Both test
+fonts are excluded from the distribution.
 Set `-Dsun.java2d.fontpath=/path/to/fonts` before font
-initialization to add guest-visible TrueType files or collections.
+initialization to add guest-visible TrueType files, collections or OpenType CFF fonts.
 See [desktop behavior and rendering limits](https://github.com/seo-rii/doppio/blob/modern/docs/design/desktop-compatibility.md).
 
 TCP, UDP and WebSocket endpoints require explicit startup grants. The

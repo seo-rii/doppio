@@ -6,6 +6,7 @@ import java.awt.font.GlyphVector;
 import java.awt.font.TextLayout;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Point2D;
+import java.awt.geom.PathIterator;
 import java.awt.image.BufferedImage;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
@@ -169,6 +170,62 @@ public final class DesktopFontPixels {
     }
   }
 
+  // Compare glyph metric bounds, path commands and coordinates.
+  private static void outline(String name, Font font, String letters, int kind) {
+    GlyphVector glyphs = font.createGlyphVector(new FontRenderContext(null, true, true), letters);
+    ByteBuffer data = ByteBuffer.allocate(65536);
+    int curves = 0;
+    for (int i = 0; i < glyphs.getNumGlyphs(); i++) {
+      PathIterator it = glyphs.getGlyphOutline(i).getPathIterator(null);
+      float[] points = new float[6];
+      java.awt.geom.Rectangle2D bounds = glyphs.getGlyphMetrics(i).getBounds2D();
+      data.putFloat((float)bounds.getX() + 0f).putFloat((float)bounds.getY() + 0f);
+      data.putFloat((float)bounds.getWidth()).putFloat((float)bounds.getHeight());
+      data.putInt(it.getWindingRule());
+      while (!it.isDone()) {
+        int type = it.currentSegment(points);
+        if (type == kind) curves++;
+        data.put((byte)type);
+        if (type != PathIterator.SEG_CLOSE) {
+          for (int j = 0; j < Math.max(1, type) * 2; j++) data.putFloat(points[j] + 0f);
+        }
+        it.next();
+      }
+      data.put((byte)-1);
+    }
+    if (curves == 0) throw new AssertionError("missing curves in " + name);
+    System.out.println("path-" + name + "|" + Base64.getEncoder().encodeToString(
+        java.util.Arrays.copyOf(data.array(), data.position())));
+  }
+
+  private static void cubic() throws Exception {
+    Font face;
+    try (InputStream stream = DesktopFontPixels.class.getResourceAsStream("curves.otf")) {
+      face = Font.createFont(Font.TRUETYPE_FONT, stream);
+    }
+    if (!face.getFamily(java.util.Locale.ROOT).equals("Doppio Cubic Probe") ||
+        face.canDisplayUpTo("AOSi ") != -1) throw new AssertionError("incomplete CFF fixture");
+    outline("cff", face.deriveFont(17.75f), "AOSi ", PathIterator.SEG_CUBICTO);
+    outline("cff-bold", face.deriveFont(Font.BOLD, 22f), "SO", PathIterator.SEG_CUBICTO);
+    outline("truetype", DIALOG.deriveFont(17.75f), "Agj ", PathIterator.SEG_QUADTO);
+    for (int mode = 0; mode < 10; mode++) {
+      sample(mode, "cff", g -> {
+        g.setFont(face.deriveFont(17.75f));
+        g.drawString("SO AiS", 4.2f, 23.5f);
+      });
+      sample(mode, "cff-transform", g -> {
+        g.setFont(face.deriveFont(23f));
+        g.rotate(-0.1, 5, 20);
+        g.scale(0.95, 1.1);
+        g.drawString("AOiS", 3, 23);
+      });
+      sample(mode, "cff-style", g -> {
+        g.setFont(face.deriveFont(Font.BOLD | Font.ITALIC, 16f));
+        g.drawString("SiO AS", 1.5f, 20.25f);
+      });
+    }
+  }
+
   public static void main(String[] args) throws Exception {
     for (int mode = 0; mode < 4; mode++) {
       Object aa = mode < 2 ? OFF : ON;
@@ -283,5 +340,6 @@ public final class DesktopFontPixels {
     });
     variations();
     hangul();
+    cubic();
   }
 }

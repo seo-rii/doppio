@@ -6,6 +6,8 @@ interface FreeType {
   memory: WebAssembly.Memory;
   font_buffer(length: number): number;
   font_open(face: number): number;
+  outline(index: number, size: number, xx: number, xy: number, yx: number, yy: number,
+          italic: number, bold: number): number;
   glyph(index: number, size: number, mode: number, fractional: number,
         xx: number, xy: number, yx: number, yy: number, italic: number, bold: number): number;
 }
@@ -33,7 +35,8 @@ function load(thread: JVMThread): Engine {
   return null;
 }
 
-export function rasterize(thread: JVMThread, font: JVMArray<number>, request: JVMArray<number>): JVMArray<number> {
+export function rasterize(thread: JVMThread, font: JVMArray<number>, request: JVMArray<number>,
+                          outline = false): JVMArray<number> {
   if (!font || !request || request.array.length !== 11) return null;
   const p = request.array;
   const vm = thread.getJVM();
@@ -55,6 +58,16 @@ export function rasterize(thread: JVMThread, font: JVMArray<number>, request: JV
       engine.index = p[0];
     }
 
+    if (outline) {
+      const address = api.outline(p[1], p[2], p[5], p[6], p[7], p[8], p[9], p[10]);
+      if (!address) return null;
+      const length = new Int32Array(api.memory.buffer, address, 1)[0];
+      if (length < 6 || length > 1024 * 1024) return null;
+      const words = new Int32Array(api.memory.buffer, address + 4, length - 1);
+      const path = newArray<number>(thread, thread.getBsCl(), '[I', words.length);
+      for (let i = 0; i < words.length; i++) path.array[i] = words[i];
+      return path;
+    }
     const result = api.glyph(p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9], p[10]);
     if (!result) return null;
     // FreeType may grow linear memory. Reacquire views after the call.

@@ -3,6 +3,7 @@
 #include FT_FREETYPE_H
 #include FT_LCD_FILTER_H
 #include FT_OUTLINE_H
+#include FT_BBOX_H
 #include FT_MODULE_H
 #include FT_GLYPH_H
 #include <stdlib.h>
@@ -36,7 +37,7 @@ int font_open(int index) {
     return FT_New_Memory_Face(library, bytes, length, index, &face) == 0;
 }
 
-int *glyph(int code, int size, int mode, int fractional,
+static FT_GlyphSlot load(int code, int size, int mode, int fractional,
            int xx, int xy, int yx, int yy, int italic, int bold) {
     if (!face || size <= 0 || size > 1024 * 64 || code < 0 || code >= face->num_glyphs) return NULL;
     FT_Matrix matrix = {xx, xy, yx, yy};
@@ -60,6 +61,13 @@ int *glyph(int code, int size, int mode, int fractional,
             if (slot->advance.y) slot->advance.y += FT_MulFix(strength, matrix.yx);
         }
     }
+    return slot;
+}
+
+int *glyph(int code, int size, int mode, int fractional,
+           int xx, int xy, int yx, int yy, int italic, int bold) {
+    FT_GlyphSlot slot = load(code, size, mode, fractional, xx, xy, yx, yy, italic, bold);
+    if (!slot) return NULL;
     if (FT_Render_Glyph(slot, (FT_Render_Mode)mode)) return NULL;
     FT_Bitmap *bitmap = &slot->bitmap;
     result[0] = slot->bitmap_left;
@@ -74,4 +82,71 @@ int *glyph(int code, int size, int mode, int fractional,
     result[7] = fractional ? slot->linearHoriAdvance : slot->advance.x;
     result[8] = slot->advance.y;
     return result;
+}
+
+/* Pack path segments into 32-bit words. The first six words hold the
+   length, winding rule and tight bounds. Points remain in FreeType's 26.6 format. */
+static int *path;
+static int capacity;
+static int append(int type, const FT_Vector *a, const FT_Vector *b, const FT_Vector *c) {
+    int at = path[0];
+    if (at + 7 > capacity) return 1;
+    path[at++] = type;
+    path[at++] = a->x;
+    path[at++] = a->y;
+    if (b) {
+        path[at++] = b->x;
+        path[at++] = b->y;
+    }
+    if (c) {
+        path[at++] = c->x;
+        path[at++] = c->y;
+    }
+    path[0] = at;
+    return 0;
+}
+
+static int move_to(const FT_Vector *to, void *unused) {
+    return append(0, to, NULL, NULL);
+}
+
+static int line_to(const FT_Vector *to, void *unused) {
+    return append(1, to, NULL, NULL);
+}
+
+static int conic_to(const FT_Vector *control, const FT_Vector *to, void *unused) {
+    return append(2, control, to, NULL);
+}
+
+static int cubic_to(const FT_Vector *a, const FT_Vector *b, const FT_Vector *to, void *unused) {
+    return append(3, a, b, to);
+}
+
+int *outline(int code, int size, int xx, int xy, int yx, int yy, int italic, int bold) {
+    static const FT_Outline_Funcs funcs = {move_to, line_to, conic_to, cubic_to, 0, 0};
+    FT_GlyphSlot slot = load(code, size, FT_RENDER_MODE_NORMAL, 1, xx, xy, yx, yy, italic, bold);
+    if (!slot || slot->format != FT_GLYPH_FORMAT_OUTLINE) return NULL;
+    /* At most one operation per point plus a closing segment per contour. */
+    int count = 6 + 7 * (slot->outline.n_points + slot->outline.n_contours);
+    if (count < 6 || count > 1024 * 1024) return NULL;
+    if (count > capacity) {
+        int *larger = realloc(path, count * sizeof(int));
+        if (!larger) return NULL;
+        path = larger;
+        capacity = count;
+    }
+    path[0] = 6;
+    path[1] = (slot->outline.flags & FT_OUTLINE_EVEN_ODD_FILL) ? 0 : 1;
+    FT_BBox box;
+    if (slot->outline.n_points && !FT_Outline_Get_BBox(&slot->outline, &box)
+            && box.xMin < box.xMax && box.yMin < box.yMax) {
+        path[2] = box.xMin;
+        path[3] = box.yMax;
+        path[4] = box.xMax;
+        path[5] = box.yMin;
+    } else {
+        path[2] = path[3] = path[4] = path[5] = 0;
+    }
+    if (FT_Outline_Decompose(&slot->outline, &funcs, NULL)) return NULL;
+    return path;
 }

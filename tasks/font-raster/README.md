@@ -18,7 +18,7 @@ CC=clang-21 WASM_LD=wasm-ld-21 bash tasks/font-raster/build.sh \
 cmp classes/fonts/freetype.wasm "$WORK/freetype.wasm"
 ```
 
-When updating dependencies, refresh the notices alongside the binary. The build selects the TrueType, SFNT, autofit, grayscale and monochrome modules. It omits file and environment access, compressed streams and color bitmaps. The binary has no imports and its memory cannot grow beyond 64 MiB. A WebAssembly engine must support exception handling for the FreeType validation routines. Run `node ci/desktop_font_pixels.mjs` against the rebuilt CLI and browser to compare with both native JDKs.
+When updating dependencies, refresh the notices alongside the binary. The build selects the TrueType and CFF drivers, PostScript helpers, SFNT, autofit, grayscale and monochrome modules. The `outline` export decomposes unhinted quadratic and cubic contours on the same 26.6 device grid used by the JDK. A glyph path is capped at 1,048,576 32-bit words. It omits file and environment access, compressed streams and color bitmaps. The binary has no imports and its memory cannot grow beyond 64 MiB. A WebAssembly engine must support exception handling for the FreeType validation routines. Run `node ci/desktop_font_pixels.mjs` against the rebuilt CLI and browser to compare with both native JDKs.
 
 ## Notices
 

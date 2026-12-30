@@ -149,6 +149,9 @@ final class DoppioStrike extends FontStrike {
   }
 
   private GeneralPath deviceOutline(int glyph) {
+    GeneralPath scaled = raster().outline(glyph);
+    if (scaled != null) return scaled;
+    // The Java outline reader remains available for TrueType fallback.
     // TrueType's 26.6 outline grid is in device coordinates. Keep the pen
     // origin separate so the glyph advance can retain subpixel precision.
     PathIterator it = glyphs().outline(glyph).getPathIterator(device);
@@ -188,6 +191,10 @@ final class DoppioStrike extends FontStrike {
   }
 
   Rectangle2D.Float getGlyphOutlineBounds(int glyph) {
+    if (desc.devTx.isIdentity()) {
+      Rectangle2D.Float scaled = raster().bounds(glyph);
+      if (scaled != null) return scaled;
+    }
     Rectangle2D.Float bounds = new Rectangle2D.Float();
     bounds.setRect(getGlyphOutline(glyph, 0, 0).getBounds2D());
     return bounds;

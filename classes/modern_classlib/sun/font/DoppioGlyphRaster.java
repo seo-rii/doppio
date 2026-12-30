@@ -4,6 +4,9 @@ import java.awt.Font;
 import java.awt.font.FontRenderContext;
 import java.awt.font.GlyphVector;
 import java.awt.geom.AffineTransform;
+import java.awt.geom.GeneralPath;
+import java.awt.geom.PathIterator;
+import java.awt.geom.Rectangle2D;
 import java.nio.ByteBuffer;
 import java.util.HashMap;
 import java.util.Map;
@@ -11,6 +14,7 @@ import java.util.WeakHashMap;
 
 /** Glyph coverage from the headless VM rasterizer, in device pixels. */
 public final class DoppioGlyphRaster {
+  private static native int[] path(byte[] font, int[] request);
   private static native byte[] render(byte[] font, int[] request);
 
   public static final class Mask {
@@ -83,6 +87,50 @@ public final class DoppioGlyphRaster {
 
   private static int fixed(double value) {
     return (int)((float)value * 65536);
+  }
+
+  private int[] coordinates(int glyph) {
+    if (glyph == 0xfffe || glyph == 0xffff) return new int[5];
+    byte[] font = source(face);
+    int[] request = parameters.clone();
+    request[1] = glyph;
+    return font == null ? null : path(font, request);
+  }
+
+  // Glyph metrics use FreeType's grid-fitted extrema. Recomputing the
+  // continuous extrema of a Java path loses the scaler's 26.6 rounding.
+  Rectangle2D.Float bounds(int glyph) {
+    int[] words = coordinates(glyph);
+    if (words == null) return null;
+    return new Rectangle2D.Float(words[1] / 64f, words[2] / -64f,
+        (words[3] - words[1]) / 64f, (words[2] - words[4]) / 64f);
+  }
+
+  // Unhinted scaled outlines, including CFF cubic curves. FreeType
+  // decomposes one closed contour per move in 26.6 device coordinates.
+  GeneralPath outline(int glyph) {
+    int[] words = coordinates(glyph);
+    if (words == null) return null;
+    GeneralPath result = new GeneralPath(words[0]);
+    float[] p = new float[6];
+    for (int i = 5; i < words.length;) {
+      int op = words[i++];
+      if (op < 0 || op > 3) return null;
+      int count = Math.max(1, op) * 2;
+      if (words.length - i < count) return null;
+      for (int j = 0; j < count; j++) p[j] = words[i++] / ((j & 1) == 0 ? 64f : -64f);
+      switch (op) {
+        case PathIterator.SEG_MOVETO:
+          if (result.getCurrentPoint() != null) result.closePath();
+          result.moveTo(p[0], p[1]);
+          break;
+        case PathIterator.SEG_LINETO: result.lineTo(p[0], p[1]); break;
+        case PathIterator.SEG_QUADTO: result.quadTo(p[0], p[1], p[2], p[3]); break;
+        case PathIterator.SEG_CUBICTO: result.curveTo(p[0], p[1], p[2], p[3], p[4], p[5]); break;
+      }
+    }
+    if (result.getCurrentPoint() != null) result.closePath();
+    return result;
   }
 
   synchronized Mask mask(int glyph) {

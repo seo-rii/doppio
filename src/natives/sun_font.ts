@@ -9,6 +9,9 @@ import Long = Doppio.VM.Long;
 
 export default function (): any {
   class sun_font_DoppioGlyphRaster {
+    public static 'path([B[I)[I'(thread: JVMThread, font: JVMTypes.JVMArray<number>, request: JVMTypes.JVMArray<number>): JVMTypes.JVMArray<number> {
+      return rasterize(thread, font, request, true);
+    }
     public static 'render([B[I)[B'(thread: JVMThread, font: JVMTypes.JVMArray<number>, request: JVMTypes.JVMArray<number>): JVMTypes.JVMArray<number> {
       return rasterize(thread, font, request);
     }
