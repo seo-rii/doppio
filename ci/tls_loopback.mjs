@@ -54,6 +54,7 @@ function peerOptions(name='peer') {
 
 function transfer(socket,address,record,client,serverAuthOnly=false) {
   record.connected++;
+  if (record.reused) record.reused.push(socket.isSessionReused());
   const peer = socket.getPeerCertificate();
   const authenticated = socket.authorized && !socket.authorizationError && peer?.subject?.CN === 'JavaFixture';
   record.verified = authenticated && (record.connected === 1 || record.verified);
@@ -69,6 +70,7 @@ function transfer(socket,address,record,client,serverAuthOnly=false) {
     received = Buffer.concat([received,chunk]);
     if (received.length === expected.length) {
       record.bytes = received.equals(expected) ? received.length : -1;
+      if (record.sizes) record.sizes.push(record.bytes);
       if (client) socket.end();
       else socket.end(modern ? response : received);
     }
@@ -104,7 +106,12 @@ async function javaClient(host,home,classes,release,address,mode,record) {
   const server = mode === 'timeout' ? net.createServer(socket => socket.resume()) :
     tls.createServer({...peerOptions(mode === 'identity' ? 'mismatch' : 'peer'),
       requestCert:!serverAuthOnly,dhparam:'auto',handshakeTimeout:120000},
-    socket => transfer(socket,address,record,false,serverAuthOnly));
+    socket => {
+      transfer(socket,address,record,false,serverAuthOnly);
+      // Fresh server contexts decline earlier tickets. The last one also
+      // presents a trusted certificate for a different loopback address.
+      if (mode === 'rotate') server.setSecureContext(peerOptions(record.connected === 1 ? 'peer' : 'mismatch'));
+    });
   server.on('connection',socket=>{
     record.connections++;
     clients.add(socket);
@@ -205,9 +212,11 @@ try {
                                   ['trust','::1'],['client-auth','127.0.0.1'],['denied','127.0.0.1'],
                                   ...(modern ? [['alpn','::1'],['disabled','127.0.0.1'],
                                               ['server-auth','::1'],['configured-unused','127.0.0.1'],
-                                              ['timeout','127.0.0.1'],['cache','127.0.0.1']] : [])]) {
+                                              ['timeout','127.0.0.1'],['cache','127.0.0.1'],
+                                              ['resume','127.0.0.1'],['resume6','::1'],['rotate','::1']] : [])]) {
       for (const host of mode === 'denied' || mode === 'disabled' ? ['node'] : ['native','node']) {
         const peer = {connections:0,connected:0,verified:false,bytes:0,handshakeErrors:[]};
+        if (mode === 'resume' || mode === 'resume6' || mode === 'rotate') Object.assign(peer,{reused:[],sizes:[]});
         const run = listens(mode) ? javaServer : javaClient;
         const result = await run(host,home,classes,release,address,mode,peer);
         ledger.rows.push({release,host,mode,address,tree,peer,result});
@@ -216,6 +225,26 @@ try {
         assert.equal(result.status,'passed');
         assert.equal(result.exitCode,0);
         assert.equal(result.stderr,'');
+        if (mode === 'rotate') {
+          assert.equal(result.stdout,'rotate=fresh,reverify,reject\n');
+          assert.equal(peer.connections,3);
+          assert.equal(peer.connected,2);
+          assert.equal(peer.verified,true);
+          assert.deepEqual(peer.reused,[false,false]);
+          assert.deepEqual(peer.sizes,Array(2).fill(request(address).length));
+          assert.equal(treeDigest(classes),tree);
+          continue;
+        }
+        if (mode === 'resume' || mode === 'resume6') {
+          assert.equal(result.stdout,'resume=ticket,reuse,consume,invalidate,expire,isolate,miss\n');
+          assert.equal(peer.connections,7);
+          assert.equal(peer.connected,6);
+          assert.equal(peer.verified,true);
+          assert.deepEqual(peer.reused,[false,true,false,false,false,true]);
+          assert.deepEqual(peer.sizes,Array(6).fill(request(address).length));
+          assert.equal(treeDigest(classes),tree);
+          continue;
+        }
         if (mode === 'cache') {
           assert.equal(result.stdout,'cache=access,evict,resize,invalidate\n');
           assert.equal(peer.connections,3);
@@ -245,7 +274,7 @@ try {
       }
     }
   }
-  assert.equal(ledger.rows.length,modern ? 44 : 22);
+  assert.equal(ledger.rows.length,modern ? 56 : 22);
   assert.equal(hash(fs.readFileSync(source)),ledger.source);
   assert.deepEqual(runtimeSnapshot(root,runner),ledger.runtime);
   assert.equal(revision(),ledger.commit);

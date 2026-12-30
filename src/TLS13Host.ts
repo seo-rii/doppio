@@ -82,7 +82,41 @@ export function configureTLS13(vm: object, properties: {[key: string]: string}):
   return visible;
 }
 
+// The Java cache holds only opaque object identities. The authenticated
+// metadata and single-use ticket stay in the host and are scoped to the
+// startup profile (one client endpoint) that authenticated the connection.
+type ClientTicket = {
+  profile: Profile; peer: any; cipher: string; local: string; session: Buffer; issued: number;
+};
+const incoming = new WeakMap<object,ClientTicket[]>();
+const tickets = new WeakMap<object,ClientTicket>();
+const newId = () => native('crypto').randomBytes(32).toString('base64');
+
+function claim(profile: Profile, handle: object, ciphers: string[]): ClientTicket {
+  const ticket = tickets.get(handle);
+  if (!ticket || ticket.profile !== profile) return;
+  tickets.delete(handle);
+  const now = Date.now();
+  if (ciphers.indexOf(ticket.cipher) < 0 || now - ticket.issued >= 7 * 86400000) return;
+  // A resumed connection can omit the certificate chain. Only reuse a
+  // previously verified chain under the same trust settings while valid.
+  const seen = new Set();
+  for (let cert = ticket.peer; cert && !seen.has(cert); cert = cert.issuerCertificate) {
+    if (!(Date.parse(cert.valid_from) <= now && now <= Date.parse(cert.valid_to))) return;
+    seen.add(cert);
+  }
+  return ticket;
+}
+
 export class TLS13Settings {
+  public static 'ticket0(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/String;'(
+      thread: JVMThread, socket: object, handle: object): JVMTypes.java_lang_String {
+    const queue = incoming.get(socket);
+    if (!queue?.length || !handle || queue[0].profile !== profiles.get(thread.getJVM())) return null;
+    tickets.set(handle,queue.shift());
+    return initString(thread.getBsCl(),newId());
+  }
+
   public static 'enabled0()Z'(thread: JVMThread): boolean {
     return profiles.has(thread.getJVM());
   }
@@ -119,7 +153,7 @@ function chain(leaf: any): string {
 }
 
 export function handshakeTLS13(thread: JVMThread, view: View, state: TLS13Transport, address: string,
-    raw: Socket, cipherNames: Strings, alpn: Strings, need: boolean,
+    raw: Socket, cipherNames: Strings, alpn: Strings, need: boolean, create: boolean, handle: object,
     finish: (secure?: Socket) => void): void {
   const tls = native('tls');
   const {profile,server} = state;
@@ -131,6 +165,8 @@ export function handshakeTLS13(thread: JVMThread, view: View, state: TLS13Transp
     finish();
     return;
   }
+  const offered = !server && handle ? claim(profile,handle,ciphers) : undefined;
+  if (!create && !offered) return finish();
   const identity = server ? profile.server : profile.client;
   const options: any = {
     ...(identity ? {cert:identity.cert,key:identity.key} : {}),
@@ -155,7 +191,16 @@ export function handshakeTLS13(thread: JVMThread, view: View, state: TLS13Transp
   const checked = (socket: any) => {
     if (done) return socket.destroy();
     try {
-      const peer = socket.getPeerCertificate(true);
+      const resumed = socket.isSessionReused();
+      const supplied = socket.getPeerCertificate(true);
+      // OpenSSL can report no peer chain on the resumed client socket.
+      // Never substitute cached metadata on a fresh handshake.
+      if ((resumed && (!offered || (supplied?.raw && !supplied.raw.equals(offered.peer.raw)))) ||
+          (!resumed && !create)) {
+        socket.destroy();
+        return fail();
+      }
+      const peer = resumed ? offered.peer : supplied;
       const cipher = socket.getCipher().standardName;
       const application = socket.alpnProtocol || '';
       const mismatch = !server && peer?.raw && tls.checkServerIdentity(address,peer);
@@ -175,10 +220,19 @@ export function handshakeTLS13(thread: JVMThread, view: View, state: TLS13Transp
       // Node reports the configured client certificate even when it was not requested.
       // In TLS 1.3 a client learns the peer's signature schemes from CertificateRequest.
       const selected = server || socket.getSharedSigalgs().length > 0;
-      put('localChain',selected && identity && socket.getCertificate()?.raw ? identity.chain : '');
-      // The public TLS API does not expose the wire session identifier.
-      // Give this non-resumable SSLSession a local, non-secret identifier.
-      put('identifier',native('crypto').randomBytes(32).toString('base64'));
+      const local = resumed ? offered.local : selected && identity && socket.getCertificate()?.raw ? identity.chain : '';
+      put('localChain',local);
+      put('identifier',newId());
+      view['javax/net/ssl/DoppioTLS13Socket/sessionReused'] = resumed ? 1 : 0;
+      if (!server) {
+        const queue: ClientTicket[] = [];
+        incoming.set(view,queue);
+        // TLS 1.3 issues tickets after secureConnect. Bound unread tickets
+        // independently of the configurable Java session cache.
+        socket.on('session',(session: Buffer) => {
+          if (queue.length < 10) queue.push({profile,peer,cipher,local,session,issued:Date.now()});
+        });
+      }
     } catch (error) {
       socket.destroy();
       return fail();
@@ -196,6 +250,7 @@ export function handshakeTLS13(thread: JVMThread, view: View, state: TLS13Transp
       verifier.on('error',fail);
       verifier.emit('connection',raw);
     } else {
+      if (offered) options.session = offered.session;
       const socket = tls.connect({...options,host:address,socket:raw},()=>checked(socket));
       socket.on('error',fail);
       socket.once('close',fail);

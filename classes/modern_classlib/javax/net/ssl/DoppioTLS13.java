@@ -12,6 +12,7 @@ public final class DoppioTLS13 extends SSLContextSpi {
   private static native boolean enabled0();
   static native void mark0(Object socket) throws SocketException;
   static native boolean requireClientAuth0();
+  static native String ticket0(Object socket, Object handle);
   private final DoppioTLS13Session.Context clients = new DoppioTLS13Session.Context(true);
   private final DoppioTLS13Session.Context servers = new DoppioTLS13Session.Context(false);
   private boolean initialized;

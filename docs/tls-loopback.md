@@ -127,8 +127,8 @@ try (SSLSocket socket = (SSLSocket) context.getSocketFactory()
 
 The provider uses Node TLS 1.3 for record I/O, certificate verification
 and ALPN negotiation. Java receives the negotiated protocol and cipher,
-certificate and principal metadata, and a non-resumable session with a
-local opaque identifier. The peer chain comes from Node's certificate
+certificate and principal metadata, and an SSL session with a local
+opaque identifier. The peer chain comes from Node's certificate
 API and may include the trust anchor. Node exposes the configured client
 certificate even when the server did not request one. The provider uses
 the signature schemes from the TLS 1.3 certificate request, exposed by
@@ -141,8 +141,8 @@ Java cannot turn off a host requirement. The provider rejects explicit
 Java key managers, trust managers and random sources. It supports
 unlayered stream sockets, visible ASCII ALPN values and the host's
 standard TLS 1.3 cipher suites. It does not provide `SSLEngine`, optional
-client-auth requests, custom SNI or ALPN callbacks, session resumption
-or an HTTPS URL handler. HTTP messages in the probes use socket streams.
+client-auth requests, custom SNI or ALPN callbacks, server-side
+resumption or an HTTPS URL handler. HTTP messages in the probes use socket streams.
 
 ### Session metadata
 
@@ -162,23 +162,48 @@ removes bound values. A binding listener receives the unbind event upon
 replacement or removal. Cache reads affect eviction order and leave the
 session's last connection time unchanged.
 
-Node manages the TLS tickets. Java indexes metadata for initial connections
-only. The Java cache does not contain post-handshake ticket sessions, so
-its ID enumeration can differ from JSSE after a read. Session IDs are
-local to the provider. A cache hit never skips peer verification or
-resumes a cryptographic session.
+### Client session resumption
+
+To allow a second connection to resume the first, use the same
+`SSLContext` and endpoint and read the server response. TLS 1.3 servers
+can issue tickets after the handshake. The client indexes them when the
+application reads the stream. Each ticket receives a separate opaque
+session ID, inherits the original creation time and certificate metadata,
+and shares the original session's bound values. Invalidating the parent
+invalidates its children. The host queues at most ten unread tickets per
+connection. A cache timeout above seven days disables new ticket caching.
+
+Node retains the ticket bytes. The host offers a ticket only once, under
+the same startup profile and endpoint, with the original cipher enabled
+and the previously verified chain still within its validity period. On
+resumption the server can omit its certificate. The host then checks
+the numeric address against the original verified identity. Each new
+handshake uses Node's full certificate checks. ALPN is negotiated on
+every connection.
+
+`setEnableSessionCreation(false)` requires an accepted ticket. If none is
+available or the peer declines it, the socket fails before application
+data reaches the guest. With session creation enabled, the client can
+fall back to a fresh, verified handshake. This profile creates a new
+server context per accepted connection, so only clients resume sessions.
 
 ### Reproducing the TLS 1.3 comparison
 
 Run `node ci/tls_loopback.mjs --tls13` and
-`node --no-deprecation --test ci/tls13_host_test.cjs`. The 44 comparisons
+`node --no-deprecation --test ci/tls13_host_test.cjs`. The 56 comparisons
 on JDK 21 and 25 and the release CLI include authenticated IPv4 and IPv6
 connections, both socket roles, mutual authentication, server-only
 authentication with and without a configured client identity,
 real HTTP/1.1 requests and responses, certificate and ALPN rejection,
 timeouts, and denied or absent permissions. They also check session
 lookup, eviction across three open connections, expiration, explicit
-invalidation and listener notifications. Host tests exercise malformed
-profiles and confirm that a connected socket cannot read or write
+invalidation and listener notifications. The IPv4 and IPv6 resumption
+comparisons check the independent server's `isSessionReused()` result for
+each connection, the authenticated identity, all request and response
+bytes, cache isolation, expiration and failure without a ticket.
+A server that replaces its TLS context checks that the client can make
+a fresh connection after a declined ticket and rejects a replacement
+certificate for another IP address. Host tests exercise malformed profiles
+and confirm that a connected socket cannot read or write
 plaintext before authentication. Results and digests are stored under
 `build/tls13-loopback-*/results.json`.

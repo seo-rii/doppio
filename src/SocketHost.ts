@@ -217,7 +217,7 @@ export class LoopbackSocket {
   }
 
   public startTLS(thread: JVMThread, view: SocketView, ciphers: JVMTypes.JVMArray<JVMTypes.java_lang_String>,
-      protocols: JVMTypes.JVMArray<JVMTypes.java_lang_String>, need: boolean): void {
+      protocols: JVMTypes.JVMArray<JVMTypes.java_lang_String>, need: boolean, create: boolean, handle: object): void {
     const error = 'Ljavax/net/ssl/SSLHandshakeException;';
     if (!this.security || this.security.verified || !this.socket || this.guest ||
         this.connecting || this.closed || this.handshake) {
@@ -225,7 +225,7 @@ export class LoopbackSocket {
     }
     const timeout = this.owner['java/net/AbstractPlainSocketImpl/timeout'];
     this.handshake = new Pending(thread,this,timeout || 120000,() => this.close(false,TIMEOUT,'TLS handshake timed out'));
-    handshakeTLS13(thread,view,this.security,this.grant.host,this.socket as Socket,ciphers,protocols,need,secure => {
+    handshakeTLS13(thread,view,this.security,this.grant.host,this.socket as Socket,ciphers,protocols,need,create,handle,secure => {
       if (this.closed || !this.handshake) {
         if (secure) secure.destroy();
         return;
@@ -426,10 +426,10 @@ type SocketView = {'java/net/Socket/impl': Owner};
 type ServerView = {'java/net/ServerSocket/impl': Owner};
 
 export class TLS13SocketHost {
-  public static 'handshake0([Ljava/lang/String;[Ljava/lang/String;Z)V'(thread: JVMThread, view: SocketView,
+  public static 'handshake0([Ljava/lang/String;[Ljava/lang/String;ZZLjava/lang/Object;)V'(thread: JVMThread, view: SocketView,
       ciphers: JVMTypes.JVMArray<JVMTypes.java_lang_String>, protocols: JVMTypes.JVMArray<JVMTypes.java_lang_String>,
-      need: number): void {
-    LoopbackSocket.of(thread,view['java/net/Socket/impl'])?.startTLS(thread,view,ciphers,protocols,!!need);
+      need: number, create: number, handle: object): void {
+    LoopbackSocket.of(thread,view['java/net/Socket/impl'])?.startTLS(thread,view,ciphers,protocols,!!need,!!create,handle);
   }
 }
 

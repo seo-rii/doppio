@@ -11,9 +11,11 @@ final class DoppioTLS13Socket extends SSLSocket {
   private volatile DoppioTLS13Session session;
 
   // Filled once, after the host has authenticated the TLS connection.
-  private boolean certificateRejected;
+  private boolean certificateRejected, sessionReused;
+  private InputStream input;
   private String remoteChain, localChain, identifier, cipher, application;
-  private native void handshake0(String[] suites, String[] protocols, boolean needClientAuth) throws IOException;
+  private native void handshake0(String[] suites, String[] protocols, boolean needClientAuth,
+      boolean create, Object ticket) throws IOException;
 
   DoppioTLS13Socket(DoppioTLS13.Settings settings) throws IOException {
     this.settings = settings;
@@ -25,13 +27,21 @@ final class DoppioTLS13Socket extends SSLSocket {
       if (isClosed() || !isConnected()) throw new SocketException("TLS socket is not connected");
       if (session != null) return;
       try {
-        if (!settings.create || settings.protocols.length == 0 || settings.ciphers.length == 0)
+        if (settings.protocols.length == 0 || settings.ciphers.length == 0)
           throw new SSLHandshakeException("No enabled TLS session");
-        handshake0(settings.ciphers,settings.alpn,settings.need);
-        DoppioTLS13Session established = new DoppioTLS13Session(getInetAddress().getHostAddress(),getPort(),cipher,
-            identifier,remoteChain,localChain);
-        settings.sessions.attach(established);
-        session = established;
+        String host = getInetAddress().getHostAddress();
+        DoppioTLS13Session offered = settings.client ? settings.sessions.claim(host,getPort(),settings.ciphers) : null;
+        if (!settings.create && offered == null) throw new SSLHandshakeException("No resumable TLS session");
+        handshake0(settings.ciphers,settings.alpn,settings.need,settings.create,
+            offered == null ? null : offered.takeTicket());
+        if (sessionReused) {
+          offered.resumed(cipher);
+          session = offered;
+        } else {
+          DoppioTLS13Session established = new DoppioTLS13Session(host,getPort(),cipher,identifier,remoteChain,localChain);
+          settings.sessions.attach(established);
+          session = established;
+        }
       } catch (IOException error) {
         if (certificateRejected && error.getCause() == null)
           error.initCause(new java.security.cert.CertificateException("TLS peer certificate rejected"));
@@ -54,7 +64,30 @@ final class DoppioTLS13Socket extends SSLSocket {
 
   @Override public InputStream getInputStream() throws IOException {
     startHandshake();
-    return super.getInputStream();
+    synchronized (negotiation) {
+      if (input == null) {
+        InputStream stream = super.getInputStream();
+        input = !settings.client ? stream : new FilterInputStream(stream) {
+          private void received() { settings.sessions.received(DoppioTLS13Socket.this,session); }
+          @Override public int read() throws IOException {
+            int result = in.read();
+            received();
+            return result;
+          }
+          @Override public int read(byte[] bytes, int start, int length) throws IOException {
+            int result = in.read(bytes,start,length);
+            if (length > 0) received();
+            return result;
+          }
+          @Override public long skip(long count) throws IOException {
+            long result = in.skip(count);
+            if (count > 0) received();
+            return result;
+          }
+        };
+      }
+      return input;
+    }
   }
 
   @Override public OutputStream getOutputStream() throws IOException {

@@ -7,13 +7,16 @@ import java.util.*;
 
 /** Metadata of one authenticated connection. Node owns the session tickets. */
 final class DoppioTLS13Session implements SSLSession {
-  private final long started = System.currentTimeMillis();
-  private final Map<String,Object> values = new LinkedHashMap<>();
+  private long started = System.currentTimeMillis();
+  private volatile long accessed = started;
+  private Map<String,Object> values = new LinkedHashMap<>();
+  private final List<DoppioTLS13Session> children = new ArrayList<>();
+  private Object ticket;
   private volatile Context context;
 
   // The JSSE TLS 1.3 client caches its initial connection by ID. The server
   // associates it with a context but only indexes separately issued tickets.
-  // Node retains ticket material. There is no ticket entry or resumption here.
+  // The client also indexes each ticket under its own opaque session ID.
   static final class Context implements SSLSessionContext {
     private final boolean client;
     private final LinkedHashMap<String,DoppioTLS13Session> entries = new LinkedHashMap<>(16,0.75f,true);
@@ -38,6 +41,39 @@ final class DoppioTLS13Session implements SSLSession {
       if (session.context != this) return;
       if (client) entries.remove(key(session.id),session);
       session.context = null;
+      session.ticket = null;
+      for (DoppioTLS13Session child : session.children) detach(child);
+      session.children.clear();
+    }
+
+    // JSSE processes NewSessionTicket messages when it reads the stream.
+    // The host supplies only an opaque handle and a local, non-secret ID.
+    synchronized void received(DoppioTLS13Socket socket, DoppioTLS13Session parent) {
+      if (!client || parent.context != this || timeout > 7 * 86400 ||
+          expired(parent,System.currentTimeMillis())) return;
+      while (true) {
+        Object handle = new Object();
+        String identifier = DoppioTLS13.ticket0(socket,handle);
+        if (identifier == null) return;
+        DoppioTLS13Session child = new DoppioTLS13Session(parent,handle,identifier);
+        parent.children.add(child);
+        attach(child);
+      }
+    }
+
+    synchronized DoppioTLS13Session claim(String host, int port, String[] ciphers) {
+      sweep(System.currentTimeMillis());
+      Iterator<DoppioTLS13Session> it = entries.values().iterator();
+      while (it.hasNext()) {
+        DoppioTLS13Session entry = it.next();
+        if (entry.ticket != null && entry.port == port && host.equals(entry.host) &&
+            Arrays.asList(ciphers).contains(entry.cipher)) {
+          // TLS 1.3 tickets are offered once, even when negotiation fails.
+          it.remove();
+          return entry;
+        }
+      }
+      return null;
     }
 
     private boolean expired(DoppioTLS13Session session, long now) {
@@ -46,14 +82,9 @@ final class DoppioTLS13Session implements SSLSession {
 
     private void sweep(long now) {
       if (timeout == 0) return;
-      Iterator<DoppioTLS13Session> it = entries.values().iterator();
-      while (it.hasNext()) {
-        DoppioTLS13Session entry = it.next();
-        if (expired(entry,now)) {
-          it.remove();
-          entry.context = null;
-        }
-      }
+      List<DoppioTLS13Session> stale = new ArrayList<>();
+      for (DoppioTLS13Session entry : entries.values()) if (expired(entry,now)) stale.add(entry);
+      for (DoppioTLS13Session entry : stale) detach(entry);
     }
 
     private void trim() {
@@ -62,7 +93,7 @@ final class DoppioTLS13Session implements SSLSession {
       // Eviction from the lookup cache does not invalidate the live connection.
       Iterator<DoppioTLS13Session> it = entries.values().iterator();
       while (entries.size() > limit) {
-        it.next();
+        it.next().ticket = null;
         it.remove();
       }
     }
@@ -104,6 +135,29 @@ final class DoppioTLS13Session implements SSLSession {
 
   DoppioTLS13Session() {}
 
+  private DoppioTLS13Session(DoppioTLS13Session parent, Object handle, String identifier) {
+    host = parent.host;
+    port = parent.port;
+    cipher = parent.cipher;
+    started = parent.started;
+    values = parent.values;
+    local = parent.local;
+    peer = parent.peer;
+    ticket = handle;
+    id = Base64.getDecoder().decode(identifier);
+  }
+
+  Object takeTicket() {
+    Object handle = ticket;
+    ticket = null;
+    return handle;
+  }
+
+  void resumed(String suite) {
+    cipher = suite;
+    accessed = System.currentTimeMillis();
+  }
+
   DoppioTLS13Session(String host, int port, String cipher, String identifier, String remote, String own)
       throws SSLException {
     this.host = host;
@@ -136,7 +190,7 @@ final class DoppioTLS13Session implements SSLSession {
   @Override public int getPeerPort() { return port; }
   @Override public byte[] getId() { return id.clone(); }
   @Override public long getCreationTime() { return started; }
-  @Override public long getLastAccessedTime() { return started; }
+  @Override public long getLastAccessedTime() { return accessed; }
   @Override public boolean isValid() { return context != null; }
   @Override public void invalidate() {
     Context current = context;

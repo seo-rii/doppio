@@ -315,6 +315,78 @@ public final class TlsLoopbackProbe {
     }
   }
 
+  private static SSLSession exchange(SSLContext context, InetSocketAddress endpoint, boolean create) throws Exception {
+    try (SSLSocket socket = (SSLSocket)context.getSocketFactory().createSocket()) {
+      socket.setSoTimeout(TIMEOUT);
+      socket.connect(endpoint,10000);
+      socket.setEnabledCipherSuites(new String[]{CIPHER});
+      SSLParameters config = socket.getSSLParameters();
+      config.setApplicationProtocols(new String[]{"http/1.1"});
+      config.setEndpointIdentificationAlgorithm("HTTPS");
+      socket.setSSLParameters(config);
+      socket.setEnableSessionCreation(create);
+      check(socket.getEnableSessionCreation() == create,"session creation flag");
+      socket.startHandshake();
+      SSLSession session = socket.getSession();
+      check(session.isValid() && session.getSessionContext() == context.getClientSessionContext(),"client session");
+      check(PROTOCOL.equals(session.getProtocol()) && CIPHER.equals(session.getCipherSuite()) &&
+          "http/1.1".equals(socket.getApplicationProtocol()),"negotiated parameters");
+      check(session.getPeerPrincipal().getName().equals("CN=LoopbackPeer") &&
+          session.getLocalPrincipal().getName().equals("CN=JavaFixture"),"mutual authentication");
+      check(session.getPeerCertificates().length == 2 && session.getLocalCertificates().length == 2,"certificate chains");
+      byte[] request = ("GET /verified HTTP/1.1\r\nHost: " + host(endpoint.getAddress()) +
+          "\r\nConnection: close\r\n\r\n").getBytes("US-ASCII");
+      byte[] expected = "HTTP/1.1 200 OK\r\nContent-Length: 8\r\nConnection: close\r\n\r\nverified".getBytes("US-ASCII");
+      socket.getOutputStream().write(request);
+      socket.getOutputStream().flush();
+      byte[] actual = new byte[expected.length];
+      new DataInputStream(socket.getInputStream()).readFully(actual);
+      check(Arrays.equals(expected,actual),"ticket exchange bytes");
+      return session;
+    }
+  }
+
+  private static void resume(SSLContext context, InetSocketAddress endpoint, Path material) throws Exception {
+    SSLSessionContext cache = context.getClientSessionContext();
+    SSLSession first = exchange(context,endpoint,true);
+    Object marker = new Object();
+    first.putValue("marker",marker);
+    int tickets = 0;
+    for (byte[] id : java.util.Collections.list(cache.getIds())) {
+      SSLSession entry = cache.getSession(id);
+      if (entry == first) continue;
+      check(entry.getValue("marker") == marker && entry.getCreationTime() == first.getCreationTime(),
+          "inherited ticket metadata");
+      tickets++;
+    }
+    check(tickets > 0,"no ticket after read");
+    SSLSession second = exchange(context,endpoint,false);
+    check(second != first && second.getValue("marker") == marker &&
+        second.getCreationTime() == first.getCreationTime() &&
+        second.getLastAccessedTime() >= second.getCreationTime(),"resumed session state");
+    check(cache.getSession(second.getId()) == null && cache.getSession(first.getId()) == first,
+        "single-use ticket");
+    first.invalidate();
+    check(!second.isValid() && !cache.getIds().hasMoreElements(),"child invalidation");
+    SSLSession fresh = exchange(context,endpoint,true);
+    check(fresh.getValue("marker") == null,"invalidated session reused");
+    Thread.sleep(1100);
+    cache.setSessionTimeout(1);
+    check(!cache.getIds().hasMoreElements() && !fresh.isValid(),"ticket expiration");
+    cache.setSessionTimeout(86400);
+    SSLSession next = exchange(context,endpoint,true);
+    next.putValue("marker",marker);
+    SSLSession independent = exchange(context(material,false,true),endpoint,true);
+    check(independent.getValue("marker") == null,"cross-context ticket");
+    check(exchange(context,endpoint,false).getValue("marker") == marker,"wrong context resumed");
+    next.invalidate();
+    try {
+      exchange(context,endpoint,false);
+      throw new AssertionError("no-ticket handshake succeeded");
+    } catch (SSLHandshakeException expected) {}
+    System.out.println("resume=ticket,reuse,consume,invalidate,expire,isolate,miss");
+  }
+
   public static void main(String[] args) throws Exception {
     InetAddress literal = InetAddress.getByName(args[0]);
     int port = Integer.parseInt(args[1]);
@@ -335,6 +407,26 @@ public final class TlsLoopbackProbe {
     SSLContext context = context(Path.of(args[3]),mode.equals("trust"),!mode.equals("server-auth"));
     if (modern && (mode.equals("client") || mode.equals("server"))) contexts(context);
     InetSocketAddress endpoint = new InetSocketAddress(literal,port);
+    if (mode.equals("rotate")) {
+      SSLSession first = exchange(context,endpoint,true);
+      first.putValue("marker","old");
+      SSLSession second = exchange(context,endpoint,true);
+      check(second.getValue("marker") == null,"ticket was not declined");
+      try {
+        exchange(context,endpoint,true);
+        throw new AssertionError("unverified replacement accepted");
+      } catch (SSLHandshakeException expected) {
+        Throwable cause = expected;
+        while (cause != null && !(cause instanceof CertificateException)) cause = cause.getCause();
+        if (cause == null) throw expected;
+      }
+      System.out.println("rotate=fresh,reverify,reject");
+      return;
+    }
+    if (mode.equals("resume") || mode.equals("resume6")) {
+      resume(context,endpoint,Path.of(args[3]));
+      return;
+    }
     if (mode.equals("cache")) {
       cacheEviction(context,endpoint);
       return;
