@@ -24,8 +24,8 @@ final class DoppioSelector extends AbstractSelector {
 
   DoppioSelector(SelectorProvider provider) { super(provider); }
 
-  private static native int generation();
-  private static native void awaitChange(int generation, int millis);
+  static native int generation();
+  static native void awaitChange(int generation, int millis);
   static native void signal();
 
   private void ensureOpen() {

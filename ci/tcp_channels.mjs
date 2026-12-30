@@ -17,18 +17,28 @@ const ipv6 = process.argv.includes('--ipv6');
 const literal = ipv6 ? '::1' : '127.0.0.1';
 const address = ipv6 ? '[::1]:' : '127.0.0.1:';
 const root = process.cwd(), runner = path.resolve('build/release-cli/console/runner.js');
-const mainClass = 'classes.modern_test.TcpChannelProbe';
-const source = path.resolve('ci/library_probes/TcpChannelProbe.java');
+const asynchronous = process.argv.includes('--async');
+const probe = asynchronous ? 'TcpAsyncProbe' : 'TcpChannelProbe';
+const mainClass = 'classes.modern_test.' + probe;
+const source = path.resolve('ci/library_probes/' + probe + '.java');
 const hash = data => createHash('sha256').update(data).digest('hex');
 const marker = JSON.parse(fs.readFileSync('build/java-compatibility-toolchains/toolchains.json'));
 const lock = fs.readFileSync('ci/java_compatibility_toolchains.lock.json');
 validateToolchains(marker,JSON.parse(lock),hash(lock),[21,25]);
 const revision = () => execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
-const folder = fs.mkdtempSync(path.resolve(ipv6 ? 'build/tcp-ipv6-' : 'build/tcp-channels-'));
+const folder = fs.mkdtempSync(path.resolve(asynchronous ?
+    (ipv6 ? 'build/tcp-async6-' : 'build/tcp-async4-') : ipv6 ? 'build/tcp-ipv6-' : 'build/tcp-channels-'));
 const ledger = {commit:revision(),runtime:runtimeSnapshot(root,runner),source:hash(fs.readFileSync(source)),rows:[]};
 const save = () => fs.writeFileSync(path.join(folder,'results.json'),JSON.stringify(ledger,null,2)+'\n');
 console.log(folder);
-const expected = [
+const expected = (asynchronous ? [
+  'open=provider,accept,connect,addresses,pending',
+  'io=future,handler,scatter,gather,direct,half-close,EOF',
+  'lifecycle=timeout,cancel,other-direction-open',
+  'default=interrupt-cancel,asynchronous-read-close,EOF',
+  'group=custom-pool,graceful,shutdown-now,asynchronous-close',
+  ''
+] : [
   'selector=accept,connect,write,cancel,nonblocking',
   'buffers=gather,scatter,direct,half-close,EOF',
   'adapters=classic,channel,timeout,stream-close',
@@ -37,7 +47,7 @@ const expected = [
   'async-close=read-closed',
   'interrupt=accept-closed',
   ''
-].join('\n');
+]).join('\n');
 
 async function reserve(port = 0) {
   const listener = net.createServer(socket=>socket.destroy());

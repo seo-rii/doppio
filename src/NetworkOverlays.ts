@@ -192,6 +192,12 @@ class Overlay {
 function channelApi(p: Overlay): void {
   const helper = 'java/nio/channels/DoppioChannelOps';
   switch (p.owner) {
+    case 'sun/nio/ch/DefaultAsynchronousChannelProvider': {
+      const implementation = 'sun/nio/ch/DoppioAsyncProvider';
+      p.change('create()Ljava/nio/channels/spi/AsynchronousChannelProvider;', () => pack(
+        0xbb, word(p.cls(implementation)), 0x59, p.op(0xb7, implementation, '<init>', '()V'), 0xb0), 2, true);
+      return;
+    }
     case 'sun/nio/ch/SelectorProviderImpl': {
       const pipe = 'sun/nio/ch/DoppioPipe';
       p.change('openPipe()Ljava/nio/channels/Pipe;', () => pack(
@@ -578,6 +584,7 @@ export function applyNetworkOverlays(type: string, data: Buffer): Buffer {
     case 'java/nio/channels/ServerSocketChannel':
     case 'java/nio/channels/FileChannel':
     case 'sun/nio/ch/FileChannelImpl':
+    case 'sun/nio/ch/DefaultAsynchronousChannelProvider':
     case 'sun/nio/ch/SelectorProviderImpl':
     case 'sun/nio/ch/PollSelectorProvider':
     case 'sun/nio/ch/EPollSelectorProvider':

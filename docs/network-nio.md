@@ -41,7 +41,9 @@ produce no output on success. The broader transport and memory checks run with
 * [TCP channels](tcp-channels.md) reuse the existing TCP grants for both
   blocking operations and nonblocking selection. Run
   `node ci/tcp_channels.mjs` and `node ci/tcp_channels.mjs --ipv6` for JDK
-  21 and 25 comparisons. The guest loopback interface is `lo` with index 1.
+  21 and 25 comparisons. Add `--async` to either command to compare
+  asynchronous client and listener channels, channel groups, operation
+  deadlines and cancellation. The guest loopback interface is `lo` with index 1.
   `node ci/java_loopback_interfaces_test.mjs` checks address lookups,
   interface flags and prefix lengths.
 

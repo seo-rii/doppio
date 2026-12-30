@@ -5412,6 +5412,7 @@ function modernJava(grunt: IGrunt) {
       'sun/font/FontManagerFactory.class',
       'sun/font/GlyphLayout.class',
       'sun/font/TrueTypeFont.class',
+      'sun/nio/ch/DefaultAsynchronousChannelProvider.class',
       'sun/nio/ch/EPollSelectorProvider.class',
       'sun/nio/ch/FileChannelImpl.class',
       'sun/nio/ch/PollSelectorProvider.class',

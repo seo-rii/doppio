@@ -56,6 +56,32 @@ The isolated transport and listener channels expose no typed socket
 options. Explicit client-side bind, wildcard listeners and
 Unix-domain endpoints remain unsupported.
 
+## Asynchronous channels
+
+`AsynchronousServerSocketChannel` and `AsynchronousSocketChannel` use the
+same nonblocking TCP transports. Neither a channel group nor an executor
+changes the VM's grants. The default asynchronous provider supports
+`Future` and `CompletionHandler` operations, including timed reads and
+writes, scattering and gathering. The blocking and asynchronous APIs
+can communicate over the same endpoint.
+
+Each group has at most one daemon event worker while operations are
+pending. It uses the selector's event generation and waits until the
+next notification or operation deadline. Completion handlers run on
+the group's executor, leaving the event worker available even with a
+one-thread completion pool. The default group uses a cached daemon pool.
+An explicit executor is owned by its group. Graceful shutdown refuses
+new channels and retains existing ones until close. Immediate shutdown
+closes group members and reports pending operations as asynchronously
+closed.
+
+One read and one write can be outstanding at once. A timed-out operation
+or cancellation without interruption disables further operations in that
+direction. Cancellation with interruption closes the channel. An
+ordinary timeout of `Future.get` leaves the operation pending. As with
+selectable channels, callers must handle partial transfers. The same
+listener, explicit client bind and option restrictions apply.
+
 ## Verification
 
 With the release CLI and browser images, Chromium and pinned toolchains
@@ -69,3 +95,11 @@ asynchronous close and interruption. Additional runs exercise missing or
 one-way grants. An occupied host port records any unintended connection
 during the isolated and disabled tests. The harness writes outputs and
 digests to `build/tcp-channels-*/results.json`.
+
+For asynchronous channels run `node ci/tcp_channels.mjs --async` and
+`node ci/tcp_channels.mjs --async --ipv6`. The
+[asynchronous probe](../ci/library_probes/TcpAsyncProbe.java) checks
+completion threads and attachments, pending operation errors, vectored
+I/O, half-close, deadlines, cancellation and group shutdown. It uses the
+same host, isolation, and denial checks. The reports are written to
+`build/tcp-async4-*/results.json` and `build/tcp-async6-*/results.json`.
