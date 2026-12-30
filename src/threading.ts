@@ -1104,6 +1104,19 @@ export class JVMThread implements Thread {
 
     this.jvmThreadObj['java/lang/Thread/threadStatus'] = jvmNewStatus;
     this.tpool.statusChange(this, oldStatus, this.status);
+    if (newStatus===ThreadStatus.TERMINATED && this.terminationListener) {
+      const done=this.terminationListener;
+      this.terminationListener=null;
+      done();
+    }
+  }
+
+  // A native thread cannot complete DetachCurrentThread until Thread.exit
+  // and the join notification have both completed.
+  private terminationListener: () => void;
+  public onTermination(done: () => void): void {
+    if (this.status===ThreadStatus.TERMINATED) done();
+    else this.terminationListener=done;
   }
 
   /**

@@ -41,8 +41,7 @@ function parse(text: string): Shape {
       const end=text.indexOf(')',i);
       const callback=text.slice(i,end);
       if (end<0 || /[(:]/.test(callback)) throw bad();
-      const cb=parse(callback);
-      if ([cb.result,...cb.arguments].some(x=>x[0]==='{' && x.includes('P'))) throw bad();
+      parse(callback);
       i=end+1;
     } else if (ch==='{') {
       let count=0;
@@ -253,13 +252,7 @@ export class NativeLibrary {
       const call=this.active.pop();
       if (call.state) call.state[0]=packet.readInt32LE(8);
       if (call.output && call.shape.result.includes('P')) {
-        const record=recordShape(call.shape.result);
-        if (record.size!==result.length) call.invalidPointer=true;
-        else for (const slot of record.offsets) {
-          const reference=this.encodePointer(call,read(result,slot));
-          if (!reference) { call.invalidPointer=true; break; }
-          put(result,slot,reference);
-        }
+        if (!this.relocateRecord(call,call.shape.result,result,false)) call.invalidPointer=true;
       }
       if (call.output && !call.invalidPointer && result.length<=call.output.length) result.copy(call.output);
       call.arrays.forEach((mirror,array)=>{
@@ -291,6 +284,25 @@ export class NativeLibrary {
     }
     return best;
   }
+  private decodePointer(call:Call,word:Long):Long {
+    if (word.isZero()) return Long.ZERO;
+    const p=call.pointers.find(entry=>entry.index===word.getHighBits());
+    const delta=word.getLowBits()>>>0;
+    return p && delta<=p.size ? p.base.add(Long.fromNumber(delta)) : null;
+  }
+  // Translate in transport storage only. Discard the entire record if
+  // even one field cannot be related to storage held by this call.
+  private relocateRecord(call:Call,kind:string,bytes:Buffer,toNative:boolean):boolean {
+    const record=recordShape(kind);
+    if (record.size!==bytes.length) return false;
+    for (const slot of record.offsets) {
+      const raw=read(bytes,slot);
+      const value=toNative ? this.decodePointer(call,raw) : this.encodePointer(call,raw);
+      if (!value) return false;
+      put(bytes,slot,value);
+    }
+    return true;
+  }
   private complete(call:Call,result:Buffer):void {
     let value=Long.ZERO;
     if (call.output) {
@@ -310,38 +322,49 @@ export class NativeLibrary {
     const offset=signature.arguments.length*8;
     if (offset>body.length || outputSize>32*1024*1024 ||
         !!outputSize!==(signature.result[0]==='{')) return this.fail();
+    const reject=()=>{
+      call.invalidPointer=true;
+      this.send('=',Buffer.alloc(outputSize||8));
+    };
     let length=offset;
     for (let i=0;i<signature.arguments.length;i++) {
       const raw=read(body,i*8);
       const kind=signature.arguments[i];
-      if (kind[0]==='{') length+=raw.toNumber();
-      const word=kind==='P'?this.encodePointer(call,raw):raw;
-      if (!word) {
-        call.invalidPointer=true;
-        this.send('=',Buffer.alloc(8));
-        return;
+      if (kind[0]==='{') {
+        const end=length+raw.toNumber();
+        if (end<length || end>body.length) return this.fail();
+        if (!this.relocateRecord(call,kind,body.slice(length,end),false)) return reject();
+        length=end;
       }
+      const word=kind==='P'?this.encodePointer(call,raw):raw;
+      if (!word) return reject();
       words.push(word);
     }
     if (length!==body.length) return this.fail();
     const records=util.newArray<number>(call.thread,call.thread.getBsCl(),'[B',length-offset);
     for (let i=offset;i<length;i++) records.array[i-offset]=body.readInt8(i);
     const output=util.newArray<number>(call.thread,call.thread.getBsCl(),'[B',outputSize);
+    // Only genuine pointer arguments are eligible for a callback result.
+    // A by-value argument may alias the same region as a pointer.
+    const exposed=new Array(call.views.length).fill(null);
+    for (const p of call.pointers) exposed[p.index]=call.views[p.index];
     const segments=util.newArrayFromData<any>(call.thread,call.thread.getBsCl(),
-      '[Ljava/lang/foreign/MemorySegment;',call.views.map(view=>view||null));
+      '[Ljava/lang/foreign/MemorySegment;',exposed);
     const values=util.newArrayFromData<any>(call.thread,call.thread.getBsCl(),'[J',words);
     call.views[index+1]['nativeCallback([J[Ljava/lang/foreign/MemorySegment;[B[B)J'](
       call.thread,[values,segments,records,output],(err:any,result:Long)=>{
       if (this.socket!==socket) return;
       call.thread.setStatus(ThreadStatus.ASYNC_WAITING);
-      const reply=Buffer.alloc(8);
+      const reply=Buffer.alloc(outputSize||8);
       if (err) call.error=err;
-      else if (outputSize) return this.send('=',Buffer.from(output.array as any));
-      else if (signature.result==='P' && !result.isZero()) {
-        const p=call.pointers.find(entry=>entry.index===result.getHighBits());
-        const delta=result.getLowBits()>>>0;
-        if (!p || delta>p.size) call.invalidPointer=true;
-        else put(reply,0,p.base.add(Long.fromNumber(delta)));
+      else if (outputSize) {
+        const bytes=Buffer.from(output.array as any);
+        if (!this.relocateRecord(call,signature.result,bytes,true)) return reject();
+        return this.send('=',bytes);
+      } else if (signature.result==='P') {
+        const pointer=this.decodePointer(call,result);
+        if (!pointer) return reject();
+        put(reply,0,pointer);
       } else put(reply,0,result);
       this.send('=',reply);
     });

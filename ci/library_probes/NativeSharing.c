@@ -60,8 +60,22 @@ static void *run(void *argument) {
   if (w->id==0 && ((*e)->MonitorEnter(e,w->owner)!=JNI_OK ||
                    (*e)->MonitorEnter(e,w->owner)!=JNI_OK ||
                    (*e)->MonitorExit(e,w->owner)!=JNI_OK)) w->ok=0;
+  if (w->id==2) {
+    jmethodID fail=(*e)->GetStaticMethodID(e,w->owner,"failOnDetach","()V");
+    if (fail) (*e)->CallStaticVoidMethod(e,w->owner,fail);
+    if (!fail || !(*e)->ExceptionCheck(e)) w->ok=0;
+  }
   if ((*vm)->DetachCurrentThread(vm)!=JNI_OK ||
       (*vm)->GetEnv(vm,&again,JNI_VERSION_1_8)!=JNI_EDETACHED || again) w->ok=0;
+  if (w->id==2 && w->ok) {
+    args.name="reattached";
+    if ((*vm)->AttachCurrentThreadAsDaemon(vm,(void **)&e,&args)!=JNI_OK) w->ok=0;
+    else {
+      jmethodID check=(*e)->GetStaticMethodID(e,w->owner,"reattached","()Z");
+      if (!check || !(*e)->CallStaticBooleanMethod(e,w->owner,check)) w->ok=0;
+      if ((*vm)->DetachCurrentThread(vm)!=JNI_OK) w->ok=0;
+    }
+  }
   return NULL;
 }
 JNIEXPORT jint JNICALL SHARED(runWorkers)(JNIEnv *e,jclass clazz,jobject group) {

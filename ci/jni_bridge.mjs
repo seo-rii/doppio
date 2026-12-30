@@ -74,6 +74,7 @@ try {
       assert.equal(result.stdout,expected);
     }
     const sharing='native|direct|shared|alias|bulk\nguest|slice|int-view|heap-denied|reentrant\n'+
+      'detach|pending|uncaught-handler|nested|reattach\n'+
       'pthread|4 callbacks|group|daemon|nested|detached|joined|unlocked\n';
     for (const [host,mode] of [['jdk','sharing'],['node','sharing'],['node','helper']]) {
       const result=host==='jdk' ? await runCommand(path.join(home,'bin/java'),[
@@ -92,11 +93,12 @@ try {
     }
     if (release===25) {
       const output=[
-        'struct|argument|return|padding|allocator|errno','nested|unbound|union|array','descriptor|carriers|invalid',
+        'struct|argument|return|padding|allocator|errno','nested|unbound|union|array',
+        'union|narrow-member|struct|array|mixed-registers','descriptor|carriers|invalid',
         'pointer|interior|alias|null','critical|heap|alias|long|direct','heap-struct|by-value',
         'variadic|promoted','reject-throwing','upcall|nested-native|callback',
         'callback|pointer-args|pointer-result|alias','callback|struct|nested|register-and-memory',
-        'struct|pointer-fields|interior|alias|null','closed',''
+        'struct|pointer-fields|interior|alias|null','callback|nested-pointer-fields|alias|null','closed',''
       ].join('\n');
       for (const [host,mode] of [['jdk','layouts'],['node','layouts'],['node','restricted-layouts']]) {
         const result=host==='jdk' ? await runCommand(path.join(home,'bin/java'),[
@@ -109,7 +111,7 @@ try {
         assert.equal(result.status,'passed',result.stderr);
         assert.equal(result.exitCode,0);
         assert.equal(result.stderr,'');
-        assert.equal(result.stdout,mode==='layouts'?output:'mismatch\nraw-denied\nstruct-pointer-denied\n');
+        assert.equal(result.stdout,mode==='layouts'?output:'mismatch\nraw-denied\nstruct-pointer-denied\ncallback-input-denied\ncallback-output-denied\n');
         assert.equal(treeDigest(classesPath),tree);
       }
       const mainClass='probes.NativeForeign';

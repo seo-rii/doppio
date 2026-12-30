@@ -8,7 +8,7 @@ public final class NativeSharing {
   private static native ByteBuffer memory();
   private static native int getByte(int offset);
   private static native void setByte(int offset, int value);
-  private static native void inspect(ByteBuffer part, Object words, ByteBuffer heap);
+  static native void inspect(ByteBuffer part, Object words, ByteBuffer heap);
   private static native int runWorkers(ThreadGroup group);
   private static native int nested(int n);
   private static final AtomicInteger count = new AtomicInteger();
@@ -18,6 +18,22 @@ public final class NativeSharing {
   private static void edit(ByteBuffer part) {
     check(part.get(1) == 59);
     part.put(3, (byte)76);
+  }
+  private static final AtomicInteger handled = new AtomicInteger();
+  private static Thread replacement;
+  private static void failOnDetach() {
+    Thread.currentThread().setUncaughtExceptionHandler((thread, error) -> {
+      if (thread==workers[2] && Thread.currentThread()==thread &&
+          error instanceof IllegalStateException && "at detach".equals(error.getMessage()) &&
+          nested(2)==122) handled.incrementAndGet();
+    });
+    throw new IllegalStateException("at detach");
+  }
+  private static boolean reattached() {
+    replacement=Thread.currentThread();
+    return replacement!=workers[2] && replacement.isDaemon() && replacement.getName().equals("reattached")
+        && replacement.getThreadGroup().getName().equals("attached")
+        && !workers[2].isAlive() && handled.get()==1;
   }
   private static int report(int id) {
     Thread current = Thread.currentThread();
@@ -62,6 +78,9 @@ public final class NativeSharing {
       worker.join(5000);
       check(!worker.isAlive());
     }
+    replacement.join(5000);
+    check(!replacement.isAlive() && handled.get()==1);
+    System.out.println("detach|pending|uncaught-handler|nested|reattach");
     synchronized (NativeSharing.class) { check(count.get()==4); }
     System.out.println("pthread|4 callbacks|group|daemon|nested|detached|joined|unlocked");
   }

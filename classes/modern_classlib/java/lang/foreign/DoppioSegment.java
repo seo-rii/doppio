@@ -23,15 +23,23 @@ final class DoppioSegment implements MemorySegment {
           if (layout.byteSize()!=words[i]) throw new IllegalArgumentException("Struct argument size mismatch");
           MemorySegment value=temporary.allocate(layout);
           value.copyFrom(MemorySegment.ofArray(records).asSlice(offset,words[i]));
+          DoppioNativeCall.restorePointers(layout,value,views);
           offset+=Math.toIntExact(words[i]);
           args[i]=value;
         } else args[i]=DoppioLinker.scalar(DoppioLinker.kind(layout),words[i]);
       }
       Object result=function.target.invokeWithArguments(args);
       if (output.length!=0) {
-        if (function.callbackType.returnLayout().get().byteSize()!=output.length)
+        MemoryLayout layout=function.callbackType.returnLayout().get();
+        if (layout.byteSize()!=output.length)
           throw new IllegalArgumentException("Struct result size mismatch");
-        MemorySegment.ofArray(output).copyFrom(((MemorySegment)result).asSlice(0,output.length));
+        MemorySegment bytes=MemorySegment.ofArray(output);
+        DoppioSegment returned=(DoppioSegment)result;
+        bytes.copyFrom(returned.asSlice(0,output.length));
+        for (long slot : DoppioNativeCall.addresses(layout)) {
+          long token=callbackPointer(returned.trackedPointer(slot),views);
+          bytes.set(ValueLayout.JAVA_LONG_UNALIGNED,slot,token);
+        }
         return 0;
       }
       char kind=function.signature.charAt(0);

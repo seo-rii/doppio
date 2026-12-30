@@ -73,3 +73,29 @@ struct cursor unregistered_pointer(void) {
   static int32_t sentinel;
   return (struct cursor){1,&sentinel};
 }
+
+struct range visit_range(struct range (*visit)(struct cursor,struct range),struct range r) {
+  if (r.position.data) r.position.data++;
+  struct range out=visit(r.position,r);
+  if (out.position.data) *out.position.data+=2;
+  return out;
+}
+struct cursor visit_external(struct cursor (*visit)(struct cursor),int32_t inbound) {
+  struct cursor empty={0,NULL};
+  return visit(inbound ? unregistered_pointer() : empty);
+}
+
+union narrow { uint32_t tag; double real; };
+union mixed { struct pair item; double coordinates[2]; };
+union reverse { struct { double value; int32_t key; } item; double coordinates[2]; };
+
+union narrow change_tag(union narrow n) {
+  n.tag+=9;
+  return n;
+}
+union reverse change_order(union mixed m, union narrow n) {
+  union reverse result;
+  result.item.key=m.item.key+n.tag;
+  result.item.value=m.item.value+0.75;
+  return result;
+}

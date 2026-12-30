@@ -24,10 +24,48 @@ public final class NativeLayouts {
     copy.asSlice(16,16).copyFrom(sample.asSlice(0,16));
     return copy;
   }
+  static MemorySegment visitRange(MemorySegment cursor,MemorySegment range) {
+    var copy=owner.allocate(24,8);
+    if (range.get(ADDRESS,8).address()==0) return copy;
+    var ptr=ADDRESS.withTargetLayout(JAVA_INT);
+    MemorySegment data=cursor.get(ptr,8);
+    if (data.address()!=range.get(ptr,8).address()) return copy;
+    data.set(JAVA_INT,0,data.get(JAVA_INT,0)+3);
+    copy.set(JAVA_INT,0,range.get(JAVA_INT,0)-1);
+    copy.set(ADDRESS,8,range.get(ptr,16));
+    copy.set(ADDRESS,16,data);
+    return copy;
+  }
+  static int invoked;
+  static MemorySegment external(MemorySegment cursor) {
+    invoked++;
+    var copy=owner.allocate(16,8);
+    copy.set(ADDRESS,8,owner.allocate(JAVA_INT));
+    return copy;
+  }
   static int throwing(int x) throws Exception { return x; }
   static int callback(int x) {
     try { return (int)triple.invokeExact(x)+2; }
     catch (Throwable failure) { return -1; }
+  }
+  static void unions(Linker linker,SymbolLookup lib,Arena arena,StructLayout pair) throws Throwable {
+    var narrow=MemoryLayout.unionLayout(JAVA_INT,JAVA_DOUBLE);
+    var tag=arena.allocate(narrow);
+    tag.set(JAVA_INT,0,12);
+    var change=linker.downcallHandle(lib.findOrThrow("change_tag"),FunctionDescriptor.of(narrow,narrow));
+    MemorySegment updated=(MemorySegment)change.invokeExact((SegmentAllocator)arena,tag);
+    check(tag.get(JAVA_INT,0)==12 && updated.get(JAVA_INT,0)==21);
+    var coordinates=MemoryLayout.sequenceLayout(2,JAVA_DOUBLE);
+    var mixed=MemoryLayout.unionLayout(pair,coordinates);
+    var reversedPair=MemoryLayout.structLayout(JAVA_DOUBLE,JAVA_INT,MemoryLayout.paddingLayout(4));
+    var reverse=MemoryLayout.unionLayout(coordinates,reversedPair);
+    var input=arena.allocate(mixed);
+    input.set(JAVA_INT,0,-7);
+    input.set(JAVA_DOUBLE,8,4.5);
+    var order=linker.downcallHandle(lib.findOrThrow("change_order"),FunctionDescriptor.of(reverse,mixed,narrow));
+    MemorySegment out=(MemorySegment)order.invokeExact((SegmentAllocator)arena,input,updated);
+    check(out.get(JAVA_INT,8)==14 && out.get(JAVA_DOUBLE,0)==5.25);
+    System.out.println("union|narrow-member|struct|array|mixed-registers");
   }
   static void check(boolean ok) { if (!ok) throw new AssertionError(); }
   public static void main(String[] args) throws Throwable {
@@ -54,6 +92,20 @@ public final class NativeLayouts {
         } catch (IllegalArgumentException expected) {
           check(out.get(JAVA_LONG,8)==0);
           System.out.println("struct-pointer-denied");
+        }
+        owner=arena;
+        var cb=FunctionDescriptor.of(shape,shape);
+        var stub=linker.upcallStub(MethodHandles.lookup().findStatic(NativeLayouts.class,"external",cb.toMethodType()),
+            cb,arena);
+        var call=linker.downcallHandle(lib.findOrThrow("visit_external"),FunctionDescriptor.of(shape,ADDRESS,JAVA_INT));
+        for (int inbound=1;inbound>=0;inbound--) {
+          try {
+            MemorySegment ignored=(MemorySegment)call.invokeExact((SegmentAllocator)arena,stub,inbound);
+            throw new AssertionError(ignored);
+          } catch (IllegalArgumentException expected) {
+            check(invoked==1-inbound);
+            System.out.println(inbound==1?"callback-input-denied":"callback-output-denied");
+          }
         }
         return;
       }
@@ -84,6 +136,7 @@ public final class NativeLayouts {
       var sumPoints=linker.downcallHandle(lib.findOrThrow("sum_points"),FunctionDescriptor.of(JAVA_INT,points));
       check((int)sumPoints.invokeExact(coords)==-15);
       System.out.println("nested|unbound|union|array");
+      unions(linker,lib,arena,pair);
       FunctionDescriptor sequence=FunctionDescriptor.of(JAVA_LONG,coordinates);
       check(sequence.toMethodType().equals(MethodType.methodType(long.class,MemorySegment.class)));
       check(sequence.equals(FunctionDescriptor.of(JAVA_LONG,coordinates)));
@@ -194,6 +247,18 @@ public final class NativeLayouts {
       var empty=(MemorySegment)advance.invokeExact((SegmentAllocator)arena,arena.allocate(range));
       check(empty.get(ADDRESS,8).address()==0 && empty.get(ADDRESS,16).address()==0);
       System.out.println("struct|pointer-fields|interior|alias|null");
+      var visitType=FunctionDescriptor.of(range,cursor,range);
+      var visitStub=linker.upcallStub(MethodHandles.lookup().findStatic(NativeLayouts.class,"visitRange",
+          visitType.toMethodType()),visitType,arena);
+      var visitRange=linker.downcallHandle(lib.findOrThrow("visit_range"),FunctionDescriptor.of(range,ADDRESS,range));
+      MemorySegment visited=(MemorySegment)visitRange.invokeExact((SegmentAllocator)arena,visitStub,count);
+      check(visited.get(JAVA_INT,0)==2 && count.get(JAVA_INT,0)==3);
+      check(visited.get(ptr,8).address()==coords.address()+8 && visited.get(ptr,16).address()==coords.address()+4);
+      check(coords.get(JAVA_INT,4)==244 && coords.get(JAVA_INT,8)==10);
+      check(count.get(ptr,8).address()==coords.address());
+      MemorySegment zero=(MemorySegment)visitRange.invokeExact((SegmentAllocator)arena,visitStub,arena.allocate(range));
+      check(zero.get(ADDRESS,8).address()==0 && zero.get(ADDRESS,16).address()==0);
+      System.out.println("callback|nested-pointer-fields|alias|null");
     }
     try {
       int n=(int)triple.invokeExact(1);

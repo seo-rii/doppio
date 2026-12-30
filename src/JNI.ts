@@ -291,7 +291,7 @@ class AttachedStream {
     // stack would otherwise cause the scheduler to terminate this thread.
     thread.runWithExceptionBoundary<void>(finish=>{
       this.release=()=>finish();
-      const failed=()=>sendPacket(this.stream,'=',Buffer.from([255,255,255,255]));
+      const failed=()=>sendPacket(this.stream,'=',Buffer.alloc(8,255));
       obj['<init>(Ljava/lang/ThreadGroup;Ljava/lang/String;)V'](thread,
           [obj['java/lang/Thread/group'],util.initString(bs,name)],(error:any)=>{
         if (error) return failed();
@@ -300,7 +300,7 @@ class AttachedStream {
         obj['java/lang/Thread/group']['add(Ljava/lang/Thread;)V'](thread,[obj],(err:any)=>{
           if (err) return failed();
           thread.setStatus(ThreadStatus.ASYNC_WAITING);
-          sendPacket(this.stream,'=',Buffer.alloc(4));
+          sendPacket(this.stream,'=',Buffer.alloc(8));
         });
       });
     },()=>thread.setStatus(ThreadStatus.TERMINATED));
@@ -321,9 +321,7 @@ class AttachedStream {
         this.attach(a,b,c ? decode(body) : 'Thread-'+this.lib.sequence++);
       } else if (op==='detach') {
         if (this.frames.length!==1) return this.close();
-        sendPacket(this.stream,'=',Buffer.alloc(4));
-        this.stream.end();
-        this.finish();
+        this.detach();
       } else if (op==='done') {
         if (this.frames.length<2) return this.close();
         this.frames.pop().complete(a,body);
@@ -333,6 +331,28 @@ class AttachedStream {
         }).catch(()=>this.close());
       }
     }
+  }
+
+  private detach(): void {
+    const thread=this.thread;
+    const finish=()=>{
+      if (this.stopped) return;
+      thread.setStatus(ThreadStatus.ASYNC_WAITING);
+      thread.onTermination(()=>{
+        if (!this.stream.destroyed) {
+          sendPacket(this.stream,'=',Buffer.alloc(8));
+          this.stream.end();
+        }
+      });
+      this.finish();
+    };
+    // Give a still-attached thread its usual Java uncaught exception
+    // dispatch. Its handler may re-enter this library on the same pthread.
+    const error=this.frames[0].takePending();
+    if (error) {
+      thread.getJVMObject()['dispatchUncaughtException(Ljava/lang/Throwable;)V'](
+        thread,[error],finish);
+    } else finish();
   }
 
   private finish(): void {
@@ -368,6 +388,11 @@ function sendPacket(stream: any, tag: string, data: Buffer=Buffer.alloc(0)): voi
 class Frame {
   private locals: number[][]=[[]];
   private pending: any=null;
+  public takePending(): any {
+    const value=this.pending;
+    this.pending=null;
+    return value;
+  }
   constructor(public thread: JVMThread,private lib: Library,public method?: Method,private params?: any[]) {}
 
   private ref(value: any,type=1): number {

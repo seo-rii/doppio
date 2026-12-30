@@ -28,19 +28,7 @@ final class DoppioNativeCall {
   }
   private static String memberShape(MemoryLayout layout) {
     if (layout instanceof ValueLayout) return String.valueOf(DoppioLinker.kind(layout));
-    if (layout instanceof UnionLayout) {
-      // A single machine scalar storage unit. Integer members take priority.
-      MemoryLayout first=null;
-      for (MemoryLayout member : ((GroupLayout)layout).memberLayouts()) {
-        if (!(member instanceof ValueLayout) || member instanceof AddressLayout ||
-            member.byteSize()!=layout.byteSize() || member.byteAlignment()!=layout.byteAlignment())
-          throw new IllegalArgumentException("Unsupported union members");
-        char kind=DoppioLinker.kind(member);
-        if (first==null || (kind!='D' && kind!='F')) first=member;
-      }
-      if (first==null) throw new IllegalArgumentException("Empty union");
-      return "{"+shape(first)+"}";
-    }
+    if (layout instanceof UnionLayout) return unionShape((UnionLayout)layout);
     if (layout instanceof SequenceLayout) {
       SequenceLayout sequence=(SequenceLayout)layout;
       if (sequence.elementCount()<1 || sequence.elementCount()>256 ||
@@ -70,6 +58,59 @@ final class DoppioNativeCall {
       throw new IllegalArgumentException("Non-native structure size");
     return shape.append('}').toString();
   }
+  // A union has no active-member tag at the ABI boundary. Merge all
+  // alternatives into naturally aligned storage units. On SysV x86-64,
+  // libffi combines these into eightbytes at the final enclosing offsets.
+  private static String unionShape(UnionLayout layout) {
+    long width=layout.byteAlignment(), size=layout.byteSize();
+    if (size==0 || size%width!=0 || size/width>256)
+      throw new IllegalArgumentException("Invalid union size");
+    long alignment=1;
+    MemoryLayout scalar=null;
+    boolean single=true;
+    boolean[] integer=new boolean[(int)(size/width)];
+    for (MemoryLayout member : layout.memberLayouts()) {
+      if (member instanceof PaddingLayout) throw new IllegalArgumentException("Padding in union");
+      memberShape(member); // Validate all nested alignments and offsets.
+      alignment=Math.max(alignment,member.byteAlignment());
+      if (member instanceof ValueLayout && member.byteSize()==size) {
+        char k=DoppioLinker.kind(member);
+        if (scalar==null || (k!='D' && k!='F')) scalar=member;
+      } else single=false;
+      classify(member,0,width,integer);
+    }
+    if (alignment!=width) throw new IllegalArgumentException("Non-native union alignment");
+    // Preserve existing registrations for equal-width scalars.
+    if (single && scalar!=null) return "{"+shape(scalar)+"}";
+    StringBuilder result=new StringBuilder("{");
+    for (boolean integral : integer) {
+      if (width==8) result.append(integral?'J':'D');
+      else if (width==4) result.append(integral?'I':'F');
+      else result.append(width==2?'S':'B');
+    }
+    return result.append('}').toString();
+  }
+
+  private static void classify(MemoryLayout layout,long offset,long width,boolean[] integer) {
+    if (layout instanceof AddressLayout)
+      throw new IllegalArgumentException("Ambiguous pointer in union");
+    if (layout instanceof ValueLayout) {
+      char k=DoppioLinker.kind(layout);
+      if (k!='D' && k!='F') integer[(int)(offset/width)]=true;
+    } else if (layout instanceof GroupLayout) {
+      for (MemoryLayout field : ((GroupLayout)layout).memberLayouts()) {
+        classify(field,offset,width,integer);
+        if (layout instanceof StructLayout) offset+=field.byteSize();
+      }
+    } else if (layout instanceof SequenceLayout) {
+      SequenceLayout sequence=(SequenceLayout)layout;
+      for (long i=0;i<sequence.elementCount();i++) {
+        classify(sequence.elementLayout(),offset,width,integer);
+        offset+=sequence.elementLayout().byteSize();
+      }
+    }
+  }
+
   private static long align(long n,long a) { return Math.addExact(n,a-1)&-a; }
 
   MethodHandle handle() throws ReflectiveOperationException {
@@ -101,6 +142,21 @@ final class DoppioNativeCall {
       else if (depth>0 && c=='P') count++;
     }
     return count;
+  }
+
+  static List<Long> addresses(MemoryLayout layout) {
+    List<Long> offsets=new ArrayList<>();
+    addresses(layout,0,offsets);
+    return offsets;
+  }
+
+  static void restorePointers(MemoryLayout layout,MemorySegment value,MemorySegment[] views) {
+    for (long offset : addresses(layout)) {
+      long reference=value.get(ValueLayout.JAVA_LONG,offset);
+      MemorySegment target=reference==0 ? MemorySegment.NULL :
+          views[(int)(reference>>>32)].asSlice(reference&0xffffffffL);
+      value.set(ValueLayout.ADDRESS,offset,target);
+    }
   }
 
   private static void addresses(MemoryLayout layout,long offset,List<Long> offsets) {
@@ -164,9 +220,7 @@ final class DoppioNativeCall {
             throw new IllegalArgumentException("Heap access disabled");
           views[i+1]=view;
           if (embedded!=0 && layout instanceof StructLayout) {
-            List<Long> offsets=new ArrayList<>();
-            addresses(layout,0,offsets);
-            for (long offset : offsets) {
+            for (long offset : addresses(layout)) {
               DoppioSegment target=view.trackedPointer(offset);
               target.arena.acquire();
               held[used++]=target.arena;
@@ -188,16 +242,7 @@ final class DoppioNativeCall {
       if (error!=null) state.set(ValueLayout.JAVA_INT,0,error[0]);
       if (result==null) return null;
       if (result instanceof GroupLayout) {
-        if (embedded!=0) {
-          List<Long> offsets=new ArrayList<>();
-          addresses(result,0,offsets);
-          for (long offset : offsets) {
-            long reference=views[0].get(ValueLayout.JAVA_LONG,offset);
-            MemorySegment target=reference==0 ? MemorySegment.NULL :
-                views[(int)(reference>>>32)].asSlice(reference&0xffffffffL);
-            views[0].set(ValueLayout.ADDRESS,offset,target);
-          }
-        }
+        if (embedded!=0) restorePointers(result,views[0],views);
         return views[0];
       }
       if (result instanceof AddressLayout) return pointer(raw,(AddressLayout)result,views);
