@@ -215,6 +215,17 @@ public final class ForeignProbe {
       check(typed.withoutName().withoutTargetLayout().equals(ADDRESS));
       ptr.get(typed, 0).set(JAVA_LONG, 0, -37);
       check(value.get(JAVA_LONG, 0) == -37);
+      var table = arena.allocate(ADDRESS, 4);
+      var other = arena.allocateFrom(JAVA_LONG, 43);
+      table.asSlice(8, 8).copyFrom(ptr);
+      table.set(ADDRESS, 16, other);
+      MemorySegment.copy(table, 8, table, 16, 16);
+      check(table.get(typed, 16).get(JAVA_LONG, 0) == -37);
+      check(table.get(typed, 24).get(JAVA_LONG, 0) == 43);
+      MemorySegment.copy(table, ADDRESS, 16, table, ADDRESS, 0, 2);
+      table.get(typed, 0).set(JAVA_LONG, 0, 19);
+      check(value.get(JAVA_LONG, 0) == 19 && table.get(typed, 8).address() == other.address());
+      value.set(JAVA_LONG, 0, -37);
       var words = arena.allocate(ADDRESS, 2);
       words.setAtIndex(ADDRESS, 0, MemorySegment.NULL);
       words.setAtIndex(ADDRESS, 1, MemorySegment.ofAddress(0x0123456789abcdefL));

@@ -184,12 +184,30 @@ final class DoppioSegment implements MemorySegment {
     int byteCount = (int)(size * count);
     DoppioSegment a = (DoppioSegment)source;
     DoppioSegment b = (DoppioSegment)target;
-    a.check(srcOffset, byteCount, srcLayout.byteAlignment(), false);
-    b.check(dstOffset, byteCount, dstLayout.byteAlignment(), true);
+    int first = a.check(srcOffset, byteCount, srcLayout.byteAlignment(), false);
+    int dest = b.check(dstOffset, byteCount, dstLayout.byteAlignment(), true);
     // Snapshot once before a potentially overlapping copy. Avoid locking
     // two arenas at the same time, including for opposite-direction copies.
-    byte[] bytes = a.asSlice(srcOffset, byteCount).toArray(ValueLayout.JAVA_BYTE);
-    if (size > 1 && srcLayout.order() != dstLayout.order()) {
+    boolean swapBytes = size > 1 && srcLayout.order() != dstLayout.order();
+    byte[] bytes;
+    java.util.Map<Integer,Pointer> pointers = null;
+    synchronized (a.arena) {
+      bytes = a.asSlice(srcOffset, byteCount).toArray(ValueLayout.JAVA_BYTE);
+      // Copy only complete pointer slots, with their original lifetime
+      // and bounds. A byte permutation is not an address copy unless the
+      // operation explicitly converts between aligned address elements.
+      if (a.region.pointers != null && byteCount >= 8) {
+        for (java.util.Map.Entry<Integer,Pointer> entry : a.region.pointers.entrySet()) {
+          int delta = entry.getKey() - first;
+          if (delta < 0 || delta > byteCount - 8) continue;
+          if (swapBytes && (!(srcLayout instanceof AddressLayout) ||
+              !(dstLayout instanceof AddressLayout) || delta % 8 != 0)) continue;
+          if (pointers == null) pointers = new java.util.HashMap<>();
+          pointers.put(dest + delta, entry.getValue());
+        }
+      }
+    }
+    if (swapBytes) {
       for (int base = 0; base < bytes.length; base += size) {
         for (int left = base, right = base + (int)size - 1; left < right; left++, right--) {
           byte swap = bytes[left];
@@ -198,7 +216,13 @@ final class DoppioSegment implements MemorySegment {
         }
       }
     }
-    b.put(dstOffset, bytes);
+    synchronized (b.arena) {
+      b.put(dstOffset, bytes);
+      if (pointers != null) {
+        if (b.region.pointers == null) b.region.pointers = pointers;
+        else b.region.pointers.putAll(pointers);
+      }
+    }
   }
 
   Object arrayCopy(ValueLayout layout) {
@@ -306,6 +330,15 @@ final class DoppioSegment implements MemorySegment {
     }
   }
 
+  private void forgetPointers(int base, int count) {
+    if (region.pointers == null || count == 0) return;
+    java.util.Iterator<Integer> slots = region.pointers.keySet().iterator();
+    while (slots.hasNext()) {
+      int slot = slots.next();
+      if (slot < base + count && slot + 8 > base) slots.remove();
+    }
+  }
+
   void writeAddress(AddressLayout layout, long offset, MemorySegment target) {
     if (!target.isNative()) throw new IllegalArgumentException("Heap segment address");
     synchronized (arena) {
@@ -359,6 +392,7 @@ final class DoppioSegment implements MemorySegment {
     synchronized (arena) {
       int size = Math.toIntExact(layout.byteSize());
       int base = check(offset, size, layout.byteAlignment(), true);
+      forgetPointers(base, size);
       if (size > 1 && size == region.width && base % size == 0) {
         if (layout.order() != ByteOrder.nativeOrder()) bits = Long.reverseBytes(bits) >>> (64 - size * 8);
         region.putWord(base / size, bits);
@@ -374,6 +408,7 @@ final class DoppioSegment implements MemorySegment {
   public MemorySegment fill(byte value) {
     synchronized (arena) {
       check(0, length, 1, true);
+      forgetPointers(start, length);
       for (int i = 0; i < length; i++) region.put(start + i, value);
     }
     return this;
@@ -381,6 +416,7 @@ final class DoppioSegment implements MemorySegment {
   void put(long offset, byte[] data) {
     synchronized (arena) {
       int base = check(offset, data.length, 1, true);
+      forgetPointers(base, data.length);
       region.putBytes(base, data);
     }
   }

@@ -32,7 +32,7 @@ public final class NativeLayouts {
     if (data.address()!=range.get(ptr,8).address()) return copy;
     data.set(JAVA_INT,0,data.get(JAVA_INT,0)+3);
     copy.set(JAVA_INT,0,range.get(JAVA_INT,0)-1);
-    copy.set(ADDRESS,8,range.get(ptr,16));
+    copy.asSlice(8,8).copyFrom(range.asSlice(16,8));
     copy.set(ADDRESS,16,data);
     return copy;
   }
@@ -83,6 +83,18 @@ public final class NativeLayouts {
           MemorySegment ignored=(MemorySegment)unchecked.invokeExact(MemorySegment.ofAddress(1024));
           throw new AssertionError(ignored);
         } catch (IllegalArgumentException expected) { System.out.println("raw-denied"); }
+        // Restoring the same bytes with a numeric store cannot revive
+        // the authority of a previous typed pointer.
+        var slot=arena.allocate(ADDRESS);
+        var live=arena.allocate(JAVA_LONG);
+        slot.set(ADDRESS,0,live);
+        slot.set(JAVA_LONG,0,live.address());
+        try {
+          slot.get(ADDRESS.withTargetLayout(JAVA_LONG),0);
+          throw new AssertionError();
+        } catch (UnsupportedOperationException expected) {
+          System.out.println("numeric-overwrite-denied");
+        }
         var shape=MemoryLayout.structLayout(JAVA_INT,MemoryLayout.paddingLayout(4),ADDRESS);
         var foreign=linker.downcallHandle(lib.findOrThrow("unregistered_pointer"),FunctionDescriptor.of(shape));
         MemorySegment out=arena.allocate(shape);

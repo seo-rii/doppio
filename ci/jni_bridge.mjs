@@ -116,7 +116,7 @@ try {
         assert.equal(result.status,'passed',result.stderr);
         assert.equal(result.exitCode,0);
         assert.equal(result.stderr,'');
-        assert.equal(result.stdout,mode==='layouts'?output:'mismatch\nraw-denied\nstruct-pointer-denied\ncallback-input-denied\ncallback-output-denied\n');
+        assert.equal(result.stdout,mode==='layouts'?output:'mismatch\nraw-denied\nnumeric-overwrite-denied\nstruct-pointer-denied\ncallback-input-denied\ncallback-output-denied\n');
         assert.equal(treeDigest(classesPath),tree);
       }
       const mainClass='probes.NativeForeign';
